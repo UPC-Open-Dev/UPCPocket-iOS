@@ -1,7 +1,12 @@
 import SwiftUI
+import SwiftData
 
 struct FocusView: View {
     let model: LocalPlanner
+    let openEvents: () -> Void
+    let openTasks: () -> Void
+    @Query(sort: \PersonalEvent.startsAt) private var events: [PersonalEvent]
+    @Query(sort: \PersonalTask.dueAt) private var tasks: [PersonalTask]
     @Environment(\.scenePhase) private var scenePhase
     @State private var phase: FocusPhase = .work
     @AppStorage("focus.workMinutes") private var workMinutes = 25
@@ -50,23 +55,34 @@ struct FocusView: View {
                     PocketCard {
                         VStack(alignment: .leading, spacing: 12) {
                             DatePicker("浏览日程", selection: $selectedDate, displayedComponents: .date)
-                            PlannerAgenda(model: model, day: CampusClock.day(selectedDate))
+                            let day = CampusClock.day(selectedDate)
+                            ForEach(events.filter { $0.campusDay == day }) { event in
+                                LabeledContent(event.title, value: CampusClock.clockLabel(event.startsAt))
+                            }
+                            ForEach(tasks.filter { !$0.completed && $0.dueAt.map(CampusClock.day) == day }) { task in
+                                Label(task.title, systemImage: "checkmark.circle")
+                            }
+                            HStack {
+                                Button("管理日程", action: openEvents)
+                                Button("管理待办", action: openTasks)
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                     PocketCard {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("专注统计").font(.headline)
-                            Text("今日 \(model.focusedMinutes(on: CampusClock.day(context.date))) 分钟 · 累计 \(model.records.reduce(0) { $0 + $1.minutes }) 分钟")
-                            Text("完成 \(model.records.count) 次专注").foregroundStyle(.secondary)
+                            Text("今日 \(model.focusedMinutes(on: CampusClock.day(context.date))) 分钟 · 累计 \(model.focusHistory.reduce(0) { $0 + $1.minutes }) 分钟")
+                            Text("完成 \(model.focusHistory.count) 次专注").foregroundStyle(.secondary)
                         }
                     }
                     PocketCard {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("专注记录").font(.headline)
-                            if model.records.isEmpty {
+                            if model.focusHistory.isEmpty {
                                 Text("完成一次专注后，记录会显示在这里。").foregroundStyle(.secondary)
                             } else {
-                                ForEach(model.records.reversed()) { record in
+                                ForEach(model.focusHistory) { record in
                                     HStack {
                                         Text("\(CampusClock.day(record.finishedAt)) \(CampusClock.clockLabel(record.finishedAt))")
                                         Spacer()

@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 @main
 @MainActor
@@ -7,10 +8,26 @@ struct UPCPocketApp: App {
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
+    @State private var library = LibraryModel()
+    private let container: Result<ModelContainer, Error>
+
+    init() {
+        TaskReminders.installPresenter()
+        container = Result { try LocalData.makeContainer(url: LocalAppStorage.testURL()) }
+    }
 
     var body: some Scene {
         WindowGroup {
-            CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner)
+            switch container {
+            case .success(let store):
+                CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
+                               library: library, manual: ManualTimetable(context: store.mainContext))
+                    .modelContainer(store)
+                    .environment(\.calendar, CampusClock.calendar)
+                    .environment(\.timeZone, CampusClock.timeZone)
+            case .failure:
+                StatePanel(title: "无法打开本机数据", detail: "请重新打开应用后重试。", icon: "exclamationmark.circle")
+            }
         }
     }
 }
@@ -49,7 +66,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, classrooms, directory
+    case settings, classrooms, directory, library, events, tasks
 }
 
 struct CampusRootView: View {
@@ -57,12 +74,17 @@ struct CampusRootView: View {
     let classrooms: ClassroomModel
     let services: ServiceDirectory
     let planner: LocalPlanner
+    let library: LibraryModel
+    @State var manual: ManualTimetable
+
+    @Environment(\.modelContext) private var context
+    @Environment(\.openURL) private var openURL
+    @State private var storageIssue = false
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var destination: CampusDestination = .home
     @State private var path: [CampusPage] = []
-    @State private var browser = OfficialBrowserPresenter()
     @State private var timetableDay: String?
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
@@ -85,9 +107,32 @@ struct CampusRootView: View {
                 }
             }
         }
-        .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
+        .overlay(alignment: .topTrailing) {
+            #if OFFLINE_UI_TESTING && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["UPCPOCKET_UI_TEST_COUNT"] == "1" {
+                OfflineValidationMetrics().allowsHitTesting(false)
+            }
+            #endif
+        }
         .tint(PocketStyle.accent)
-        .task { await timetable.restore() }
+        .task {
+            manual.restore()
+            do {
+                try LocalData.migratePlannerItems(planner.allItems, in: context)
+                planner.finishItemMigration()
+                try LocalData.clearSchoolTimetables(in: context)
+                planner.loadLocalFocusHistory(in: context)
+            } catch {
+                storageIssue = true
+            }
+            TaskReminders.refresh(in: context)
+            await timetable.restore()
+        }
+        .alert("无法完成本机数据迁移", isPresented: $storageIssue) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("已保存的个人记录仍可读取，请重新打开应用重试。")
+        }
         .task(id: planner.timer?.deadline) {
             guard let deadline = planner.timer?.deadline else { return }
             let delay = deadline.timeIntervalSinceNow
@@ -98,6 +143,8 @@ struct CampusRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             planner.reconcile()
+            manual.updateToday(on: CampusClock.day(.now))
+            TaskReminders.refresh(in: context)
             Task { await timetable.loadToday(on: CampusClock.day(.now)) }
         }
         .sheet(item: loginSheet) { attempt in
@@ -116,6 +163,10 @@ struct CampusRootView: View {
                         SettingsView(timetable: timetable, classrooms: classrooms)
                     case .classrooms:
                         ClassroomView(model: classrooms)
+                    case .events: PlannerView(kind: .event)
+                    case .tasks: PlannerView(kind: .task)
+                    case .library:
+                        LibraryView(model: library)
                     case .directory:
                         DirectoryView(preferredCampus: classrooms.preferredCampus)
                     }
@@ -133,15 +184,16 @@ struct CampusRootView: View {
     private func screen(_ item: CampusDestination) -> some View {
         switch item {
         case .home:
-            HomeView(timetable: timetable, classrooms: classrooms, planner: planner, services: services,
+            HomeView(timetable: timetable, manual: manual, classrooms: classrooms, planner: planner, services: services,
                      navigate: select, openSettings: { path.append(.settings) }, openService: openService,
-                     openClassrooms: { path.append(.classrooms) }, openDirectory: { path.append(.directory) })
+                     openClassrooms: { path.append(.classrooms) }, openDirectory: { path.append(.directory) },
+                     openEvents: { path.append(.events) }, openTasks: { path.append(.tasks) })
         case .timetable:
-            TimetableView(model: timetable, planner: planner, focusedDay: $timetableDay)
+            TimetableView(model: timetable, manual: manual, focusedDay: $timetableDay, openEvents: { path.append(.events) })
         case .services:
             ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
         case .focus:
-            FocusView(model: planner)
+            FocusView(model: planner, openEvents: { path.append(.events) }, openTasks: { path.append(.tasks) })
         }
     }
 
@@ -153,12 +205,16 @@ struct CampusRootView: View {
 
     private func openService(_ service: CampusService) {
         switch service.route {
+        case .timetable:
+            select(.timetable)
         case .classrooms:
             path.append(.classrooms)
         case .directory:
             path.append(.directory)
+        case .library:
+            path.append(.library)
         case .web(let url):
-            browser.open(url)
+            openURL(url)
         }
     }
 }
@@ -248,3 +304,30 @@ private struct CampusTabBar: View {
         .accessibilityLabel("主导航")
     }
 }
+
+
+#if OFFLINE_UI_TESTING && targetEnvironment(simulator)
+private struct OfflineValidationMetrics: View {
+    @State private var pendingReminders = 0
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                Text("Campus API requests: \(SchoolKitService.campusRequestCount)")
+                    .accessibilityIdentifier("campusRequestCount")
+            }
+            if ProcessInfo.processInfo.environment["UPCPOCKET_UI_TEST_REMINDERS"] == "1" {
+                Text("Pending reminders: \(pendingReminders)")
+                    .accessibilityIdentifier("pendingReminders")
+                    .task {
+                        while !Task.isCancelled {
+                            pendingReminders = await TaskReminders.pendingTestCount()
+                            try? await Task.sleep(for: .milliseconds(250))
+                        }
+                    }
+            }
+        }
+        .font(.caption2)
+    }
+}
+#endif

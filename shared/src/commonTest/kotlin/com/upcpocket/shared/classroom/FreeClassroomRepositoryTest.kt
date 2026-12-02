@@ -52,6 +52,8 @@ class FreeClassroomRepositoryTest {
             assertEquals(PocketError.PROTOCOL, repo.query(query).error)
             reply = classrooms.replace("\"js\":$free,", "\"js\":{\"其他楼\":[{\"code\":\"demo-101\"}]},")
             assertEquals(PocketError.PROTOCOL, repo.query(query).error)
+            reply = classrooms.replace(free, """{"示例楼":[{"code":"demo-101","jxlm":"其他楼"}]}""")
+            assertEquals(PocketError.PROTOCOL, repo.query(query).error)
             reply = """{"e":0,"d":{"all":[],"js":[],"listLh":[]}}"""
             assertTrue(assertNotNull(repo.query(query).value).availableRooms.isEmpty())
         }

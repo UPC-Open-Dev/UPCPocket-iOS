@@ -1,7 +1,9 @@
 import SwiftUI
+import SwiftData
 
 struct HomeView: View {
     let timetable: TimetableModel
+    let manual: ManualTimetable
     let classrooms: ClassroomModel
     let planner: LocalPlanner
     let services: ServiceDirectory
@@ -10,10 +12,23 @@ struct HomeView: View {
     let openService: (CampusService) -> Void
     let openClassrooms: () -> Void
     let openDirectory: () -> Void
+    let openEvents: () -> Void
+    let openTasks: () -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var courseDetail: CourseMeeting?
-    @State private var showAgenda = false
+    @Query(sort: \PersonalEvent.startsAt) private var events: [PersonalEvent]
+    @Query(sort: \PersonalTask.dueAt) private var tasks: [PersonalTask]
+
+    private var index: LoadPhase<SchoolIndex> {
+        if timetable.index.value != nil { return timetable.index }
+        return manual.index.map { .ready($0) } ?? timetable.index
+    }
+
+    private var todayWeek: LoadPhase<SchoolWeek> {
+        if timetable.today.value != nil { return timetable.today }
+        return manual.today.map { .ready($0) } ?? timetable.today
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -46,18 +61,18 @@ struct HomeView: View {
                     }
                 }
             }
-            .task(id: day) { await timetable.loadToday(on: day) }
-            .onChange(of: day) { _, _ in courseDetail = nil }
-            .sheet(isPresented: $showAgenda) {
-                PlannerAgendaSheet(planner: planner, day: day)
+            .task(id: day) {
+                manual.updateToday(on: day)
+                await timetable.loadToday(on: day)
             }
+            .onChange(of: day) { _, _ in courseDetail = nil }
         }
         .navigationTitle("首页")
         .sheet(item: $courseDetail) { course in
             CourseDetailView(course: course, time: timetable.time(for: course))
         }
         .onChange(of: timetable.session) { _, session in
-            if session == .clearing || session == .cleanupRequired { courseDetail = nil }
+            if session == .opening || session == .clearing || session == .cleanupRequired { courseDetail = nil }
         }
     }
 
@@ -133,7 +148,7 @@ struct HomeView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                if let index = timetable.index.value,
+                if let index = index.value,
                    let active = cachedWeek ?? index.activeWeek(on: day), let term = index.term(active.term) {
                     Text("第 \(active.number) 周 / 共 \(term.totalWeeks) 周")
                         .font(.title3.weight(.semibold).monospacedDigit())
@@ -151,36 +166,46 @@ struct HomeView: View {
     }
 
     private var teachingWeekStatus: String {
-        if timetable.index.value != nil { return "今天不在已同步的学期范围内" }
-        switch timetable.index {
+        if index.value != nil { return "今天不在已同步的学期范围内" }
+        switch index {
         case .idle, .loading: return "正在读取本机学期信息"
-        case .failed(.cacheMissing): return "同步课表后显示教学周进度"
+        case .failed(.cacheMissing): return timetable.campusEnabled ? "校园登录后显示教学周进度" : "导入课表后显示教学周进度"
         case .failed(let issue): return issue.title
         case .ready: return "当前教学周待确认"
         }
     }
 
+    private var timetableMissingDetail: String {
+        timetable.campusEnabled
+            ? "在课表页完成校园登录后，当前教学周会自动同步。"
+            : "导入包含今天的 V3 课表后，这里会显示课程。"
+    }
+
     private func today(day: String, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeading("今日课程", action: "打开课表") { navigate(.timetable) }
-            switch timetable.today {
-            case .ready(let week) where timetable.todayDay == day:
+            switch todayWeek {
+            case .ready(let week) where week.days.contains(day):
                 if week.courses(on: day).isEmpty {
-                    StatePanel(title: "今天无课", detail: "本机缓存 · 第 \(week.selection.number) 周", icon: "calendar.badge.checkmark")
+                    StatePanel(title: "今天无课", detail: "\(week.isImported ? "手动导入" : "本机缓存") · 第 \(week.selection.number) 周", icon: "calendar.badge.checkmark")
                 } else {
                     courseList(week, day: day, now: now)
                 }
             case .failed(let issue) where timetable.todayDay == nil || timetable.todayDay == day:
                 StatePanel(
                     title: issue == .cacheMissing ? "暂无今日课表" : issue.title,
-                    detail: issue == .cacheMissing ? "同步今天所在教学周后，这里会显示课程。" : issue.detail,
+                    detail: issue == .cacheMissing ? timetableMissingDetail : issue.detail,
                     icon: "calendar",
                     actionLabel: timetable.session == .cleanupRequired ? "打开设置" : "前往课表"
                 ) {
                     if timetable.session == .cleanupRequired { openSettings() } else { navigate(.timetable) }
                 }
             default:
-                BusyPanel(title: timetable.session == .clearing ? "正在清除课表" : "正在读取今日课表")
+                if !timetable.campusEnabled && manual.todayDay == day {
+                    StatePanel(title: "暂无今日课表", detail: "导入包含今天的 V3 课表后，这里会显示课程。", icon: "calendar")
+                } else {
+                    BusyPanel(title: timetable.session == .clearing ? "正在清除课表" : "正在读取今日课表")
+                }
             }
         }
     }
@@ -190,7 +215,7 @@ struct HomeView: View {
         let next = week.nextCourse(at: now, time: timetable.time(for:))
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                Label("本机缓存 · 第 \(week.selection.number) 周", systemImage: "internaldrive")
+                Label("\(week.isImported ? "手动导入" : "本机缓存") · 第 \(week.selection.number) 周", systemImage: "internaldrive")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ForEach(week.courses(on: day)) { course in
@@ -225,27 +250,25 @@ struct HomeView: View {
     }
 
     private func agenda(day: String) -> some View {
-        let items = (planner.items(on: day) + planner.overdueItems(before: day) + planner.unscheduledItems)
-            .filter { !$0.isCompleted }
+        let todayEvents = events.filter { $0.campusDay == day }
+        let pending = tasks.filter { task in
+            !task.completed && (task.dueAt.map { CampusClock.day($0) <= day } ?? true)
+        }
         let minutes = planner.focusedMinutes(on: day)
         return VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("个人日程", action: "管理") { showAgenda = true }
+            sectionHeading("个人日程", action: "管理日程", perform: openEvents)
             PocketCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    if items.isEmpty {
-                        Text("暂无待处理的日程或待办")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    if todayEvents.isEmpty && pending.isEmpty {
+                        Text("暂无待处理的日程或待办").font(.subheadline).foregroundStyle(.secondary)
                     }
-                    ForEach(items.prefix(2)) { item in
-                        HStack(spacing: 10) {
-                            PocketIconBadge(icon: "checkmark.circle", tint: .indigo, size: 30)
-                            Text(item.title).font(.subheadline.weight(.medium))
-                            Spacer(minLength: 6)
-                            Text(plannerTime(item, today: day))
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
+                    ForEach(todayEvents.prefix(2)) { event in
+                        LabeledContent(event.title, value: CampusClock.clockLabel(event.startsAt))
                     }
+                    ForEach(pending.prefix(2)) { task in
+                        Label(task.title, systemImage: "checkmark.circle")
+                    }
+                    Button("管理待办", action: openTasks)
                     Button {
                         navigate(.focus)
                     } label: {
@@ -255,12 +278,6 @@ struct HomeView: View {
                 }
             }
         }
-    }
-
-    private func plannerTime(_ item: PlannerItem, today: String) -> String {
-        guard let scheduled = item.scheduledAt else { return "待办" }
-        let day = CampusClock.day(scheduled)
-        return day == today ? CampusClock.clockLabel(scheduled) : "逾期 \(CampusClock.shortDate(day))"
     }
 
     private var favorites: some View {
@@ -365,25 +382,6 @@ struct HomeView: View {
             Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 6)
             Button(action, action: perform).font(.subheadline.weight(.medium))
-        }
-    }
-}
-
-struct PlannerAgendaSheet: View {
-    let planner: LocalPlanner
-    let day: String
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            PageScroll(maxWidth: 640) {
-                PocketCard { PlannerAgenda(model: planner, day: day) }
-            }
-            .navigationTitle("\(CampusClock.shortDate(day)) 日程")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
-            }
         }
     }
 }

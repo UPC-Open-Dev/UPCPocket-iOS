@@ -133,6 +133,7 @@ struct CourseMeeting: Identifiable, Equatable {
     let location: String?
     let teacher: String?
     let weeks: String
+    var importedTime: BellTime? = nil
 
     var periods: String {
         firstPeriod == lastPeriod ? "第 \(firstPeriod) 节" : "第 \(firstPeriod)–\(lastPeriod) 节"
@@ -144,6 +145,7 @@ struct SchoolWeek {
     let days: [String]
     let courses: [CourseMeeting]
     let fetchedAt: Date
+    var isImported = false
 
     func courses(on day: String) -> [CourseMeeting] {
         courses.filter { $0.day == day }
@@ -234,6 +236,7 @@ enum PocketIssue: String, Error {
     case invalidResponse = "PROTOCOL"
     case responseTooLarge = "RESPONSE_TOO_LARGE"
     case storage = "STORAGE"
+    case campusAccessDisabled = "CAMPUS_ACCESS_DISABLED"
     case blockedPage
     case webConnection
     case unexpected
@@ -244,6 +247,7 @@ enum PocketIssue: String, Error {
 
     var title: String {
         switch self {
+        case .campusAccessDisabled: "此版本未开放校园直连"
         case .invalidInput: "请检查查询条件"
         case .authRequired: "需要校园登录"
         case .loginInProgress: "正在处理校园登录"
@@ -262,6 +266,7 @@ enum PocketIssue: String, Error {
 
     var detail: String {
         switch self {
+        case .campusAccessDisabled: "请通过学校官方网页办理。"
         case .invalidInput: "核对日期、周次或节次后重试。"
         case .authRequired: "完成校方统一认证后，即可同步课表。"
         case .loginInProgress: "请先完成或关闭校园登录，再重试。"

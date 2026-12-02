@@ -129,16 +129,16 @@ struct TimetableGrid: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityHint("查看这一天的个人日程")
 
-            VStack(spacing: 0) {
-                ForEach(WeekLayout.periods, id: \.self) { period in
-                    Rectangle()
-                        .fill(period.isMultiple(of: 2) ? PocketStyle.accent.opacity(0.025) : Color.clear)
-                        .frame(height: rowHeight)
-                        .overlay(alignment: .top) { separator }
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    ForEach(WeekLayout.periods, id: \.self) { period in
+                        Rectangle()
+                            .fill(period.isMultiple(of: 2) ? PocketStyle.accent.opacity(0.025) : Color.clear)
+                            .frame(height: rowHeight)
+                            .overlay(alignment: .top) { separator }
+                    }
                 }
-            }
-            .accessibilityHidden(true)
-            .overlay(alignment: .topLeading) {
+                .accessibilityHidden(true)
                 ForEach(blocks) { block in
                     courseButton(block, width: width)
                         .offset(x: 3, y: CGFloat(block.firstPeriod - 1) * rowHeight + 2)

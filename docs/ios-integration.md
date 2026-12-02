@@ -1,10 +1,10 @@
 # UPCPocketKit 接入 SwiftUI
 
-`shared/` 使用根目录的 Gradle Wrapper 和版本目录构建 `UPCPocketKit`。`iosApp/` 用 XcodeGen 生成 App 工程，通过 `SchoolKitService` 适配 SwiftUI 需要的状态和页面数据。 [App 构建与侧载](../iosApp/README.md) · [Swift 适配层](../iosApp/Sources/SchoolService.swift)
+`shared/` 使用根目录的 Gradle Wrapper 和版本目录构建 `UPCPocketKit`。`iosApp/` 用 XcodeGen 生成 App 工程，通过 `SchoolKitService` 适配 SwiftUI 需要的状态和页面数据。 [App 构建与试跑](../iosApp/README.md) · [Swift 适配层](../iosApp/Sources/SchoolService.swift)
 
 ## 从 GitHub Actions 获取框架
 
-1. 登录 GitHub，在 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 中选中对应提交的成功运行。工作流在 `main` 推送、面向 `main` 的 PR 或手动触发时运行。
+1. 登录 GitHub，在 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 中选中对应提交的成功运行。框架产物在 `main` 推送后生成。PR 上传合成测试报告。
 2. 在运行概要的 **Artifacts** 中下载 `UPCPocketKit-xcframework`。产物保存 30 天。解开下载的 ZIP，得到保留框架目录结构和文件权限的 `UPCPocketKit.xcframework.tar.gz`。 [GitHub 下载步骤](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 3. 在仓库根目录解包，将 `UPCPocketKit.xcframework` 放入 `iosApp/Frameworks/`。更新产物时，先将上一个框架目录移出 `Frameworks/`，再解包新版本。
 
@@ -42,12 +42,14 @@ flowchart LR
     Kit --> Cache[iOS Caches 课表快照]
 ```
 
-## 课表登录
+## 校园试点的课表登录
 
-1. 由用户发起 `UpcPocket.shared.timetable.beginLogin()`。保留返回的 `TimetableLogin`，每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
+Swift 宿主由 `CAMPUS_TIMETABLE_PILOT` 和 `CAMPUS_CLASSROOMS_PILOT` 分别启用两项能力。默认构建和签名离线 TestFlight 均关闭。宿主的 `CampusRepositories` 在 HTTP 层独立限制相应的校园 API。模拟器可用 `UPCPocketCampusPilot` Scheme 进行用户手动测试。以下登录流程适用于课表试点。
+
+1. 用户发起登录后，宿主先撤下旧校园课表并清理快照，再通过 `SchoolKitService` 创建新尝试。保留返回的 `TimetableLogin`，每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
 2. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。密码和验证步骤均留在校方页面。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
-3. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeLogin(login:landingUrl:cookies:)` 传入精确属于 `app.upc.edu.cn` 的项。每次尝试只开启一个交接请求。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
-4. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。网页交接前关闭时调用 `cancelLogin(login:)`，已有课表缓存可再次读取。交接开始后等待验证结果，失败时结束尝试并提供重试。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
+3. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeLogin(login:landingUrl:cookies:)` 传入精确属于 `app.upc.edu.cn` 的项。同一时刻只验证一次，登录页提供手动验证以处理网页脚本延后写入 Cookie 或临时请求失败。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
+4. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。各登录入口都自动同步当前教学周，从已有课表的同步操作进入登录时保留有效的选周。已登录后切周先读缓存，缺失时查询该周。用户取消或遇到不可重试的验证错误时，撤销会话并清理快照。会话代次在发布和写入前复核，已取消的请求无法发布结果。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
 
 接入片段使用 Swift async 导入。导航代理应先持有 `TimetableLogin`，再调用 `webView.load`。
 
@@ -57,7 +59,7 @@ import WebKit
 
 @MainActor
 func completeTimetableLogin(
-    attempt: TimetableLogin, webView: WKWebView
+    repository: TimetableRepository, attempt: TimetableLogin, webView: WKWebView
 ) async throws -> PocketResult<TimetableIndex>? {
     guard let landing = webView.url?.absoluteString,
           attempt.isLandingPage(url: landing) else { return nil }
@@ -75,7 +77,7 @@ func completeTimetableLogin(
             } ?? Int64.max
         )
     }
-    return try await UpcPocket.shared.timetable.completeLogin(
+    return try await repository.completeLogin(
         login: attempt, landingUrl: landing, cookies: cookies
     )
 }
@@ -91,7 +93,7 @@ func completeTimetableLogin(
 | `timetable.cachedWeekForDate(date:)` | 读取覆盖该上海校园日期的完整缓存周。有多份匹配时取同步时间最新的一份。首页使用这个入口读取今日课程。 |
 | `timetable.refreshIndex()` | 使用当前会话查询学期索引，保留学期信息一致的已同步周。 |
 | `timetable.syncWeek(year:term:week:)` | 用索引中的学年和学期标识查询所选教学周。成功空周的 `meetings` 为空，且仍有七天 `dates`。 |
-| `timetable.signOut()` | 使当前会话和未完成的登录失效并清除课表缓存。返回 `nil` 表示清除成功。返回 `STORAGE` 时提示重试清除，当前进程会阻止读取此前的课表。 |
+| `timetable.signOut()` | 使当前会话和未完成的登录失效并清除课表缓存。返回 `nil` 表示清除成功。返回 `STORAGE` 时提示重试清除，磁盘清理标记阻止读取此前的课表，宿主会在重启后继续尝试清理。 |
 | `classrooms.query(query:)` | 接受 `FreeClassroomQuery`，包含 `Campus`、上海日期、教学楼（全部传 `全部`）和 `1...13` 范围内的节次。返回选楼项、目录和 `availableRooms`。 |
 | `CampusDirectory.companion.parse(raw:)` | 校验办公通讯录的 UTF-8 JSON，成功返回可查询的目录，资源损坏或不符合格式时返回 `nil`。 |
 | `directory.search(campus:keyword:)` | 校区使用 `tdw` 或 `gzk`。空搜索词列出校区办公窗口，关键词匹配单位、窗口名称、地址、号码与别名。 |
@@ -102,12 +104,18 @@ func completeTimetableLogin(
 
 ## 校园通讯录与服务入口
 
-XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。服务广场的空闲教室和校园通讯录走原生页面，官网条目通过系统内置浏览页交接。唐岛湾电费沿用校方微信授权入口，古镇口由独立官网处理，TLS 校验由系统执行。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
+XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。校园通讯录走原生页面。普通构建的空闲教室页面提供校方网页。启用校园能力时，服务目录中的课表和空闲教室走各自的原生页面。官网条目交由系统浏览器打开。唐岛湾电费沿用校方微信授权入口，古镇口由独立官网处理，TLS 校验由系统执行。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
+
+## 图书馆原生预约
+
+图书馆使用独立的 `CAMPUS_LIBRARY_PILOT` 开关和 libseat 专用会话。学校认证只在非持久化 WebKit 中进行。Swift 传输层限定图书馆 HTTPS 主机并拒绝重定向，兑换或复核后才发布本人会话。用户可选择在本设备钥匙串保存该会话。密码始终由学校页面处理。
+
+房间、座位、时段及预约状态使用 libseat 的服务端标识；座位图与座号模式使用同一布局数据。预约确认后复查座位、时段和验证码设置。取消前重读当前预约。写请求结果未知时刷新官方列表，并在当前 App 进程内阻止重复提交相同操作。模拟器验证使用合成响应；校方登录页和真实写入的验证分别记录。
 
 ## 持久化与验收
 
-iOS 将课表索引和成功周以版本化 JSON 原子写入应用的 `Library/Caches/UPCPocketKit`。缓存可能由系统清理。Cookie 只存在进程内，密码只在官方页面输入。结束进程后可离线读取已缓存课表。原版课表接口缺少用户标识，每次新会话成功时用新索引替换旧快照。JVM 默认使用内存缓存，磁盘缓存测试复用 iOS 使用的共享文件实现。 [Apple 文件目录约定](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
+iOS 在 `Library/Caches/UPCPocketCampusTimetable` 用原子写入和 `NSFileProtectionComplete` 保存校园索引及已同步周。目录由系统排除在设备备份之外，并可由系统回收。迁入前的 `Library/Caches/UPCPocketKit` 缓存清理后重新同步。Cookie 只存在内存。清理时作废会话、撤下显示，再删除磁盘快照；删除前写入清理标记，成功后移除。Swift 宿主也保留清理待完成状态，启动优先重试。 [Apple 文件目录约定](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively) · [Apple 文件保护选项](https://developer.apple.com/documentation/foundation/nsdata/writingoptions/completefileprotection)
 
-SwiftUI 使用本机持久化保存置顶服务、视图偏好、个人日程和专注记录。番茄钟保存截止时间或暂停余量，前台恢复时核对是否完成，以截止时间记录专注归属日。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
+SwiftData 存储手动导入、日程和待办，CloudKit 关闭。手动课表只在恢复或导入时解码，按教学周和上海日期索引。番茄钟保存截止时间或暂停余量，前台恢复时核对是否完成。课程、日程和专注均按上海日期归集。
 
-Ubuntu 和 Windows CI 运行 common metadata 编译和 JVM 测试。macOS CI 构建框架，检查架构切片和 iOS 15.0 的 Swift 导入，生成 App 工程并在 iPad 模拟器上运行 Swift 单元测试。真机由 CI 生成无签名 IPA。用本人账号签名安装后，在校园网络中核验登录、验证码、Cookie 交接、单周同步及退出。 [iPad 试跑](../iosApp/README.md#windows-侧载到-ipad)
+CI 运行合成测试和真机目标编译。真机设备、项目方签名、校园课表会话和空闲教室传输的验收证据分别记录。 [离线试跑](../iosApp/README.md#真机离线验收)

@@ -11,26 +11,29 @@ struct SettingsView: View {
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("课表会话", icon: "person.crop.circle", color: PocketStyle.accent)
-                        LabeledContent("状态", value: timetable.session.description)
-                        if timetable.session == .signedOut {
-                            Button("校园登录") { Task { await timetable.beginLogin() } }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(!timetable.allowsWeekActions)
+                        if timetable.campusEnabled {
+                            LabeledContent("状态", value: timetable.session.description)
+                            if timetable.session == .signedOut {
+                                Button("校园登录并同步课表") { Task { await timetable.beginLogin() } }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(!timetable.allowsWeekActions)
+                            }
+                            if timetable.session != .cleanupRequired {
+                                Button("退出登录并清除课表缓存", role: .destructive) { confirmSignOut = true }
+                                    .disabled(timetable.session.isChanging)
+                            }
+                        } else {
+                            Link("打开校方课表", destination: CampusAccess.timetableURL)
                         }
                         if timetable.session == .cleanupRequired {
                             Button("重试清除缓存", role: .destructive) { Task { await timetable.signOut() } }
-                        } else {
-                            Button("退出登录并清除课表缓存", role: .destructive) { confirmSignOut = true }
-                                .disabled(timetable.session.isChanging)
                         }
                         if let issue = timetable.notice {
                             Text("\(issue.title)。\(issue.detail)")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("已同步的教学周保存在本机。退出登录后会清除这些课程。")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+
                     }
                 }
 

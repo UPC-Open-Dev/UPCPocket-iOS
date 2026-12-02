@@ -28,14 +28,24 @@ protocol ClassroomService {
 
 @MainActor
 struct SchoolKitService: TimetableService, ClassroomService {
-    private var timetable: TimetableRepository { UpcPocket.shared.timetable }
+    let access: CampusAccess = .build
+
+    private static let repositories = CampusRepositories(
+        timetableEnabled: CampusAccess.build.timetable,
+        classroomsEnabled: CampusAccess.build.classrooms
+    )
+    static var campusRequestCount: Int { Int(repositories.requestCount) }
+
+    private var timetable: TimetableRepository { Self.repositories.timetable }
 
     func cachedIndex() async -> Result<SchoolIndex, PocketIssue> {
-        await read({ try await timetable.cachedIndex() }, map: makeIndex)
+        guard access.timetable else { return .failure(.campusAccessDisabled) }
+        return await read({ try await timetable.cachedIndex() }, map: makeIndex)
     }
 
     func cachedWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
-        await read({
+        guard access.timetable else { return .failure(.campusAccessDisabled) }
+        return await read({
             try await timetable.cachedWeek(
                 year: selection.term.year, term: selection.term.term, week: Int32(selection.number)
             )
@@ -43,11 +53,13 @@ struct SchoolKitService: TimetableService, ClassroomService {
     }
 
     func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> {
-        await read({ try await timetable.cachedWeekForDate(date: day) }, map: makeWeek)
+        guard access.timetable else { return .failure(.campusAccessDisabled) }
+        return await read({ try await timetable.cachedWeekForDate(date: day) }, map: makeWeek)
     }
 
     func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
-        await read({
+        guard access.timetable else { return .failure(.campusAccessDisabled) }
+        return await read({
             try await timetable.syncWeek(
                 year: selection.term.year, term: selection.term.term, week: Int32(selection.number)
             )
@@ -55,6 +67,7 @@ struct SchoolKitService: TimetableService, ClassroomService {
     }
 
     func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
+        guard access.timetable else { return .failure(.campusAccessDisabled) }
         do {
             let attempt = try await timetable.beginLogin()
             guard let url = URL(string: attempt.loginUrl), attempt.allowsNavigation(url: url.absoluteString) else {
@@ -96,13 +109,14 @@ struct SchoolKitService: TimetableService, ClassroomService {
     }
 
     func query(_ filters: ClassroomFilters) async -> Result<ClassroomAvailability, PocketIssue> {
+        guard access.classrooms else { return .failure(.campusAccessDisabled) }
         let query = FreeClassroomQuery(
             campus: filters.campus == .tangdaowan ? .tangdaowan : .guzhenkou,
             date: filters.day,
             building: filters.building,
             periods: filters.periods.sorted().map { KotlinInt(int: Int32($0)) }
         )
-        return await read({ try await UpcPocket.shared.classrooms.query(query: query) }) { result in
+        return await read({ try await Self.repositories.classrooms.query(query: query) }) { result in
             ClassroomAvailability(buildings: result.buildings, rooms: result.availableRooms.map {
                 AvailableClassroom(id: $0.code, name: $0.name, building: $0.building, capacity: $0.capacity.map { Int($0.intValue) })
             })

@@ -5,9 +5,9 @@
 iPhone 和 iPad 版提供 **首页 / 课表 / 服务 / 专注** 四个入口。紧凑窗口使用悬浮底栏，宽窗口使用侧栏。
 
 - 首页显示教学周进度、今日课程、个人日程、置顶服务和校园概览。设置入口在校区头图右上角。
-- 课表支持周网格、日列表、课程详情和节次作息。通过校方 CAS 授权，同步后的教学周可离线查看。
-- 服务广场可按分类或关键词找服务并置顶。提供两校区空闲教室、公开办公通讯录和常用官方网页。
-- 专注提供番茄钟、专注历史、待办和个人日程。计时状态和记录保存在本机。
+- 课表支持周网格、日列表、课程详情和节次作息。可从文件或剪贴板导入完整 V3 课表，离线切周。
+- 服务广场可按分类或关键词找服务并置顶。提供离线办公通讯录、校方空闲教室网页和常用官方网页。
+- 专注提供番茄钟和专注历史。个人日程、待办及一次性本机提醒可离线使用。
 
 参与开发时请先阅读 [协作指引](AGENTS.md)。
 
@@ -29,11 +29,9 @@ iPhone 和 iPad 版提供 **首页 / 课表 / 服务 / 专注** 四个入口。�
 
 `.\gradlew.bat :shared:build` 还会在 Windows 上编译三个 iOS target 的 Kotlin/Native 库。首次运行需要下载 Kotlin/Native 工具链。Apple framework 链接和 iOS 测试运行需要 macOS。
 
-## CI 与 iPad 试装
+## CI 与签名内测
 
-KMP CI 在 Ubuntu 和 Windows 上编译 common metadata 并运行 JVM 测试。`macos-26` 使用 Xcode 26.0.1 构建 `UPCPocketKit.xcframework`，使用 Xcode 26.2 编译 App、生成真机无签名包，并在预装的 iPad（A16）模拟器上运行 Swift 测试。 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml)
-
-登录 GitHub，在对应成功运行的 **Artifacts** 中下载 `UPCPocket-unsigned`，解压得到 `UPCPocket-unsigned.ipa`。在 Windows 上可用个人 Apple 账号通过 Sideloadly 或 AltStore Classic 签名并安装到 iPad。 [试装步骤](iosApp/README.md#windows-侧载到-ipad)
+KMP CI 在 Ubuntu 和 Windows 上编译 common metadata 并运行 JVM 测试。macOS 构建 `UPCPocketKit.xcframework`，验证真机目标，并在 iPad 模拟器运行离线 Release 测试。PR 产物为合成测试报告。项目方签名的内测从受保护的 `main` 构建并通过 TestFlight 分发。 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) · [签名和试跑](iosApp/README.md#签名内测分发)
 
 框架联调使用 `UPCPocketKit-xcframework` Artifact。解开 ZIP 和其中的 `UPCPocketKit.xcframework.tar.gz`，再将框架放入 `iosApp/Frameworks/`。 [框架接入](docs/ios-integration.md#从-github-actions-获取框架)
 

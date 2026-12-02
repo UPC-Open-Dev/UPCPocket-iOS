@@ -87,7 +87,7 @@ class FreeClassroomRepository internal constructor(private val http: SchoolHttp,
                     name = room.requiredText("name"),
                     building = building,
                     capacity = room["num"].integralInt()?.takeIf { it > 0 },
-                    available = code in freeBuildingsByCode,
+                    available = freeBuildingsByCode[code] == building,
                 )
             }
         }
@@ -108,6 +108,8 @@ class FreeClassroomRepository internal constructor(private val http: SchoolHttp,
     private fun roomLocations(groups: Map<String, List<JsonObject>>): Map<String, String> = buildMap {
         groups.forEach { (building, rooms) ->
             rooms.forEach { room ->
+                val roomBuilding = room["jxlm"]
+                if (roomBuilding != null && room.requiredText("jxlm") != building) protocolError()
                 if (put(room.requiredText("code"), building) != null) protocolError()
             }
         }

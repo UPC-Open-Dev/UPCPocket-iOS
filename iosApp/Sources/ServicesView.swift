@@ -1,9 +1,8 @@
 import SwiftUI
 import Observation
-import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, web(URL)
+    case timetable, classrooms, directory, library, web(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -32,7 +31,9 @@ final class ServiceDirectory {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         services = Self.catalog
-        pinnedIDs = defaults.stringArray(forKey: Self.key) ?? ["classrooms", "directory", "calendar", "library"]
+        let saved = defaults.stringArray(forKey: Self.key) ?? ["classrooms", "directory", "calendar", "library"]
+        var seen: Set<String> = []
+        pinnedIDs = saved.map { $0 == "classroomweb" ? "classrooms" : $0 }.filter { seen.insert($0).inserted }
     }
 
     var pinned: [CampusService] {
@@ -59,11 +60,12 @@ final class ServiceDirectory {
                       route: .web(URL(string: address)!), category: category, isOfficial: true)
     }
     private static let catalog: [CampusService] = [
-        CampusService(id: "classrooms", title: "空闲教室", subtitle: "两校区 · 校园网查询", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
+        CampusService(id: "classrooms", title: "空闲教室", subtitle: CampusAccess.build.classrooms ? "两校区 · 校园网查询" : "校方查询网页", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "查询公开办公电话", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         web("power", "唐岛湾电量", "官方 HTTP 页面 · 需微信授权", "bolt.fill", .life, "http://dfcz.upc.edu.cn/ShiYou/Default.aspx"),
         web("campuscard", "校园卡", "官方网页 · 学校登录", "creditcard", .life, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit"),
-        web("library", "图书馆座位系统", "唐岛湾 · 学校登录", "books.vertical", .study, "https://libspace.upc.edu.cn/libseat/"),
+        CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾图书馆", icon: "books.vertical",
+                      tint: .indigo, route: .library, category: .study),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, "https://jwc.upc.edu.cn/603/list.htm"),
         web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx"),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, "https://app.upc.edu.cn/site/score/index"),
@@ -71,8 +73,9 @@ final class ServiceDirectory {
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, "https://jwc.upc.edu.cn/"),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, "https://www.upc.edu.cn/jxkydw.htm"),
         web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, "https://gzkdf.upc.edu.cn/acmswx/index.aspx"),
-        web("timetableweb", "课表网页", "官方周课表", "calendar", .study, "https://app.upc.edu.cn/site/weekschedule/index"),
-        web("classroomweb", "空闲教室网页", "官方查询页", "door.left.hand.open", .study, "https://app.upc.edu.cn/freeclass/wap/default/all"),
+        CampusAccess.build.timetable
+            ? CampusService(id: "timetableweb", title: "校园课表", subtitle: "校园登录后自动同步", icon: "calendar", tint: .blue, route: .timetable, category: .study)
+            : web("timetableweb", "课表网页", "官方周课表", "calendar", .study, CampusAccess.timetableURL.absoluteString),
         web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, "https://passport.zhihuishu.com/login"),
         web("weizhen", "惟真学堂", "石大专属 · 智慧树", "book", .study, "https://upcwzedu.zhihuishu.com/"),
         web("yuketang", "雨课堂", "学习平台 · 网页版", "graduationcap", .study, "https://www.yuketang.cn/web"),
@@ -155,29 +158,4 @@ struct ServicesView: View {
             }
         }.navigationTitle("服务广场")
     }
-}
-
-@MainActor
-final class OfficialBrowserPresenter {
-    weak var host: UIViewController?
-
-    func open(_ url: URL) {
-        guard let host, host.viewIfLoaded?.window != nil, host.presentedViewController == nil else { return }
-        let browser = SFSafariViewController(url: url)
-        browser.modalPresentationStyle = .fullScreen
-        host.present(browser, animated: true)
-    }
-}
-
-struct OfficialBrowserAnchor: UIViewControllerRepresentable {
-    let presenter: OfficialBrowserPresenter
-
-    func makeUIViewController(context: Context) -> UIViewController {
-        let controller = UIViewController()
-        controller.view.backgroundColor = .clear
-        presenter.host = controller
-        return controller
-    }
-
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }

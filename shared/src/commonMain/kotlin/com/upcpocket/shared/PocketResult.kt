@@ -2,6 +2,7 @@ package com.upcpocket.shared
 
 enum class PocketError {
     INVALID_INPUT,
+    CAMPUS_ACCESS_DISABLED,
     AUTH_REQUIRED,
     LOGIN_IN_PROGRESS,
     SUPERSEDED,
