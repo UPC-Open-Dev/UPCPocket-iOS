@@ -18,6 +18,32 @@ import kotlin.test.assertNull
 
 class FileTimetableCacheTest {
     @Test
+    fun failedClearBlocksSnapshotAfterReopenUntilRetrySucceeds() = runTest {
+        val folder = Files.createTempDirectory("upcpocket-cache-cleanup-")
+        val path = Path(folder.toString())
+        val cache = FileTimetableCache(path)
+        val old = folder.resolve("timetable.json")
+        val obstructed = folder.resolve("timetable.pending")
+        val index = TimetableProtocol.index(Json.parseToJsonElement(TIMETABLE_INDEX_FIXTURE).jsonObject, 100)
+        val snapshot = TimetableSnapshot(index)
+        try {
+            cache.replace(snapshot)
+            Files.createDirectory(obstructed)
+            Files.writeString(obstructed.resolve("blocked"), "synthetic obstruction")
+            assertEquals(PocketError.STORAGE, assertFailsWith<PocketFailure> { cache.clear() }.error)
+            assertEquals(true, Files.exists(old))
+            val restarted = FileTimetableCache(path)
+            assertEquals(PocketError.STORAGE, assertFailsWith<PocketFailure> { restarted.read() }.error)
+            assertEquals(PocketError.STORAGE, assertFailsWith<PocketFailure> { restarted.replace(snapshot) }.error)
+            Files.delete(obstructed.resolve("blocked"))
+            restarted.clear()
+            assertNull(FileTimetableCache(path).read())
+        } finally {
+            folder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun snapshotSurvivesReopenAndReplacementAndCanBeCleared() = runTest {
         val folder = Files.createTempDirectory("upcpocket-cache-")
         val path = Path(folder.toString())

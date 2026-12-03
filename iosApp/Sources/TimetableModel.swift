@@ -2,11 +2,11 @@ import Foundation
 import Observation
 
 enum SchoolSession: Equatable {
-    case signedOut, opening, awaiting, verifying, cancelling, signedIn, clearing, cleanupRequired
+    case signedOut, opening, awaiting, verifying, signedIn, clearing, cleanupRequired
 
     var isChanging: Bool {
         switch self {
-        case .opening, .awaiting, .verifying, .cancelling, .clearing: true
+        case .opening, .awaiting, .verifying, .clearing: true
         case .signedOut, .signedIn, .cleanupRequired: false
         }
     }
@@ -16,7 +16,6 @@ enum SchoolSession: Equatable {
         case .signedOut: "未登录"
         case .opening, .awaiting: "等待校园登录"
         case .verifying: "正在验证课表会话"
-        case .cancelling: "正在关闭登录"
         case .signedIn: "已登录"
         case .clearing: "正在清除课表缓存"
         case .cleanupRequired: "请重试清除课表缓存"
@@ -37,29 +36,32 @@ final class TimetableModel {
     private(set) var notice: PocketIssue?
     private(set) var isSyncing = false
 
+    let campusEnabled: Bool
+
     @ObservationIgnored private let service: any TimetableService
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var sessionID = UUID()
     @ObservationIgnored private var weekReadID = UUID()
     @ObservationIgnored private var todayReadID = UUID()
-    @ObservationIgnored private var syncAfterLogin = false
+    @ObservationIgnored private var requestedWeek: WeekSelection?
 
     private static let pendingCleanupKey = "timetable.pendingCleanup"
 
-    init(service: any TimetableService, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+    init(service: any TimetableService, campusEnabled: Bool = CampusAccess.build.timetable, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.service = service
+        self.campusEnabled = campusEnabled
         self.defaults = defaults
         self.now = now
     }
 
     var allowsWeekActions: Bool {
-        !session.isChanging && session != .cleanupRequired && !isSyncing && !index.isLoading
+        campusEnabled && !session.isChanging && session != .cleanupRequired && !isSyncing && !index.isLoading
     }
 
     func restore() async {
         guard case .idle = index, !session.isChanging else { return }
-        if defaults.bool(forKey: Self.pendingCleanupKey) {
+        if defaults.bool(forKey: Self.pendingCleanupKey) || !campusEnabled {
             await signOut()
         } else {
             await reloadCache()
@@ -89,7 +91,7 @@ final class TimetableModel {
                   selection == previousSelection else { return }
             if let chosen = previousSelection.flatMap({ info.contains($0) ? $0 : nil })
                 ?? today.value?.selection ?? info.suggestedWeek(on: day) {
-                await select(chosen)
+                await select(chosen, fetchIfMissing: false)
             }
         case .failure(let issue):
             selection = nil
@@ -98,7 +100,7 @@ final class TimetableModel {
         }
     }
 
-    func select(_ choice: WeekSelection) async {
+    func select(_ choice: WeekSelection, fetchIfMissing: Bool = true) async {
         guard allowsWeekActions, index.value?.contains(choice) == true else { return }
         selection = choice
         notice = nil
@@ -109,10 +111,13 @@ final class TimetableModel {
         let result = await service.cachedWeek(choice)
         guard readID == weekReadID, currentSession == sessionID else { return }
         week = LoadPhase(result)
+        if case .failure(.cacheMissing) = result, fetchIfMissing, session == .signedIn {
+            await synchronize()
+        }
     }
 
     func loadToday(on day: String, force: Bool = false) async {
-        guard index.value != nil, !session.isChanging, force || todayDay != day else { return }
+        guard campusEnabled, index.value != nil, !session.isChanging, force || todayDay != day else { return }
         let readID = UUID()
         let currentSession = sessionID
         todayReadID = readID
@@ -126,7 +131,7 @@ final class TimetableModel {
     func synchronize() async {
         guard allowsWeekActions else { return }
         guard session == .signedIn else {
-            await beginLogin(thenSync: true)
+            await beginLogin(preferredWeek: selection)
             return
         }
         guard let selection, index.value?.contains(selection) == true else { return }
@@ -142,9 +147,20 @@ final class TimetableModel {
         switch result {
         case .success(let savedWeek):
             week = .ready(savedWeek)
-            await loadToday(on: CampusClock.day(now()), force: true)
+            let day = CampusClock.day(now())
+            if savedWeek.days.contains(day) {
+                todayReadID = UUID()
+                todayDay = day
+                today = .ready(savedWeek)
+            } else {
+                await loadToday(on: day, force: true)
+            }
         case .failure(let issue):
-            if issue == .authRequired || issue == .superseded { session = .signedOut }
+            if issue == .authRequired || issue == .superseded {
+                await signOut()
+                if session == .signedOut { notice = issue }
+                return
+            }
             if week.value == nil {
                 week = .failed(issue)
             } else {
@@ -153,13 +169,14 @@ final class TimetableModel {
         }
     }
 
-    func beginLogin(thenSync: Bool = false) async {
+    func beginLogin(preferredWeek: WeekSelection? = nil) async {
         guard allowsWeekActions, session == .signedOut else { return }
         let attemptSession = UUID()
         sessionID = attemptSession
         session = .opening
-        notice = nil
-        syncAfterLogin = thenSync
+        requestedWeek = preferredWeek
+        hideCampusData()
+        guard await clearCache(for: attemptSession) else { return }
         switch await service.beginLogin() {
         case .success(let attempt):
             guard attemptSession == sessionID else {
@@ -171,77 +188,92 @@ final class TimetableModel {
         case .failure(let issue):
             guard attemptSession == sessionID else { return }
             session = .signedOut
-            await resumeCacheReads()
-            if attemptSession == sessionID { notice = issue }
+            index = .failed(.cacheMissing)
+            week = .failed(.cacheMissing)
+            today = .failed(.cacheMissing)
+            notice = issue
         }
     }
 
     func completeLogin(id: UUID, landing: String, cookies: [HTTPCookie]) async {
-        guard session == .awaiting, let attempt = login, attempt.id == id,
+        guard campusEnabled, session == .awaiting, let attempt = login, attempt.id == id,
               attempt.isLandingPage(landing) else { return }
         let currentSession = sessionID
         session = .verifying
+        notice = nil
         let result = await attempt.complete(landing, cookies)
         guard currentSession == sessionID else { return }
         switch result {
         case .success(let info):
             let day = CampusClock.day(now())
-            let requested = selection.flatMap { info.contains($0) ? $0 : nil }
+            let requested = requestedWeek.flatMap { info.contains($0) ? $0 : nil }
             index = .ready(info)
-            selection = syncAfterLogin ? (requested ?? info.suggestedWeek(on: day)) : info.suggestedWeek(on: day)
+            selection = requested ?? info.suggestedWeek(on: day)
             week = .failed(.cacheMissing)
             today = .failed(.cacheMissing)
             todayDay = nil
             session = .signedIn
             login = nil
-            if syncAfterLogin {
+            if selection != nil {
                 await synchronize()
             } else {
-                await loadToday(on: day)
+                notice = .invalidResponse
             }
+        case .failure(let issue) where issue == .authRequired || issue == .network || issue == .timeout || issue == .upstream:
+            session = .awaiting
+            notice = issue
         case .failure(let issue):
-            await attempt.cancel()
-            guard currentSession == sessionID else { return }
-            session = .signedOut
-            login = nil
-            await resumeCacheReads()
-            if currentSession == sessionID { notice = issue }
+            await signOut()
+            if session == .signedOut { notice = issue }
         }
     }
 
     func cancelLogin() async {
-        guard session == .awaiting, let attempt = login else { return }
-        session = .cancelling
-        login = nil
-        await attempt.cancel()
-        session = .signedOut
-        await resumeCacheReads()
+        guard session == .awaiting || session == .verifying else { return }
+        await signOut()
     }
 
     func signOut() async {
-        guard !session.isChanging else { return }
-        sessionID = UUID()
+        guard session != .clearing else { return }
+        let attempt = login
+        let cleanupSession = UUID()
+        sessionID = cleanupSession
         session = .clearing
+        hideCampusData()
+        let cleared = await clearCache(for: cleanupSession)
+        await attempt?.cancel()
+        guard cleared, cleanupSession == sessionID else { return }
+        session = .signedOut
+        index = .failed(.cacheMissing)
+        week = .failed(.cacheMissing)
+        today = .failed(.cacheMissing)
+    }
+
+    private func hideCampusData() {
         index = .idle
         selection = nil
         week = .idle
         today = .idle
         todayDay = nil
+        login = nil
         notice = nil
         isSyncing = false
+    }
+
+    private func clearCache(for cleanupSession: UUID) async -> Bool {
         defaults.set(true, forKey: Self.pendingCleanupKey)
-        switch await service.signOut() {
+        let result = await service.signOut()
+        guard cleanupSession == sessionID else { return false }
+        switch result {
         case .success:
             defaults.removeObject(forKey: Self.pendingCleanupKey)
-            session = .signedOut
-            index = .failed(.cacheMissing)
-            week = .failed(.cacheMissing)
-            today = .failed(.cacheMissing)
+            return true
         case .failure(let issue):
             session = .cleanupRequired
             index = .failed(issue)
             week = .failed(issue)
             today = .failed(issue)
+            return false
         }
     }
 
@@ -250,23 +282,8 @@ final class TimetableModel {
     }
 
     func time(for course: CourseMeeting) -> BellTime? {
+        if let importedTime = course.importedTime { return importedTime }
         guard let start = time(for: course.firstPeriod), let end = time(for: course.lastPeriod) else { return nil }
         return BellTime(startsAt: start.startsAt, endsAt: end.endsAt)
-    }
-
-    private func resumeCacheReads() async {
-        let currentSession = sessionID
-        let day = CampusClock.day(now())
-        if today.isLoading { await loadToday(on: day, force: true) }
-        guard currentSession == sessionID, let info = index.value else { return }
-        switch week {
-        case .idle, .loading:
-            if let choice = selection.flatMap({ info.contains($0) ? $0 : nil })
-                ?? today.value?.selection ?? info.suggestedWeek(on: day) {
-                await select(choice)
-            }
-        case .ready, .failed:
-            break
-        }
     }
 }

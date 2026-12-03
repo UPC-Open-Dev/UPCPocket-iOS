@@ -14,8 +14,8 @@
 | --- | --- |
 | Gradle、依赖、目标和构建 | [README](README.md)、[模块配置](shared/build.gradle.kts)、[版本目录](gradle/libs.versions.toml) |
 | KMP 业务、网络、认证或缓存 | [共享实现](shared/src/commonMain/kotlin/com/upcpocket/shared)、[公共测试](shared/src/commonTest)、[Android 原版调查](docs/android-reference.md) |
-| SwiftUI 和 iOS 导出 | [App 构建与侧载](iosApp/README.md)、[XcodeGen 配置](iosApp/project.yml)、[Swift 测试](iosApp/Tests)、[iOS 接入契约](docs/ios-integration.md)、[iOS 平台实现](shared/src/iosMain) |
-| CI 与产物交付 | [KMP CI 工作流](.github/workflows/kmp-ci.yml)、[框架获取](docs/ios-integration.md#从-github-actions-获取框架)、[IPA 侧载](iosApp/README.md#windows-侧载到-ipad) |
+| SwiftUI 和 iOS 导出 | [App 构建与试跑](iosApp/README.md)、[XcodeGen 配置](iosApp/project.yml)、[Swift 测试](iosApp/Tests)、[iOS 接入契约](docs/ios-integration.md)、[iOS 平台实现](shared/src/iosMain) |
+| CI 与产物交付 | [KMP CI 工作流](.github/workflows/kmp-ci.yml)、[框架获取](docs/ios-integration.md#从-github-actions-获取框架)、[签名内测](iosApp/README.md#签名内测分发) |
 
 `shared/` 负责可复用的业务、网络、会话和存储逻辑。`iosApp/` 放置 SwiftUI 宿主工程，负责视图和 WebKit 等系统交互。变更共享公开接口、错误或缓存语义时，核对调用方并更新接入契约。Android 参考仓库只读查阅，凭据、业务 Cookie、个人响应以及本机配置留在仓库外。
 

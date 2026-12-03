@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftData
 
 struct PlannerItem: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -58,45 +59,29 @@ private struct PlannerSnapshot: Codable {
         reconcile(now: now)
     }
 
-    func items(on day: String) -> [PlannerItem] {
-        allItems.filter { $0.scheduledAt.map { CampusClock.day($0) == day } ?? false }
-            .sorted { ($0.scheduledAt ?? .distantFuture) < ($1.scheduledAt ?? .distantFuture) }
+    private(set) var legacyFocusRecords: [FocusRecord] = []
+
+    func finishItemMigration() {
+        guard !allItems.isEmpty, storageIssue == nil else { return }
+        allItems = []
+        persist()
     }
 
-    func overdueItems(before day: String) -> [PlannerItem] {
-        allItems.filter { item in
-            !item.isCompleted && (item.scheduledAt.map { CampusClock.day($0) < day } ?? false)
+    func loadLocalFocusHistory(in context: ModelContext) {
+        guard let rows = try? context.fetch(FetchDescriptor<FocusSession>()) else { return }
+        legacyFocusRecords = rows.compactMap { row in
+            let finished = row.completedAt ?? (row.endsAt <= .now ? row.endsAt : nil)
+            guard let finished else { return nil }
+            return FocusRecord(finishedAt: finished, minutes: Int(row.endsAt.timeIntervalSince(row.startedAt) / 60))
         }
-        .sorted { ($0.scheduledAt ?? .distantPast) > ($1.scheduledAt ?? .distantPast) }
     }
 
-    var unscheduledItems: [PlannerItem] { allItems.filter { $0.scheduledAt == nil } }
+    var focusHistory: [FocusRecord] { (records + legacyFocusRecords).sorted { $0.finishedAt > $1.finishedAt } }
+
     func focusedMinutes(on day: String) -> Int {
-        records.filter { CampusClock.day($0.finishedAt) == day }.reduce(0) { $0 + $1.minutes }
+        focusHistory.filter { CampusClock.day($0.finishedAt) == day }.reduce(0) { $0 + $1.minutes }
     }
 
-    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?) {
-        guard storageIssue == nil else { return }
-        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        if let id, let index = allItems.firstIndex(where: { $0.id == id }) {
-            allItems[index].title = clean
-            allItems[index].scheduledAt = scheduledAt
-        } else if id == nil {
-            allItems.append(PlannerItem(title: clean, scheduledAt: scheduledAt))
-        }
-        persist()
-    }
-    func toggleItem(_ id: UUID) {
-        guard storageIssue == nil, let index = allItems.firstIndex(where: { $0.id == id }) else { return }
-        allItems[index].isCompleted.toggle()
-        persist()
-    }
-    func deleteItem(_ id: UUID) {
-        guard storageIssue == nil else { return }
-        allItems.removeAll { $0.id == id }
-        persist()
-    }
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
         guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil

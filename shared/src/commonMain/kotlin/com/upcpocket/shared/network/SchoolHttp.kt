@@ -33,12 +33,17 @@ internal fun HttpClientConfig<*>.configureSchoolHttp() {
 
 internal expect fun platformHttpClient(): HttpClient
 
-internal class SchoolHttp(private val client: HttpClient) {
+internal class SchoolHttp(
+    private val client: HttpClient,
+    private val allows: (SchoolEndpoint) -> Boolean = { true },
+    private val onRequest: () -> Unit = {},
+) {
     suspend fun request(
         endpoint: SchoolEndpoint,
         form: Parameters? = null,
         cookieHeader: String? = null,
     ): SchoolResponse = try {
+        if (!allows(endpoint)) fail(PocketError.CAMPUS_ACCESS_DISABLED)
         client.prepareRequest("$APP_ORIGIN${endpoint.path}") {
             method = if (form == null) HttpMethod.Get else HttpMethod.Post
             header(HttpHeaders.Accept, "application/json")
@@ -49,7 +54,7 @@ internal class SchoolHttp(private val client: HttpClient) {
                 header(HttpHeaders.Cookie, cookieHeader ?: fail(PocketError.AUTH_REQUIRED))
             }
             if (form != null) setBody(FormDataContent(form))
-        }.execute { response ->
+        }.also { onRequest() }.execute { response ->
             val status = response.status.value
             val redirect = response.headers[HttpHeaders.Location]
             val loginRedirect = status in 300..399 && redirect != null &&

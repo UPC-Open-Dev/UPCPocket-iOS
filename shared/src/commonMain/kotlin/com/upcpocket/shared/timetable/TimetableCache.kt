@@ -29,8 +29,13 @@ internal interface TimetableCache {
 
 internal expect fun platformTimetableCache(): TimetableCache
 
-internal class FileTimetableCache(private val directory: Path?) : TimetableCache {
+internal class FileTimetableCache(
+    private val directory: Path?,
+    private val beforeAccess: () -> Unit = {},
+    private val protectedWrite: ((Path, ByteArray) -> Unit)? = null,
+) : TimetableCache {
     override suspend fun read(): TimetableSnapshot? = onDisk { folder ->
+        requireReadable(folder)
         val file = Path(folder, CACHE_FILE)
         if (!SystemFileSystem.exists(file)) return@onDisk null
         val bytes = SystemFileSystem.source(file).buffered().use { source ->
@@ -43,13 +48,16 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
     }
 
     override suspend fun replace(snapshot: TimetableSnapshot) = onDisk { folder ->
+        requireReadable(folder)
         val bytes = json.encodeToString(snapshot).encodeToByteArray()
         if (bytes.size > MAX_BYTES) fail(PocketError.STORAGE)
         SystemFileSystem.createDirectories(folder)
+        val destination = Path(folder, CACHE_FILE)
+        if (protectedWrite != null) return@onDisk protectedWrite.invoke(destination, bytes)
         val pending = Path(folder, PENDING_FILE)
         try {
             SystemFileSystem.sink(pending).buffered().use { it.write(bytes) }
-            SystemFileSystem.atomicMove(pending, Path(folder, CACHE_FILE))
+            SystemFileSystem.atomicMove(pending, destination)
         } catch (failure: Exception) {
             runCatching { SystemFileSystem.delete(pending, mustExist = false) }
             throw failure
@@ -57,12 +65,23 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
     }
 
     override suspend fun clear() = onDisk { folder ->
+        if (!SystemFileSystem.exists(folder)) return@onDisk
+        val marker = Path(folder, CLEANUP_FILE)
+        if (!SystemFileSystem.exists(marker)) {
+            SystemFileSystem.sink(marker).use { }
+        }
         SystemFileSystem.delete(Path(folder, PENDING_FILE), mustExist = false)
         SystemFileSystem.delete(Path(folder, CACHE_FILE), mustExist = false)
+        SystemFileSystem.delete(marker)
+    }
+
+    private fun requireReadable(folder: Path) {
+        if (SystemFileSystem.exists(Path(folder, CLEANUP_FILE))) fail(PocketError.STORAGE)
     }
 
     private suspend fun <T> onDisk(operation: (Path) -> T): T = withContext(Dispatchers.IO) {
         try {
+            beforeAccess()
             operation(directory ?: fail(PocketError.STORAGE))
         } catch (_: IOException) {
             fail(PocketError.STORAGE)
@@ -77,6 +96,7 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
 
     private companion object {
         const val CACHE_FILE = "timetable.json"
+        const val CLEANUP_FILE = "cleanup-required"
         const val PENDING_FILE = "timetable.pending"
         const val MAX_BYTES = 16L * 1024 * 1024
         val json = Json { encodeDefaults = true }

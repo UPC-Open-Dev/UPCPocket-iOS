@@ -53,6 +53,7 @@ class TimetableRepository internal constructor(
             state.withLock {
                 checkAttempt(login)
                 withContext(NonCancellable) {
+                    if (cacheBlocked) fail(PocketError.STORAGE)
                     cache.replace(TimetableSnapshot(index.value))
                     cacheBlocked = false
                     session = Session(index.cookies)

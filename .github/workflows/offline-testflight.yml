@@ -1,0 +1,126 @@
+name: Signed offline TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
+      build_number:
+        description: Unused App Store Connect build number for this app version
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: offline-testflight
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'UPC-Open-Dev/UPCPocket-iOS' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify the reviewed commit and successful main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED_SHA" == "$GITHUB_SHA" && "$BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
+          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/kmp-ci.yml/runs" \
+            -f branch=main -f event=push -f head_sha="$REVIEWED_SHA" -f status=success --jq '.total_count' |
+            awk '$1 > 0 { success = 1 } END { exit !success }'
+
+  testflight:
+    needs: verify
+    runs-on: macos-26
+    environment: offline-testflight
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - name: Verify that the release environment is enabled
+        env:
+          ENABLED: ${{ vars.OFFLINE_TESTFLIGHT_ENABLED }}
+        run: test "$ENABLED" = true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build the reviewed framework and app project
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.0.1.app/Contents/Developer
+        run: |
+          ./gradlew :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon -Dorg.gradle.jvmargs=-Xmx3g
+          iosApp/generate-project.sh
+      - name: Sign and upload the offline archive to internal TestFlight
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          PROFILE_NAME: ${{ vars.APPLE_PROFILE_NAME }}
+          CERTIFICATE_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_P8_BASE64 }}
+          API_KEY_ID: ${{ vars.APP_STORE_CONNECT_KEY_ID }}
+          API_ISSUER_ID: ${{ vars.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          : "${TEAM_ID:?}" "${PROFILE_NAME:?}" "${CERTIFICATE_BASE64:?}" "${CERTIFICATE_PASSWORD:?}" \
+            "${PROFILE_BASE64:?}" "${API_KEY_BASE64:?}" "${API_KEY_ID:?}" "${API_ISSUER_ID:?}"
+          umask 077
+          signing=$(mktemp -d "$RUNNER_TEMP/upcpocket-signing.XXXXXX")
+          keychain="$signing/upcpocket.keychain-db"
+          installed_profile=
+          trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; if [[ -n "$installed_profile" ]]; then rm -f "$installed_profile"; fi; rm -rf "$signing"' EXIT
+          printf '%s' "$CERTIFICATE_BASE64" | base64 -D > "$signing/distribution.p12"
+          printf '%s' "$PROFILE_BASE64" | base64 -D > "$signing/distribution.mobileprovision"
+          printf '%s' "$API_KEY_BASE64" | base64 -D > "$signing/AuthKey.p8"
+          security cms -D -i "$signing/distribution.mobileprovision" > "$signing/profile.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print UUID' "$signing/profile.plist")
+          [[ "$uuid" =~ ^[[:xdigit:]-]{36}$ ]]
+          profile_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profile_dir"
+          installed_profile="$profile_dir/$uuid.mobileprovision"
+          cp "$signing/distribution.mobileprovision" "$installed_profile"
+          pass=$(openssl rand -hex 24)
+          security create-keychain -p "$pass" "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$signing/distribution.p12" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          unset CERTIFICATE_BASE64 CERTIFICATE_PASSWORD PROFILE_BASE64 API_KEY_BASE64
+
+          archive="$RUNNER_TEMP/UPCPocket.xcarchive"
+          xcodebuild archive -project iosApp/UPCPocket.xcodeproj -scheme UPCPocket -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$archive" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" DEVELOPMENT_TEAM="$TEAM_ID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" UPCPOCKET_SOURCE_COMMIT="$GITHUB_SHA" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=""
+          app="$archive/Products/Applications/UPCPocket.app"
+          codesign --verify --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print UPCPocketSourceCommit' "$app/Info.plist")" = "$GITHUB_SHA"
+          EXPORT_OPTIONS="$signing/export.plist" python3 -c '
+          import os, plistlib
+          with open(os.environ["EXPORT_OPTIONS"], "wb") as f:
+              plistlib.dump({
+                  "method": "app-store-connect", "destination": "upload", "signingStyle": "manual",
+                  "teamID": os.environ["TEAM_ID"], "signingCertificate": "Apple Distribution",
+                  "provisioningProfiles": {"com.upcpocket.ios": os.environ["PROFILE_NAME"]},
+                  "manageAppVersionAndBuildNumber": False, "testFlightInternalTestingOnly": True
+              }, f)
+          '
+          xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$signing/export.plist" \
+            -exportPath "$signing/export" -authenticationKeyPath "$signing/AuthKey.p8" \
+            -authenticationKeyID "$API_KEY_ID" -authenticationKeyIssuerID "$API_ISSUER_ID"

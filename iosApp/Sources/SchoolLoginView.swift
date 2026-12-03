@@ -9,20 +9,32 @@ struct SchoolLoginView: View {
 
     @State private var loadIssue: PocketIssue?
     @State private var pageID = UUID()
+    @State private var verificationRequest = UUID()
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if let loadIssue, timetable.session == .awaiting {
-                    StatePanel(title: loadIssue.title, detail: loadIssue.detail,
-                               icon: "exclamationmark.circle", actionLabel: "重新加载登录页") {
-                        self.loadIssue = nil
-                        pageID = UUID()
+                if timetable.session == .awaiting {
+                    if loadIssue == .authRequired {
+                        Label("请在校方页面完成登录，再验证课表会话。", systemImage: "info.circle")
+                            .font(.subheadline)
+                            .padding()
+                    } else if let loadIssue {
+                        StatePanel(title: loadIssue.title, detail: loadIssue.detail,
+                                   icon: "exclamationmark.circle", actionLabel: "重新加载登录页") {
+                            self.loadIssue = nil
+                            pageID = UUID()
+                        }
+                        .padding()
+                    } else if let issue = timetable.notice {
+                        Label(issue.title + "。完成校方登录后，可点「验证登录」。", systemImage: "info.circle")
+                            .font(.subheadline)
+                            .padding()
                     }
-                    .padding()
                 }
-                SchoolWebView(attempt: attempt, onFailure: { loadIssue = $0 }) { landing, cookies in
-                    await timetable.completeLogin(id: attempt.id, landing: landing, cookies: cookies)
+                SchoolWebView(attempt: attempt, verificationRequest: verificationRequest, onFailure: { loadIssue = $0 }) { landing, cookies in
+                    loadIssue = nil
+                    Task { await timetable.completeLogin(id: attempt.id, landing: landing, cookies: cookies) }
                 }
                 .id(pageID)
                 .overlay {
@@ -41,9 +53,13 @@ struct SchoolLoginView: View {
             .navigationTitle("校园登录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("验证登录") { verificationRequest = UUID() }
+                        .disabled(timetable.session != .awaiting)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { Task { await timetable.cancelLogin() } }
-                        .disabled(timetable.session != .awaiting)
+                        .disabled(timetable.session != .awaiting && timetable.session != .verifying)
                 }
             }
         }
@@ -52,11 +68,12 @@ struct SchoolLoginView: View {
 
 private struct SchoolWebView: UIViewRepresentable {
     let attempt: SchoolLogin
+    let verificationRequest: UUID
     let onFailure: @MainActor (PocketIssue) -> Void
-    let onLanding: @MainActor (String, [HTTPCookie]) async -> Void
+    let onLanding: @MainActor (String, [HTTPCookie]) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(attempt: attempt, onFailure: onFailure, onLanding: onLanding)
+        Coordinator(attempt: attempt, verificationRequest: verificationRequest, onFailure: onFailure, onLanding: onLanding)
     }
 
     func makeUIView(context: Context) -> WKWebView {
@@ -69,7 +86,9 @@ private struct SchoolWebView: UIViewRepresentable {
         return webView
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.verify(uiView, request: verificationRequest)
+    }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.stop()
@@ -82,16 +101,18 @@ private struct SchoolWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let attempt: SchoolLogin
         private let onFailure: @MainActor (PocketIssue) -> Void
-        private let onLanding: @MainActor (String, [HTTPCookie]) async -> Void
+        private let onLanding: @MainActor (String, [HTTPCookie]) -> Void
         private var cookieRead: Task<Void, Never>?
-        private var handedOff = false
+        private var verificationRequest: UUID
 
         init(
             attempt: SchoolLogin,
+            verificationRequest: UUID,
             onFailure: @escaping @MainActor (PocketIssue) -> Void,
-            onLanding: @escaping @MainActor (String, [HTTPCookie]) async -> Void
+            onLanding: @escaping @MainActor (String, [HTTPCookie]) -> Void
         ) {
             self.attempt = attempt
+            self.verificationRequest = verificationRequest
             self.onFailure = onFailure
             self.onLanding = onLanding
         }
@@ -103,7 +124,7 @@ private struct SchoolWebView: UIViewRepresentable {
         func webView(
             _ webView: WKWebView, decidePolicyFor action: WKNavigationAction
         ) async -> WKNavigationActionPolicy {
-            guard let target = action.targetFrame, !handedOff else { return .cancel }
+            guard let target = action.targetFrame else { return .cancel }
             let allowed = action.request.url.map { attempt.allowsNavigation($0.absoluteString) } == true
             if !allowed && target.isMainFrame { onFailure(.blockedPage) }
             return allowed ? .allow : .cancel
@@ -125,15 +146,35 @@ private struct SchoolWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            guard !handedOff, cookieRead == nil,
-                  let landing = webView.url?.absoluteString, attempt.isLandingPage(landing) else { return }
+            captureCookies(in: webView, explicit: false)
+        }
+
+        func verify(_ webView: WKWebView, request: UUID) {
+            guard verificationRequest != request else { return }
+            verificationRequest = request
+            captureCookies(in: webView, explicit: true)
+        }
+
+        private func captureCookies(in webView: WKWebView, explicit: Bool) {
+            guard cookieRead == nil else { return }
             cookieRead = Task { [weak self, weak webView] in
                 guard let self, let webView else { return }
                 defer { cookieRead = nil }
+                guard let landing = webView.url?.absoluteString, attempt.isLandingPage(landing) else {
+                    if explicit { onFailure(.authRequired) }
+                    return
+                }
+                // The school page may set its business cookies after the main document finishes.
+                if !explicit { try? await Task.sleep(for: .milliseconds(350)) }
+                guard !Task.isCancelled, webView.url?.absoluteString == landing else { return }
                 let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
                 guard !Task.isCancelled, webView.url?.absoluteString == landing else { return }
-                handedOff = true
-                await onLanding(landing, cookies)
+                let scoped = cookies.filter(SchoolKitService.isBusinessCookie)
+                if scoped.isEmpty {
+                    if explicit { onFailure(.authRequired) }
+                    return
+                }
+                onLanding(landing, scoped)
             }
         }
 
@@ -146,12 +187,12 @@ private struct SchoolWebView: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            if !handedOff { onFailure(.webConnection) }
+            onFailure(.webConnection)
         }
 
         private func showWebError(_ error: Error) {
             let failure = error as NSError
-            if !handedOff && !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled) {
+            if !(failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled) {
                 onFailure(.webConnection)
             }
         }
