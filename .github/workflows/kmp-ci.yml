@@ -117,8 +117,7 @@ jobs:
               info = plistlib.load(f)
           assert info["MinimumOSVersion"] == "17.0", info.get("MinimumOSVersion")
           assert sorted(info["UIDeviceFamily"]) == [1, 2], info.get("UIDeviceFamily")
-          ats = {"NSExceptionDomains": {"dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True}}}
-          assert info.get("NSAppTransportSecurity") == ats, info.get("NSAppTransportSecurity")
+          assert not info.get("NSAppTransportSecurity"), info.get("NSAppTransportSecurity")
           assert info.get("NSLocationWhenInUseUsageDescription"), "Missing foreground location description"
           assert "NSLocationAlwaysAndWhenInUseUsageDescription" not in info
           '

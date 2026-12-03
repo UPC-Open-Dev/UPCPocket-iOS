@@ -57,10 +57,9 @@ final class ServiceDirectoryTests: XCTestCase {
         }
         let power = directory.filtered(category: .life, query: "唐岛湾电量")
         XCTAssertEqual(power.map(\.id), ["power"])
-        guard let tangdaowan = power.first, case .power(let portal) = tangdaowan.route else {
+        guard let tangdaowan = power.first, case .power = tangdaowan.route else {
             return XCTFail("唐岛湾电量应先打开记录页面")
         }
-        XCTAssertEqual(portal.absoluteString, "http://dfcz.upc.edu.cn/ShiYou/Default.aspx")
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { ["power", "campusmap"].contains($0.id) })
         for (id, expected) in [
             ("gzkpower", "https://gzkdf.upc.edu.cn/acmswx/index.aspx"),

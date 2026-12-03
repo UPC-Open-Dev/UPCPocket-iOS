@@ -2,8 +2,8 @@ import SwiftUI
 
 struct PowerView: View {
     let model: PowerModel
-    let officialURL: URL
-    let openOfficialPage: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showingPortal = false
     @State private var building = ""
     @State private var room = ""
     @State private var kwh = ""
@@ -16,19 +16,27 @@ struct PowerView: View {
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("唐岛湾剩余电量").font(.headline)
-                        Text("打开学校页面，按网页提示完成授权并查询。查到数值后可在此手工记录。")
+                        Text("在校方页面完成本人授权并查询。查到数值后可手工记录。")
                             .font(.subheadline).foregroundStyle(.secondary)
-                        Button("打开学校页面", action: openOfficialPage).buttonStyle(.borderedProminent)
-                        ShareLink(item: officialURL) {
-                            Label("分享学校入口（可在微信打开）", systemImage: "square.and.arrow.up")
+                        Button("在 App 内查询") { showingPortal = true }
+                            .buttonStyle(.borderedProminent)
+                        ShareLink(item: PowerPortal.entry) {
+                            Label("分享校方 HTTPS 入口", systemImage: "square.and.arrow.up")
                         }
                     }
                 }
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("手工记录").font(.headline)
-                        TextField("楼号", text: $building).textFieldStyle(.roundedBorder)
-                        TextField("房间号", text: $room).textFieldStyle(.roundedBorder)
+                        Text("记录仅保存在此设备的钥匙串。")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        TextField("楼号", text: $building)
+                            .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                        TextField("房间号", text: $room)
+                            .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
                         TextField("剩余电量（度）", text: $kwh).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                         Button("保存记录") { Task { await model.save(building: building, room: room, kwh: kwh) } }
                             .buttonStyle(.bordered).disabled(model.busy)
@@ -54,13 +62,32 @@ struct PowerView: View {
                             Text(model.summary)
                             Text("记录于 \(entry.recordedAt.formatted(date: .abbreviated, time: .shortened))；电量不会自动更新。")
                                 .font(.subheadline).foregroundStyle(.secondary)
-                            Button("清除记录", role: .destructive) { Task { await model.clear() } }.disabled(model.busy)
-                        } else { Text("尚无记录，请先查询并手工保存。").foregroundStyle(.secondary) }
+                        } else if model.issue == nil {
+                            Text("尚无记录，请先查询并手工保存。").foregroundStyle(.secondary)
+                        }
+                        if model.entry != nil || model.issue != nil {
+                            Button("清除记录", role: .destructive) {
+                                Task {
+                                    await model.clear()
+                                    if model.issue == nil {
+                                        building = ""
+                                        room = ""
+                                        kwh = ""
+                                    }
+                                }
+                            }
+                            .disabled(model.busy)
+                        }
                     }
                 }
             }
         }
         .navigationTitle("电费")
+        .sheet(isPresented: $showingPortal) { PowerPortalView() }
+        .overlay {
+            if scenePhase != .active { Rectangle().fill(.background).ignoresSafeArea() }
+        }
+        .privacySensitive()
         .task { await model.restore() }
         .onChange(of: model.entry, initial: true) { _, entry in
             guard let entry else { return }

@@ -3,7 +3,7 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power(URL), web(URL)
+    case classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power, web(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -65,7 +65,7 @@ final class ServiceDirectory {
         CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 A、B 栋 · 离线楼层图与房号搜索", icon: "square.split.2x2", tint: .indigo, route: .floorPlan, category: .study),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
-                      route: .power(URL(string: "http://dfcz.upc.edu.cn/ShiYou/Default.aspx")!), category: .life),
+                      route: .power, category: .life),
         web("campuscard", "校园卡", "官方网页 · 学校登录", "creditcard", .life, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit"),
         CampusService(id: "gym", title: SportsVenue.gym.title, subtitle: "学校微信公众号", icon: "sportscourt", tint: .orange, route: .sportsVenue(.gym), category: .life, isOfficial: true, canPin: false),
         CampusService(id: "pool", title: SportsVenue.pool.title, subtitle: "唐岛湾 · 学校微信公众号", icon: "figure.pool.swim", tint: .cyan, route: .sportsVenue(.pool), category: .life, isOfficial: true, canPin: false),

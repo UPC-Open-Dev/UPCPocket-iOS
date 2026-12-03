@@ -93,7 +93,7 @@ func completeTimetableLogin(
 | `timetable.syncWeek(year:term:week:)` | 用索引中的学年和学期标识查询所选教学周。成功空周的 `meetings` 为空，且仍有七天 `dates`。 |
 | `timetable.signOut()` | 使当前会话和未完成的登录失效并清除课表缓存。返回 `nil` 表示清除成功。返回 `STORAGE` 时提示重试清除，当前进程会阻止读取此前的课表。 |
 | `classrooms.query(query:)` | 接受 `FreeClassroomQuery`，包含 `Campus`、上海日期、教学楼（全部传 `全部`）和 `1...13` 范围内的节次。返回选楼项、目录和 `availableRooms`。 |
-| `UpcPocket.shared.power.cached()`、`save(building:room:kwh:)`、`clear()` | 读取、提交或清除手工记录。楼号、房间号、读数和 Unix 毫秒记录时间一起原子保存，`CACHE_MISSING` 表示尚无记录。 |
+| `UpcPocket.shared.power.cached()`、`save(building:room:kwh:)`、`clear()` | 共享框架的旧版手工记录接口。返回 `CACHE_MISSING` 表示尚无记录。当前 iOS App 通过系统钥匙串管理手工记录。 |
 | `UpcPocket.shared.power.estimate(amount:unitPrice:)` | 以元和元/度的十进制字符串计算预计电量，分别支持两位和四位小数，结果按四舍五入保留两位小数。无效金额或无效、为零的单价返回 `INVALID_INPUT`。 |
 | `CampusDirectory.companion.parse(raw:)` | 校验办公通讯录的 UTF-8 JSON，成功返回可查询的目录，资源损坏或不符合格式时返回 `nil`。 |
 | `directory.search(campus:keyword:)` | 校区使用 `tdw` 或 `gzk`。空搜索词列出校区办公窗口，关键词匹配单位、窗口名称、地址、号码与别名。 |
@@ -108,9 +108,9 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 ## 宿舍电量
 
-唐岛湾使用校方原始入口。本人按网页提示在微信完成授权，房间选择和读数查询由校方页面处理。可通过系统分享菜单将校方链接发到微信打开。KMP 的 `PowerRepository` 在 `Library/Application Support/UPCPocketKit` 保存最新一条手工记录，读数为非负十进制字符串，最多三位小数。保存时校验楼号和房号，读写失败返回 `STORAGE`。估算只使用本人输入的金额和单价。古镇口入口继续由独立校方页面处理。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt)
+从「服务 → 唐岛湾电量 → 在 App 内查询」打开校方 HTTPS 页面。学校负责微信授权、选房和返回读数。网页使用临时 WebKit 会话，关闭后释放。App 只允许学校电量站和微信授权站点的标准 HTTPS 导航。校方连接无法通过系统校验或授权仅支持微信时，用户可从学校微信入口查询。古镇口继续使用独立的校方页面。 [App 内查询](../iosApp/Sources/PowerPortalView.swift) · [App 工程配置](../iosApp/project.yml)
 
-XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 HTTP 例外仅限 `dfcz.upc.edu.cn`，其他域名使用系统默认策略。CI 检查 IPA 中实际生成的 `NSExceptionDomains`。 [App 工程配置](../iosApp/project.yml) · [Apple ATS 域名例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains)
+用户点「保存记录」后，App 将最新一条楼号、房号、剩余电量和时间存入 iOS 钥匙串。钥匙串项在设备解锁时可用，仅限当前设备并关闭同步。读数仍采用最多三位小数的非负十进制字符串。首次读取旧版记录时，先写入钥匙串，再删除 Application Support 下的旧 JSON 和未完成写入文件。清除失败会提示，用户可重试。首页仅显示记录是否存在。充值估算仍使用 KMP 的本地计算接口。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [钥匙串存储](../iosApp/Sources/KeychainPowerStorage.swift) · [Apple 钥匙串保护](https://developer.apple.com/documentation/security/restricting-keychain-item-accessibility)
 
 ## 校园地图
 

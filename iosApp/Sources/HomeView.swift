@@ -326,7 +326,8 @@ struct HomeView: View {
                         Button {
                             openService(powerService)
                         } label: {
-                            let detail = powerID == "power" ? power.summary : powerService.subtitle
+                            let hasLocalReading = powerID == "power" && power.entry != nil
+                            let detail = hasLocalReading ? "已保存本机记录" : powerService.subtitle
                             metric(powerService.title, detail: detail, icon: powerService.icon, color: powerService.tint)
                         }
                         .buttonStyle(.plain)

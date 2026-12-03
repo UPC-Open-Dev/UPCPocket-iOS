@@ -16,7 +16,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-        excludes: [CampusMapResources]
+        excludes: [CampusMapResources, Power/PrivateVault]
       - path: Sources/CampusMapResources
         type: folder
     info:
@@ -24,10 +24,6 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSAppTransportSecurity:
-          NSExceptionDomains:
-            dfcz.upc.edu.cn:
-              NSExceptionAllowsInsecureHTTPLoads: true
         NSLocationWhenInUseUsageDescription: 在校园地图上显示你的当前位置，帮助选择路线起点。
     settings:
       base:

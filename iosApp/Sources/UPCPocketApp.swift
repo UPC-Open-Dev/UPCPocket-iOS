@@ -54,7 +54,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power(URL)
+    case settings, classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power
 }
 
 struct CampusRootView: View {
@@ -135,8 +135,8 @@ struct CampusRootView: View {
                         SportsVenueView(venue: venue)
                     case .library:
                         LibraryBranchesView(model: library) { browser.open($0) }
-                    case .power(let portal):
-                        PowerView(model: power, officialURL: portal) { browser.open(portal) }
+                    case .power:
+                        PowerView(model: power)
                     }
                 }
         }
@@ -184,8 +184,8 @@ struct CampusRootView: View {
             path.append(.sportsVenue(venue))
         case .library:
             path.append(.library)
-        case .power(let portal):
-            path.append(.power(portal))
+        case .power:
+            path.append(.power)
         case .web(let url):
             browser.open(url)
         }
