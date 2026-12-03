@@ -85,6 +85,7 @@ struct CampusRootView: View {
 
     @Environment(\.modelContext) private var context
     @State private var storageIssue = false
+    @State private var browser = OfficialBrowserPresenter()
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase

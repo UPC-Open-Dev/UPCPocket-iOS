@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import SafariServices
 
 enum CampusServiceRoute {
     case timetable, classrooms, directory, library, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), power(URL), web(URL)
@@ -168,4 +169,29 @@ struct ServicesView: View {
             }
         }.navigationTitle("服务广场")
     }
+}
+
+@MainActor
+final class OfficialBrowserPresenter {
+    weak var host: UIViewController?
+
+    func open(_ url: URL) {
+        guard let host, host.viewIfLoaded?.window != nil, host.presentedViewController == nil else { return }
+        let browser = SFSafariViewController(url: url)
+        browser.modalPresentationStyle = .fullScreen
+        host.present(browser, animated: true)
+    }
+}
+
+struct OfficialBrowserAnchor: UIViewControllerRepresentable {
+    let presenter: OfficialBrowserPresenter
+
+    func makeUIViewController(context: Context) -> UIViewController {
+        let controller = UIViewController()
+        controller.view.backgroundColor = .clear
+        presenter.host = controller
+        return controller
+    }
+
+    func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
