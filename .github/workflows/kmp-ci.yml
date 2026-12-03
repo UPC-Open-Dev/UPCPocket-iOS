@@ -114,6 +114,7 @@ jobs:
           with open(os.path.join(os.environ["APP_PATH"], "Info.plist"), "rb") as f:
               info = plistlib.load(f)
           assert info["CFBundleIdentifier"] == "com.upcpocket.ios"
+          assert info["UPCPocketSourceCommit"] == os.environ["GITHUB_SHA"], info.get("UPCPocketSourceCommit")
           assert info["MinimumOSVersion"] == "17.0", info.get("MinimumOSVersion")
           assert sorted(info["UIDeviceFamily"]) == [1, 2], info.get("UIDeviceFamily")
           ats = {"NSExceptionDomains": {"dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True}}}
@@ -125,9 +126,25 @@ jobs:
             cmp "iosApp/Sources/CampusMapResources/$resource" "$app/CampusMapResources/$resource"
           done
           xcrun lipo "$app/UPCPocket" -verify_arch arm64
-          test ! -e "$app/embedded.mobileprovision"
-          test ! -e "$app/_CodeSignature"
-          test "$(find "$app/CurriculumResources" -maxdepth 1 -name '*.json' | wc -l | tr -d ' ')" = 52
+          if [[ -e "$app/embedded.mobileprovision" || -e "$app/_CodeSignature" ]]; then
+            echo "::error::Unsigned acceptance app contains signing files"
+            exit 1
+          fi
+          APP_PATH="$app" python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          source = Path("iosApp/Sources/CurriculumResources")
+          packaged = Path(os.environ["APP_PATH"]) / "CurriculumResources"
+          expected = {p.relative_to(source) for p in source.rglob("*.json")}
+          actual = {p.relative_to(packaged) for p in packaged.rglob("*.json")}
+          if len(expected) != 52 or actual != expected:
+              raise SystemExit(f"Expected 52 matching curriculum JSON files; found {len(expected)} source and {len(actual)} packaged. Missing: {sorted(map(str, expected - actual))}; extra: {sorted(map(str, actual - expected))}")
+          for name in sorted(expected):
+              if (source / name).read_bytes() != (packaged / name).read_bytes():
+                  raise SystemExit(f"Packaged curriculum differs: {name}")
+          print(f"Verified {len(actual)} packaged curriculum JSON files")
+          PY
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$app" "$RUNNER_TEMP/ipa/Payload/UPCPocket.app"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/UPCPocket-unsigned.ipa" Payload)
