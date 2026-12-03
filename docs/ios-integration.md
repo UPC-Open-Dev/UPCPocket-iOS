@@ -114,7 +114,7 @@ XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 HTTP 例外仅限 `dfcz
 
 ## 校园地图
 
-XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图和路线，并在用户点按后请求一次系统前台位置。地点检索和路线规划均在 KMP 本机完成。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
+XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json` 并绘制底图和路线。手动预览可按需请求一次位置。开始导航后，App 在前台跟随位置和朝向，以离线路径估算转向、剩余距离和到达范围，并在持续偏离时尝试重算。退出导航或切到后台时停止定位和罗盘更新。地点检索和路线规划均在 KMP 本机完成。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
 
 | 方法 | 行为 |
 | --- | --- |
