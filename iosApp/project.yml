@@ -12,8 +12,10 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-        excludes: [CampusMapResources]
+        excludes: [CampusMapResources, CurriculumResources]
       - path: Sources/CampusMapResources
+        type: folder
+      - path: Sources/CurriculumResources
         type: folder
     info:
       path: Info.plist
