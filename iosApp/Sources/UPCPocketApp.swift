@@ -8,11 +8,12 @@ struct UPCPocketApp: App {
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
     @State private var power = PowerModel()
+    @State private var library = LibraryModel()
     @State private var appearance = AppearanceModel()
 
     var body: some Scene {
         WindowGroup {
-            CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner, power: power)
+            CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner, power: power, library: library)
                 .environment(\.appearance, appearance)
                 .preferredColorScheme(appearance.mode.colorScheme)
         }
@@ -53,7 +54,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), power(URL)
+    case settings, classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power(URL)
 }
 
 struct CampusRootView: View {
@@ -63,6 +64,7 @@ struct CampusRootView: View {
     let services: ServiceDirectory
     let planner: LocalPlanner
     let power: PowerModel
+    let library: LibraryModel
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -131,6 +133,8 @@ struct CampusRootView: View {
                         FloorPlanView()
                     case .sportsVenue(let venue):
                         SportsVenueView(venue: venue)
+                    case .library:
+                        LibraryBranchesView(model: library) { browser.open($0) }
                     case .power(let portal):
                         PowerView(model: power, officialURL: portal) { browser.open(portal) }
                     }
@@ -178,6 +182,8 @@ struct CampusRootView: View {
             path.append(.floorPlan)
         case .sportsVenue(let venue):
             path.append(.sportsVenue(venue))
+        case .library:
+            path.append(.library)
         case .power(let portal):
             path.append(.power(portal))
         case .web(let url):

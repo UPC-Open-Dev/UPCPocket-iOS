@@ -27,6 +27,21 @@ final class ServiceDirectoryTests: XCTestCase {
         directory.togglePin(item)
         XCTAssertTrue(ServiceDirectory(defaults: defaults).pinned.isEmpty)
     }
+
+    func testLibraryEntryKeepsItsPinAndOpensTheBranchChooser() throws {
+        let suite = "ServiceDirectoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["library"], forKey: "pinnedCampusServices")
+        let directory = ServiceDirectory(defaults: defaults)
+
+        let entry = try XCTUnwrap(directory.pinned.first)
+        XCTAssertEqual(entry.id, "library")
+        guard case .library = entry.route else { return XCTFail("图书馆应先打开选馆页") }
+        XCTAssertEqual(directory.filtered(category: .study, query: "古镇口东区").map(\.id), ["library"])
+        XCTAssertEqual(directory.filtered(category: .official, query: "图书馆").map(\.id), ["library"])
+    }
+
     func testNativeMapAndPowerRoutesKeepOfficialLinksSeparate() {
         let suite = "ServiceDirectoryTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

@@ -44,3 +44,8 @@ xcodebuild -project iosApp/UPCPocket.xcodeproj -scheme UPCPocket \
 Swift 单元测试验证课表登录与缓存、节次和课程配色、教室筛选、服务置顶、通讯录资源、本机事项及专注计时。真机登录和签名安装按本页试跑顺序执行。
 
 首页校区头图复用 Android UPCPocket 的四张日夜插图。 [授权说明](Sources/AndroidBannerLicense.txt) · [Android 头图实现](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/home/HomeHeroHeader.kt)
+
+## 图书馆预约
+
+从「服务 → 图书馆座位预约」选择唐岛湾、古镇口东区或求是馆。普通构建打开对应的官方预约网页。
+在 Xcode 选择 `UPCPocketLibraryPilot` 和 iPhone 或 iPad 模拟器后，唐岛湾会打开原生选座预约。古镇口东区和求是馆继续使用各自的官方预约网页。试点模拟器使用单独的 App 容器。

@@ -3,7 +3,7 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), power(URL), web(URL)
+    case classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power(URL), web(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -69,7 +69,8 @@ final class ServiceDirectory {
         web("campuscard", "校园卡", "官方网页 · 学校登录", "creditcard", .life, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit"),
         CampusService(id: "gym", title: SportsVenue.gym.title, subtitle: "学校微信公众号", icon: "sportscourt", tint: .orange, route: .sportsVenue(.gym), category: .life, isOfficial: true, canPin: false),
         CampusService(id: "pool", title: SportsVenue.pool.title, subtitle: "唐岛湾 · 学校微信公众号", icon: "figure.pool.swim", tint: .cyan, route: .sportsVenue(.pool), category: .life, isOfficial: true, canPin: false),
-        web("library", "图书馆座位系统", "唐岛湾 · 学校登录", "books.vertical", .study, "https://libspace.upc.edu.cn/libseat/"),
+        CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆",
+                      icon: "books.vertical", tint: .blue, route: .library, category: .study, isOfficial: true),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, "https://jwc.upc.edu.cn/603/list.htm"),
         web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx"),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, "https://app.upc.edu.cn/site/score/index"),
