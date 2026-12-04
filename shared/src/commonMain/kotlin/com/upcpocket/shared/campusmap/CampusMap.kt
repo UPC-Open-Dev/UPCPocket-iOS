@@ -1,5 +1,7 @@
 package com.upcpocket.shared.campusmap
 
+import com.upcpocket.core.campus.CampusDistance
+import com.upcpocket.core.campus.CampusPlaceNames
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.PocketResult
 import com.upcpocket.shared.fail
@@ -8,7 +10,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.hypot
 
 @Serializable data class MapPoint(val lon: Double, val lat: Double)
 @Serializable data class MapShape(val kind: String, val points: List<List<Double>>) {
@@ -43,11 +44,11 @@ data class MapRoute(
 class CampusMap private constructor(val campuses: List<MapCampus>) {
     fun search(campus: String, query: String): List<MapPlace> {
         val data = campuses.firstOrNull { it.id == campus } ?: return emptyList()
-        val key = normalize(query)
+        val key = CampusPlaceNames.searchKey(query)
         if (key.isEmpty()) return emptyList()
         return data.places.filter { place ->
             place.point != null && (listOf(place.name, place.kind, place.region.orEmpty()) + place.aliases)
-                .any { normalize(it).contains(key) }
+                .any { CampusPlaceNames.searchKey(it).contains(key) }
         }
     }
 
@@ -232,10 +233,11 @@ private fun plan(campus: MapCampus, starts: List<Target>, ends: List<Target>, bi
     return MapRoute(routePoints, meters, costs[sink], bikeFrom, walkFrom, destination.target.entranceName)
 }
 
-private fun normalize(value: String) = value.lowercase().filterNot { it.isWhitespace() || it in "·()（）-" }
 private fun validPoint(p: List<Double>) = p.size == 2 && p[0] in -180.0..180.0 && p[1] in -90.0..90.0
 private fun point(p: List<Double>) = MapPoint(p[0], p[1])
-private fun distance(a: MapPoint, b: MapPoint) = hypot((a.lon - b.lon) * cos((a.lat + b.lat) * PI / 360), a.lat - b.lat) * 111195
+private fun distance(a: MapPoint, b: MapPoint) = CampusDistance.meters(
+    a.lon - b.lon, a.lat - b.lat, cos((a.lat + b.lat) * PI / 360), scaleBeforeHypot = false,
+)
 private fun contains(poly: List<List<Double>>, p: MapPoint): Boolean {
     var result = false
     var j = poly.lastIndex

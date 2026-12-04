@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import UPCPocketKit
 
 enum FloorPlanBuilding: String, CaseIterable, Identifiable, Sendable {
     case a, b
@@ -70,7 +71,6 @@ struct FloorPlanCatalog: Sendable {
     enum DataError: Error { case invalidLayout }
 
     static let officialSource = URL(string: "https://jwc.upc.edu.cn/2026/0830/c23036a498711/page.htm")!
-    private static let roomPattern = try! NSRegularExpression(pattern: #"(?<![A-Z0-9])[AB][0-9]{3}(?![A-Z0-9])"#)
 
     let sheets: [FloorPlanSheet]
     let shared: FloorPlanLinework
@@ -138,8 +138,8 @@ struct FloorPlanCatalog: Sendable {
 
     private static func printedNumbers(_ text: String) -> [String] {
         let normalized = text.precomposedStringWithCompatibilityMapping.uppercased().filter { !$0.isWhitespace }
-        return roomPattern.matches(in: normalized, range: NSRange(normalized.startIndex..., in: normalized)).compactMap {
-            Range($0.range, in: normalized).map { String(normalized[$0]) }
+        return FloorPlanRoomNumberBridge.shared.matchOffsets(normalized: normalized).compactMap { offset in
+            Range(NSRange(location: Int(offset.intValue), length: 4), in: normalized).map { String(normalized[$0]) }
         }
     }
 

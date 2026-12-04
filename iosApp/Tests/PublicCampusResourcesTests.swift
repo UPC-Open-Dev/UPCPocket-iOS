@@ -27,6 +27,12 @@ final class PublicCampusResourcesTests: XCTestCase {
         XCTAssertEqual(catalog.search("B545–B547"), [target])
         XCTAssertTrue(catalog.search("B54").isEmpty)
         XCTAssertTrue(catalog.search("B545 / B999").isEmpty)
+        let a233 = catalog.search("A233")
+        XCTAssertFalse(a233.isEmpty)
+        for text in ["A233\u{0301}", "A233\u{FE0F}", "😀A233"] {
+            XCTAssertEqual(catalog.search(text), a233)
+        }
+        XCTAssertEqual(catalog.search("B545 / B545"), [target])
     }
 
     @MainActor
