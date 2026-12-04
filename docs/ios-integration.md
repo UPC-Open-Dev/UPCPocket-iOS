@@ -13,6 +13,8 @@ mkdir -p iosApp/Frameworks
 tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C iosApp/Frameworks
 ```
 
+归档还包含 `UPCPocketCore-MIT.txt`，分发框架时须一并保留。App bundle 也包含该完整许可。
+
 如解压到其他目录，将命令中的归档路径改为实际位置。CI 的 Release 框架可用于宿主联调，包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。
 
 ## macOS 本地构建
@@ -31,6 +33,8 @@ tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C
 在 Xcode 的应用 target 中加入 `iosApp/Frameworks/UPCPocketKit.xcframework` 或本地构建的框架。静态链接时选择 **Do Not Embed**，在 Swift 中使用 `import UPCPocketKit`。同一次构建链接一种配置。导出通过 Kotlin/Native 的 Objective-C 桥接。 [XCFramework 构建](https://kotlinlang.org/docs/multiplatform/multiplatform-build-native-binaries.html) · [Swift 互操作](https://kotlinlang.org/docs/native-objc-interop.html)
 
 当前固定 Kotlin 2.3.10 和 Ktor Darwin 3.4.1。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
+
+`classroom` 与 `schedule` 通过版本目录的 `upcpocket-core` 统一锁为 `0.1.0`。`settings.gradle.kts` 按工件提交固定公开 Maven 地址，在干净检出可直接使用上述 Gradle 命令。撤回首版接入时恢复相应适配器及本地解析、移除其依赖，再重跑共享测试、Swift 导入和 App CI。仍有 Core 依赖时保留仓库配置和随包许可。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.1.0)
 
 ```mermaid
 flowchart LR

@@ -1,21 +1,20 @@
 package com.upcpocket.shared.classroom
 
+import com.upcpocket.core.classroom.ClassroomCampus
+import com.upcpocket.core.classroom.ClassroomCompatibility
+import com.upcpocket.core.classroom.ClassroomProtocol
+import com.upcpocket.core.classroom.ClassroomProtocolException
+import com.upcpocket.core.classroom.ClassroomQuery
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.PocketResult
 import com.upcpocket.shared.fail
 import com.upcpocket.shared.network.SchoolEndpoint
 import com.upcpocket.shared.network.SchoolHttp
-import com.upcpocket.shared.network.integralInt
 import com.upcpocket.shared.network.protocolError
-import com.upcpocket.shared.network.requiredArray
-import com.upcpocket.shared.network.requiredText
 import com.upcpocket.shared.network.schoolData
 import com.upcpocket.shared.network.schoolDate
 import com.upcpocket.shared.pocketResult
 import io.ktor.http.parameters
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlin.time.Clock
 
 enum class Campus(val schoolLabel: String) {
@@ -56,61 +55,26 @@ class FreeClassroomRepository internal constructor(private val http: SchoolHttp,
             periods.isEmpty() || periods.any { it !in 1..13 }
         ) fail(PocketError.INVALID_INPUT)
 
+        val campus = when (query.campus) {
+            Campus.TANGDAOWAN -> ClassroomCampus.TANGDAOWAN
+            Campus.GUZHENKOU -> ClassroomCampus.GUZHENKOU
+        }
+        val classroomQuery = ClassroomQuery(campus, date, building, periods)
         val form = parameters {
-            append("xq", query.campus.schoolLabel)
-            append("date", date)
-            append("lh", building)
-            periods.forEach { append("jc[]", it.toString()) }
+            ClassroomProtocol.formFields(classroomQuery).forEach { (key, value) -> append(key, value) }
         }
         val normalizedQuery = FreeClassroomQuery(query.campus, date, building, periods)
         val data = http.request(SchoolEndpoint.FREE_CLASSROOM, form).document.schoolData(authenticated = false)
-        parseClassrooms(data, normalizedQuery, clock.now().toEpochMilliseconds())
-    }
-
-    private fun parseClassrooms(data: JsonObject, query: FreeClassroomQuery, fetchedAt: Long): FreeClassroomResult {
-        val directory = roomGroups(data["all"])
-        val free = roomGroups(data["js"])
-        val freeBuildingsByCode = roomLocations(free)
-        val directoryBuildingsByCode = roomLocations(directory)
-        if (free.keys.any { it !in directory } || freeBuildingsByCode.any { (code, building) ->
-                directoryBuildingsByCode[code] != building
-            }
-        ) protocolError()
-        val rooms = directory.flatMap { (building, entries) ->
-            entries.map { room ->
-                if (room.requiredText("xqm") != query.campus.schoolLabel || room.requiredText("jxlm") != building ||
-                    (query.building != ALL_BUILDINGS && query.building != building)
-                ) protocolError()
-                val code = room.requiredText("code")
-                Classroom(
-                    code = code,
-                    name = room.requiredText("name"),
-                    building = building,
-                    capacity = room["num"].integralInt()?.takeIf { it > 0 },
-                    available = code in freeBuildingsByCode,
-                )
-            }
+        val fetchedAt = clock.now().toEpochMilliseconds()
+        val parsed = try {
+            ClassroomProtocol.parseData(data, classroomQuery, ClassroomCompatibility.IOS)
+        } catch (_: ClassroomProtocolException) {
+            protocolError()
         }
-        val buildings = data.requiredArray("listLh").map { item ->
-            (item as? JsonObject ?: protocolError()).requiredText("id")
+        val rooms = parsed.rooms.map { room ->
+            Classroom(room.code, room.name, room.building, room.capacity, room.available)
         }
-        return FreeClassroomResult(query, (listOf(ALL_BUILDINGS) + buildings).distinct(), rooms, fetchedAt)
-    }
-
-    private fun roomGroups(value: JsonElement?): Map<String, List<JsonObject>> = when (value) {
-        is JsonObject -> value.mapValues { (_, rows) ->
-            (rows as? JsonArray ?: protocolError()).map { it as? JsonObject ?: protocolError() }
-        }
-        is JsonArray -> if (value.isEmpty()) emptyMap() else protocolError()
-        else -> protocolError()
-    }
-
-    private fun roomLocations(groups: Map<String, List<JsonObject>>): Map<String, String> = buildMap {
-        groups.forEach { (building, rooms) ->
-            rooms.forEach { room ->
-                if (put(room.requiredText("code"), building) != null) protocolError()
-            }
-        }
+        FreeClassroomResult(normalizedQuery, parsed.buildings, rooms, fetchedAt)
     }
 
     companion object {
