@@ -34,9 +34,9 @@ tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C
 
 当前固定 Kotlin 2.3.10 和 Ktor Darwin 3.4.1。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
 
-`classroom` 与 `schedule` 通过版本目录的 `upcpocket-core` 统一锁为 `0.2.0`。`settings.gradle.kts` 按工件提交固定公开 Maven 地址。课表日期词法、教学周对齐、周标签展开和作息表使用 Core，日历有效性及端侧协议行为仍由共享层处理。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.2.0)
+`classroom`、`schedule` 与 `campus` 通过版本目录的 `upcpocket-core` 统一锁为 `0.3.0`。`settings.gradle.kts` 的 `CORE_MAVEN_030_PENDING` 须在工件发布验收后替换为固定工件提交。课表日期词法、教学周对齐、周标签展开和作息表使用 Core，日历有效性及端侧协议行为仍由共享层处理。
 
-回退到 `0.1.0` 时，同时恢复两个模块的版本、Maven 工件提交和该版本的课表适配器，重跑共享测试、Swift 导入和 App CI。撤回单个模块时，其他 Core 依赖仍使用同一仓库与完整许可。
+回退到 `0.2.0` 时，同时恢复模块版本、Maven 工件提交，并移除 campus 依赖及恢复地图和楼号适配器，重跑共享测试、Swift 导入和 App CI。撤回单个模块时，其他 Core 依赖仍使用同一仓库与完整许可。
 
 ```mermaid
 flowchart LR
@@ -120,7 +120,7 @@ XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 HTTP 例外仅限 `dfcz
 
 ## 校园地图
 
-XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图和路线，并在用户点按后请求一次系统前台位置。地点检索和路线规划均在 KMP 本机完成。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
+XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图和路线，并在用户点按后请求一次系统前台位置。地点检索和路线规划均在 KMP 本机完成。地点检索键及距离计算使用 Core；楼层图在 Swift 规范化文本后通过共享桥接取得 UTF-16 偏移，并以 Swift 字符边界校验。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
 
 | 方法 | 行为 |
 | --- | --- |
