@@ -70,6 +70,25 @@ final class CurriculumCatalogTests: XCTestCase {
         XCTAssertEqual(source.pageURL(30)?.fragment, "page=30")
     }
 
+    func testCourseSemesterDescription() throws {
+        let catalog = try CurriculumCatalog.load()
+        let entry = try XCTUnwrap(catalog.entries.first { $0.major.id == "2024-auto-f1dd9cc8" })
+        let (detail, names) = try XCTUnwrap(catalog.detail(for: entry.major))
+        let course = try XCTUnwrap(detail.courseGroups.flatMap(\.courses).first { $0.courseCode == "MRX410111031" })
+        XCTAssertEqual(names.courses["MRX410111031"]?.first, "中国近现代史纲要")
+        XCTAssertNil(course.semesterRaw)
+        XCTAssertEqual(course.semesterDescription, "第 1 学期")
+
+        let decoder = JSONDecoder()
+        func decodeCourse(_ json: String) throws -> CurriculumCatalog.Course {
+            try decoder.decode(CurriculumCatalog.Course.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try decodeCourse(#"{"i":"c","sr":"原表说明","s":["1","S1"]}"#).semesterDescription, "学期 原表说明")
+        XCTAssertEqual(try decodeCourse(#"{"i":"c","sr":"  ","s":["1","S1","2"]}"#).semesterDescription,
+                       "第 1 学期、夏季学期 S1、第 2 学期")
+        XCTAssertNil(try decodeCourse(#"{"i":"c","sr":" ","s":[" "]}"#).semesterDescription)
+    }
+
     func testCompactAndLegacyDetailDefaults() throws {
         let samples = [
             #"{"id":"a","cg":[{"i":"g","ti":"Group","c":[{"i":"c"}]}]}"#,

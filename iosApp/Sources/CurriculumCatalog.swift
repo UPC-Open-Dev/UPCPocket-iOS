@@ -177,6 +177,19 @@ struct CurriculumCatalog {
         let note: String?
         let pdfPage: Int
 
+        static func semesterLabel(_ semester: String) -> String {
+            semester.hasPrefix("S") ? "夏季学期 \(semester)" : "第 \(semester) 学期"
+        }
+
+        var semesterDescription: String? {
+            if let raw = semesterRaw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+                return "学期 \(raw)"
+            }
+            let labels = semesters.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }.map(Self.semesterLabel)
+            return labels.isEmpty ? nil : labels.joined(separator: "、")
+        }
+
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
             offeringId = try c.value(String.self, "i", "offeringId")
