@@ -63,6 +63,7 @@ jobs:
       - name: Run Core adapter tests and build release XCFramework
         run: |
           ./gradlew :shared:iosSimulatorArm64Test \
+            --tests com.upcpocket.shared.grades.GradesTest \
             --tests com.upcpocket.shared.classroom.FreeClassroomRepositoryTest \
             --tests com.upcpocket.shared.timetable.TimetableRepositoryTest \
             --tests com.upcpocket.shared.campusmap.CampusMapTest \
@@ -80,6 +81,7 @@ jobs:
           cat > "$smoke_test" <<'SWIFT'
           import UPCPocketKit
 
+          let grades: GradesRepository = UpcPocket.shared.createGradesRepository()
           let timetable: TimetableRepository = UpcPocket.shared.timetable
           let classrooms: FreeClassroomRepository = UpcPocket.shared.classrooms
           let power: PowerRepository = UpcPocket.shared.power

@@ -1,5 +1,7 @@
 package com.upcpocket.shared
 
+import com.upcpocket.shared.grades.GradesHttp
+import com.upcpocket.shared.grades.GradesRepository
 import com.upcpocket.shared.classroom.FreeClassroomRepository
 import com.upcpocket.shared.network.SchoolHttp
 import com.upcpocket.shared.network.platformHttpClient
@@ -12,12 +14,15 @@ import kotlin.time.Clock
 /** Shared repositories for all scenes in the app process. */
 object UpcPocket {
     private val http by lazy { SchoolHttp(platformHttpClient()) }
+    private val gradesHttp by lazy { GradesHttp(platformHttpClient()) }
 
     val timetable: TimetableRepository by lazy {
         TimetableRepository(http, platformTimetableCache(), Clock.System)
     }
 
     val classrooms: FreeClassroomRepository by lazy { FreeClassroomRepository(http, Clock.System) }
+
+    fun createGradesRepository(): GradesRepository = GradesRepository(gradesHttp, Clock.System)
 
     val power: PowerRepository by lazy { platformPowerRepository() }
 }

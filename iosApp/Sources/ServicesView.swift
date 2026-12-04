@@ -4,7 +4,7 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
+    case grades, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -61,6 +61,7 @@ final class ServiceDirectory {
                       route: .web(URL(string: address)!), category: category, isOfficial: true)
     }
     private static let catalog: [CampusService] = [
+        CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步", icon: "chart.bar", tint: .blue, route: .grades, category: .study),
         CampusService(id: "classrooms", title: "空闲教室", subtitle: "两校区 · 校园网查询", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .study),
         CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 A、B 栋 · 离线楼层图与房号搜索", icon: "square.split.2x2", tint: .indigo, route: .floorPlan, category: .study),

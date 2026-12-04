@@ -50,7 +50,7 @@ struct SchoolLoginView: View {
     }
 }
 
-private struct SchoolWebView: UIViewRepresentable {
+struct SchoolWebView: UIViewRepresentable {
     let attempt: SchoolLogin
     let onFailure: @MainActor (PocketIssue) -> Void
     let onLanding: @MainActor (String, [HTTPCookie]) async -> Void
