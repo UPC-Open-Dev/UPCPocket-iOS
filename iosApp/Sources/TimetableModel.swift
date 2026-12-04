@@ -250,6 +250,7 @@ final class TimetableModel {
     }
 
     func time(for course: CourseMeeting) -> BellTime? {
+        if let imported = course.importedTime { return imported }
         guard let start = time(for: course.firstPeriod), let end = time(for: course.lastPeriod) else { return nil }
         return BellTime(startsAt: start.startsAt, endsAt: end.endsAt)
     }

@@ -7,13 +7,17 @@ struct UPCPocketApp: App {
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
+    @State private var imported = ImportedTimetableStore()
+
+    init() { TaskReminders.installPresenter() }
     @State private var power = PowerModel()
     @State private var library = LibraryModel()
     @State private var appearance = AppearanceModel()
 
     var body: some Scene {
         WindowGroup {
-            CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner, power: power, library: library)
+            CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
+                           power: power, library: library, imported: imported)
                 .environment(\.appearance, appearance)
                 .preferredColorScheme(appearance.mode.colorScheme)
         }
@@ -54,7 +58,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, classrooms, directory, campusMap, floorPlan, sportsVenue(SportsVenue), library, power(URL)
+    case settings, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL)
 }
 
 struct CampusRootView: View {
@@ -65,6 +69,7 @@ struct CampusRootView: View {
     let planner: LocalPlanner
     let power: PowerModel
     let library: LibraryModel
+    let imported: ImportedTimetableStore
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
@@ -96,6 +101,10 @@ struct CampusRootView: View {
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.accent.color)
         .task { await timetable.restore() }
+        .task {
+            imported.restore()
+            if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+        }
         .task { await power.restore() }
         .task(id: planner.timer?.deadline) {
             guard let deadline = planner.timer?.deadline else { return }
@@ -107,6 +116,7 @@ struct CampusRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             planner.reconcile()
+            if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             Task { await timetable.loadToday(on: CampusClock.day(.now)) }
         }
         .sheet(item: loginSheet) { attempt in
@@ -131,6 +141,8 @@ struct CampusRootView: View {
                         CampusMapView(preferredCampus: classrooms.preferredCampus)
                     case .floorPlan:
                         FloorPlanView()
+                    case .curriculum:
+                        CurriculumView()
                     case .sportsVenue(let venue):
                         SportsVenueView(venue: venue)
                     case .library:
@@ -152,11 +164,11 @@ struct CampusRootView: View {
     private func screen(_ item: CampusDestination) -> some View {
         switch item {
         case .home:
-            HomeView(timetable: timetable, classrooms: classrooms, planner: planner, services: services, power: power,
+            HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
                      navigate: select, openSettings: { path.append(.settings) }, openService: openService,
                      openClassrooms: { path.append(.classrooms) }, openDirectory: { path.append(.directory) })
         case .timetable:
-            TimetableView(model: timetable, planner: planner, focusedDay: $timetableDay)
+            TimetableView(model: timetable, planner: planner, imported: imported, focusedDay: $timetableDay)
         case .services:
             ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
         case .focus:
@@ -180,6 +192,8 @@ struct CampusRootView: View {
             path.append(.campusMap)
         case .floorPlan:
             path.append(.floorPlan)
+        case .curriculum:
+            path.append(.curriculum)
         case .sportsVenue(let venue):
             path.append(.sportsVenue(venue))
         case .library:

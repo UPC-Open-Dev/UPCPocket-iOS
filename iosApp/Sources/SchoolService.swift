@@ -39,11 +39,11 @@ struct SchoolKitService: TimetableService, ClassroomService {
             try await timetable.cachedWeek(
                 year: selection.term.year, term: selection.term.term, week: Int32(selection.number)
             )
-        }, map: makeWeek)
+        }, map: { Self.makeWeek($0) })
     }
 
     func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> {
-        await read({ try await timetable.cachedWeekForDate(date: day) }, map: makeWeek)
+        await read({ try await timetable.cachedWeekForDate(date: day) }, map: { Self.makeWeek($0) })
     }
 
     func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
@@ -51,7 +51,7 @@ struct SchoolKitService: TimetableService, ClassroomService {
             try await timetable.syncWeek(
                 year: selection.term.year, term: selection.term.term, week: Int32(selection.number)
             )
-        }, map: makeWeek)
+        }, map: { Self.makeWeek($0) })
     }
 
     func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
@@ -131,15 +131,20 @@ struct SchoolKitService: TimetableService, ClassroomService {
         )
     }
 
-    private func makeWeek(_ week: TimetableWeek) -> SchoolWeek {
+    static func makeWeek(_ week: TimetableWeek, isImported: Bool = false) -> SchoolWeek {
         SchoolWeek(
-            selection: WeekSelection(term: termID(week.term), number: Int(week.week)),
+            selection: WeekSelection(term: TermID(year: week.term.year, term: week.term.term), number: Int(week.week)),
             days: week.dates,
             courses: week.meetings.map { CourseMeeting(
                 id: $0.id, name: $0.name, day: $0.date, firstPeriod: Int($0.startPeriod), lastPeriod: Int($0.endPeriod),
-                location: $0.location, teacher: $0.teacher, weeks: $0.weekLabel
+                location: $0.location, teacher: $0.teacher, weeks: $0.weekLabel,
+                importedTime: $0.importedClock.flatMap { clock in
+                    let parts = clock.split(separator: "–")
+                    return parts.count == 2 ? BellTime(startsAt: String(parts[0]), endsAt: String(parts[1])) : nil
+                }
             ) },
-            fetchedAt: Date(timeIntervalSince1970: Double(week.fetchedAtEpochMillis) / 1000)
+            fetchedAt: Date(timeIntervalSince1970: Double(week.fetchedAtEpochMillis) / 1000),
+            isImported: isImported
         )
     }
 

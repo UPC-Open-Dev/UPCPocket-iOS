@@ -50,6 +50,7 @@ data class TimetableMeeting internal constructor(
     val credit: String?,
     val courseType: String?,
     val examType: String?,
+    val importedClock: String? = null,
 )
 
 class TimetablePeriod internal constructor(val startsAt: String, val endsAt: String)

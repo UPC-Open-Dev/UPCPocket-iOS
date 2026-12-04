@@ -102,6 +102,14 @@ func completeTimetableLogin(
 
 课表日期使用上海校园日期的 `yyyy-MM-dd`。`isoWeekday` 周一为 1、周日为 7。`fetchedAtEpochMillis` 是 Unix 毫秒时间戳，缓存里的 `currentWeek` 是当时学校报告的周次。可用 `TimetableBellSchedule.shared.timeForPeriod(period:)` 取得第 1 至 12 节的学校作息。第 13 和 14 节返回 `nil`。Kotlin `Int` 在函数参数中通常导入为 `Int32`，可空 `Int` 和列表中的 `Int` 使用 `KotlinInt`。
 
+## 离线 V3 课表导入
+
+- `TimetableV3Importer.shared.parse(raw:importedAtEpochMillis:)` 同步解析用户提供的 V3 UTF-8 JSON；时间参数为 Unix 毫秒。它不需要校园登录，不发网络请求，也不读写在线课表缓存。
+- 成功的 `ImportedTimetable` 包含学期 `term`、按教学周排序的完整 `weeks`，以及解析后课程时段数 `courseCount`。计数包含数据中的第 13–14 节；iOS 周网格只展示第 1–12 节，不以该计数判断网格是否有课。
+- `TimetableMeeting.importedClock` 保存导入时验证过的可选时段文本（`HH:mm–HH:mm`）；缺失、无效或分成多个节次区间时为 `nil`，在线课表也为 `nil`。Swift 端缺失时按学校作息回退。
+- 文件头、学期或周结构不符合 V3 约定时返回 `INVALID_INPUT`；共享单周解析器拒绝周内容时可返回 `PROTOCOL`。超过 16 MiB 或 10,000 个解析后课程时段返回 `RESPONSE_TOO_LARGE`。校验失败不会写入或替换已有导入。
+- 宿主在用户确认预览后，将原文按学期原子写入 App 沙盒，并与在线缓存分开。选择导入来源时，首页在导入学期之外显示无匹配日期，不回退到在线数据。 [Swift 导入与存储](../iosApp/Sources/ImportedTimetableStore.swift) · [KMP 解析器](../shared/src/commonMain/kotlin/com/upcpocket/shared/timetable/TimetableV3Importer.kt)
+
 ## 校园通讯录与服务入口
 
 XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)

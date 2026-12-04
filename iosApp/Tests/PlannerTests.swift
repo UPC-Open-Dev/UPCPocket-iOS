@@ -25,6 +25,28 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(LocalPlanner(defaults: store).unscheduledItems.count, 1)
     }
 
+    func testReminderSurvivesEditingAndRelaunchAndRespectsCompletion() throws {
+        let storage = defaults()
+        let now = Date(timeIntervalSince1970: 100)
+        let future = Date(timeIntervalSince1970: 200)
+        let replacement = Date(timeIntervalSince1970: 250)
+        let model = LocalPlanner(defaults: storage)
+        let id = try XCTUnwrap(model.saveItem(title: "实验", scheduledAt: nil, reminderAt: future))
+        XCTAssertEqual(TaskReminder.from(model.allItems[0], now: now)?.fireDate, future)
+        model.saveItem(id: id, title: "实验改期", scheduledAt: nil, reminderAt: replacement)
+
+        let restored = LocalPlanner(defaults: storage)
+        XCTAssertEqual(restored.allItems[0].id, id)
+        XCTAssertEqual(TaskReminder.from(restored.allItems[0], now: now)?.fireDate, replacement)
+        XCTAssertNil(TaskReminder.from(restored.allItems[0], now: replacement))
+        restored.toggleItem(id)
+        XCTAssertNil(TaskReminder.from(restored.allItems[0], now: now))
+        restored.toggleItem(id)
+        XCTAssertNotNil(TaskReminder.from(restored.allItems[0], now: now))
+        restored.deleteItem(id)
+        XCTAssertTrue(LocalPlanner(defaults: storage).allItems.isEmpty)
+    }
+
     func testCorruptStorageIsNotOverwritten() {
         let store = defaults()
         let bad = Data("invalid".utf8)

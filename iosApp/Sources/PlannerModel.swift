@@ -6,6 +6,7 @@ struct PlannerItem: Identifiable, Codable, Equatable {
     var title: String
     var isCompleted = false
     var scheduledAt: Date?
+    var reminderAt: Date?
 }
 
 struct FocusRecord: Identifiable, Codable, Equatable {
@@ -75,17 +76,25 @@ private struct PlannerSnapshot: Codable {
         records.filter { CampusClock.day($0.finishedAt) == day }.reduce(0) { $0 + $1.minutes }
     }
 
-    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?) {
-        guard storageIssue == nil else { return }
+    @discardableResult
+    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?, reminderAt: Date? = nil) -> UUID? {
+        guard storageIssue == nil else { return nil }
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        if let id, let index = allItems.firstIndex(where: { $0.id == id }) {
+        guard !clean.isEmpty else { return nil }
+        let savedID: UUID
+        if let id {
+            guard let index = allItems.firstIndex(where: { $0.id == id }) else { return nil }
             allItems[index].title = clean
             allItems[index].scheduledAt = scheduledAt
-        } else if id == nil {
-            allItems.append(PlannerItem(title: clean, scheduledAt: scheduledAt))
+            allItems[index].reminderAt = reminderAt
+            savedID = id
+        } else {
+            let item = PlannerItem(title: clean, scheduledAt: scheduledAt, reminderAt: reminderAt)
+            allItems.append(item)
+            savedID = item.id
         }
         persist()
+        return storageIssue == nil ? savedID : nil
     }
     func toggleItem(_ id: UUID) {
         guard storageIssue == nil, let index = allItems.firstIndex(where: { $0.id == id }) else { return }

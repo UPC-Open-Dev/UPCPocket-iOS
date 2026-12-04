@@ -43,8 +43,17 @@ internal object TimetableProtocol {
 
     fun week(document: JsonObject, term: TimetableTerm, week: Int, fetchedAt: Long): TimetableWeek {
         val data = document.schoolData(authenticated = true)
-        val days = data.requiredArray("classes")
-        val weekdays = data.requiredArray("weekdays")
+        return parseWeek(data.requiredArray("classes"), data.requiredArray("weekdays"), term, week, fetchedAt)
+    }
+
+    fun parseWeek(
+        days: JsonArray,
+        weekdays: JsonArray,
+        term: TimetableTerm,
+        week: Int,
+        fetchedAt: Long,
+        imported: Boolean = false,
+    ): TimetableWeek {
         if (days.size != 7 || weekdays.size != 7) protocolError()
         val start = schoolDate(term.startDate)?.toEpochDays() ?: protocolError()
         val dates = weekdays.map { element -> element.text()?.let(::schoolDate) ?: protocolError() }
@@ -52,7 +61,7 @@ internal object TimetableProtocol {
             protocolError()
         }
         val meetings = days.flatMapIndexed { offset, day ->
-            readDay(day as? JsonObject ?: protocolError(), dates[offset], week, term.totalWeeks)
+            readDay(day as? JsonObject ?: protocolError(), dates[offset], week, term.totalWeeks, imported)
         }
         return TimetableWeek(term, week, dates.map(LocalDate::toString), meetings, fetchedAt)
     }
@@ -66,7 +75,7 @@ internal object TimetableProtocol {
         return TimetableTerm(year, term, "$year $label", start.toString(), weeks)
     }
 
-    private fun readDay(day: JsonObject, date: LocalDate, week: Int, totalWeeks: Int): List<TimetableMeeting> =
+    private fun readDay(day: JsonObject, date: LocalDate, week: Int, totalWeeks: Int, imported: Boolean): List<TimetableMeeting> =
         day.entries.flatMap { (key, cell) ->
             if (!key.startsWith("c_")) return@flatMap emptyList()
             val cellPeriod = cellPattern.matchEntire(key)?.groupValues?.get(1)?.toInt() ?: protocolError()
@@ -74,7 +83,7 @@ internal object TimetableProtocol {
             if (rows.isNotEmpty() && cellPeriod !in 1..14) protocolError()
             rows.flatMapIndexed { index, element ->
                 val row = element as? JsonObject ?: protocolError()
-                readMeeting(row, date, "$date/$key/$index", week, totalWeeks)
+                readMeeting(row, date, "$date/$key/$index", week, totalWeeks, imported)
             }
         }.sortedWith(compareBy(TimetableMeeting::startPeriod, TimetableMeeting::endPeriod, TimetableMeeting::id))
 
@@ -84,6 +93,7 @@ internal object TimetableProtocol {
         rowId: String,
         week: Int,
         totalWeeks: Int,
+        imported: Boolean,
     ): List<TimetableMeeting> {
         val name = row.requiredText("course_name")
         val weekLabel = row.requiredText("week")
@@ -93,7 +103,11 @@ internal object TimetableProtocol {
             element.integralInt()?.takeIf { it in 1..14 } ?: protocolError()
         }
         if (sourcePeriods.isEmpty()) protocolError()
-        return groupPeriods(sourcePeriods).map { periods ->
+        if (imported && (sourcePeriods.size > 64 || name.length > 256 || weekLabel.length > 256 ||
+                listOf("teacher", "location").any { (row[it].text()?.length ?: 0) > 256 } ||
+                (row["course_time"].text()?.length ?: 0) > 64)) protocolError()
+        val groups = groupPeriods(sourcePeriods)
+        return groups.map { periods ->
             TimetableMeeting(
                 id = "$rowId/${periods.first}",
                 courseId = row["course_id"].text(),
@@ -111,8 +125,20 @@ internal object TimetableProtocol {
                 credit = row["credit"].text(),
                 courseType = row["course_type"].text(),
                 examType = row["khfs"].text(),
+                importedClock = if (imported && groups.size == 1) importClock(row["course_time"].text()) else null,
             )
         }
+    }
+
+    private val clockRange = Regex("([0-9]{1,2})\\s*[:：]\\s*([0-9]{2})\\s*[~～–—-]\\s*([0-9]{1,2})\\s*[:：]\\s*([0-9]{2})")
+
+    private fun importClock(raw: String?): String? {
+        val values = clockRange.matchEntire(raw ?: "")?.groupValues?.drop(1)?.map(String::toInt) ?: return null
+        val (startHour, startMinute, endHour, endMinute) = values
+        val start = startHour * 60 + startMinute
+        val end = endHour * 60 + endMinute
+        if (startMinute >= 60 || endMinute >= 60 || start >= end || end > 1440) return null
+        return values.chunked(2).joinToString("–") { pair -> pair.joinToString(":") { it.toString().padStart(2, '0') } }
     }
 
     private fun readWeekNumbers(label: String, totalWeeks: Int): List<Int> = buildSet {

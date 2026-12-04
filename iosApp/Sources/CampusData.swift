@@ -133,6 +133,7 @@ struct CourseMeeting: Identifiable, Equatable {
     let location: String?
     let teacher: String?
     let weeks: String
+    var importedTime: BellTime? = nil
 
     var hasSupportedPeriods: Bool {
         WeekLayout.periods.contains(firstPeriod)
@@ -150,6 +151,7 @@ struct SchoolWeek {
     let days: [String]
     let courses: [CourseMeeting]
     let fetchedAt: Date
+    var isImported = false
 
     var hasCourses: Bool { courses.contains(where: \.hasSupportedPeriods) }
 

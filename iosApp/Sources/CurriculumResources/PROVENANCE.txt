@@ -1,0 +1,8 @@
+UPCPocket Android curriculum snapshot
+Android commit: ce564b460f7e662c41a5ba3a1a816b02310ecbf6
+https://github.com/dlam12138/UPCPocket/tree/ce564b460f7e662c41a5ba3a1a816b02310ecbf6/feature/curriculum/src/main/assets/curriculum
+
+Bundled JSON files are unchanged. The snapshot lists official university sources
+and PDF page mappings in index.json. Refer to the latest official document and
+the student's executed plan for authoritative requirements.
+See Android-LICENSE.txt for the upstream software license.

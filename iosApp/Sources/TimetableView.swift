@@ -8,29 +8,47 @@ struct TimetableView: View {
     @Environment(\.appearance) private var appearance
     let model: TimetableModel
     let planner: LocalPlanner
+    let imported: ImportedTimetableStore
     @Binding var focusedDay: String?
 
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("timetable.layout") private var layout: TimetableLayout = .automatic
     @State private var courseDetail: TimetableGridBlock?
     @State private var showAgenda = false
+    @AppStorage("timetable.showImported") private var showImported = false
+
+    private var useImported: Bool { showImported && imported.hasImportedTimetable }
+    private var shownIndex: SchoolIndex? { useImported ? imported.index : model.index.value }
+    private var shownSelection: WeekSelection? { useImported ? imported.selection : model.selection }
+    private var shownWeek: LoadPhase<SchoolWeek> {
+        guard useImported else { return model.week }
+        return imported.week.map { .ready($0) } ?? .failed(.cacheMissing)
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let today = CampusClock.day(context.date)
             GeometryReader { geometry in
                 let width = max(0, min(1120, geometry.size.width - 40))
-                let selectedDay = model.week.value.flatMap { day(in: $0, today: today) }
+                let selectedDay = shownWeek.value.flatMap { day(in: $0, today: today) }
                 PageScroll {
                     VStack(spacing: 14) {
                         controls
-                        if let issue = model.notice { issuePanel(issue) }
+                        if !useImported, let issue = model.notice { issuePanel(issue) }
+                        if let issue = imported.loadIssue {
+                            StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
+                        }
                         content(width: width, today: today, selectedDay: selectedDay)
                     }
                 }
             }
         }
         .navigationTitle("课表")
+        .timetableImport(imported) {
+            showImported = true
+            focusedDay = nil
+            courseDetail = nil
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -42,7 +60,7 @@ struct TimetableView: View {
         }
         .sheet(isPresented: $showAgenda) {
             let today = CampusClock.day(.now)
-            PlannerAgendaSheet(planner: planner, day: model.week.value.flatMap { day(in: $0, today: today) } ?? today)
+            PlannerAgendaSheet(planner: planner, day: shownWeek.value.flatMap { day(in: $0, today: today) } ?? today)
         }
         .sheet(item: $courseDetail) { block in
             if block.courses.count == 1, let course = block.courses.first {
@@ -51,7 +69,11 @@ struct TimetableView: View {
                 CourseGroupView(courses: block.courses, time: model.time(for:))
             }
         }
-        .onChange(of: model.selection) { _, _ in courseDetail = nil }
+        .onChange(of: shownSelection) { _, _ in courseDetail = nil }
+        .onChange(of: useImported) { _, _ in
+            focusedDay = nil
+            courseDetail = nil
+        }
         .onChange(of: model.session) { _, session in
             if session == .clearing || session == .cleanupRequired { courseDetail = nil }
         }
@@ -60,13 +82,19 @@ struct TimetableView: View {
     private var controls: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                if let info = model.index.value, let selected = model.selection, let term = info.term(selected.term) {
+                if imported.hasImportedTimetable {
+                    Picker("课表来源", selection: $showImported) {
+                        Text("校园课表").tag(false)
+                        Text("导入课表").tag(true)
+                    }.pickerStyle(.segmented)
+                }
+                if let info = shownIndex, let selected = shownSelection, let term = info.term(selected.term) {
                     Picker("学期", selection: termSelection(info: info, selected: selected)) {
                         ForEach(info.terms) { Text($0.label).tag($0.id) }
                     }
                     .pickerStyle(.menu)
                     .accessibilityLabel("学期")
-                    .disabled(!model.allowsWeekActions)
+                    .disabled(!useImported && !model.allowsWeekActions)
 
                     HStack(spacing: 5) {
                         weekArrow("chevron.left", label: "上一周", number: selected.number - 1, term: term)
@@ -74,15 +102,17 @@ struct TimetableView: View {
                             ForEach(1...term.totalWeeks, id: \.self) { Text("第 \($0) 周").tag($0) }
                         }
                         .pickerStyle(.menu)
-                        .disabled(!model.allowsWeekActions)
+                        .disabled(!useImported && !model.allowsWeekActions)
                         weekArrow("chevron.right", label: "下一周", number: selected.number + 1, term: term)
                     }
                 }
-                Label(model.session.description,
-                      systemImage: model.session == .signedIn ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                syncButton
+                if !useImported {
+                    Label(model.session.description,
+                          systemImage: model.session == .signedIn ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    syncButton
+                }
             }
         }
     }
@@ -111,31 +141,36 @@ struct TimetableView: View {
         Binding(get: { selected.term }, set: { id in
             guard id != selected.term, let term = info.term(id) else { return }
             let week = term.week(on: CampusClock.day(.now)) ?? 1
-            Task { await model.select(WeekSelection(term: id, number: week)) }
+            select(WeekSelection(term: id, number: week))
         })
     }
 
     private func weekSelection(_ selected: WeekSelection) -> Binding<Int> {
         Binding(get: { selected.number }, set: { number in
             guard number != selected.number else { return }
-            Task { await model.select(WeekSelection(term: selected.term, number: number)) }
+            select(WeekSelection(term: selected.term, number: number))
         })
+    }
+
+    private func select(_ selection: WeekSelection) {
+        if useImported { imported.select(selection) }
+        else { Task { await model.select(selection) } }
     }
 
     private func weekArrow(_ icon: String, label: String, number: Int, term: SchoolTerm) -> some View {
         Button {
-            Task { await model.select(WeekSelection(term: term.id, number: number)) }
+            select(WeekSelection(term: term.id, number: number))
         } label: {
             Image(systemName: icon).frame(minWidth: 34, minHeight: 28)
         }
         .buttonStyle(.bordered)
-        .disabled(!model.allowsWeekActions || !(1...term.totalWeeks).contains(number))
+        .disabled((!useImported && !model.allowsWeekActions) || !(1...term.totalWeeks).contains(number))
         .accessibilityLabel(label)
     }
 
     @ViewBuilder
     private func content(width: CGFloat, today: String, selectedDay: String?) -> some View {
-        switch model.week {
+        switch shownWeek {
         case .idle, .loading:
             BusyPanel(title: model.isSyncing ? "正在同步所选周" : "正在读取课表")
         case .failed(let issue):
@@ -200,7 +235,9 @@ struct TimetableView: View {
 
     private func cacheCaption(_ week: SchoolWeek) -> some View {
         let day = CampusClock.shortDate(CampusClock.day(week.fetchedAt))
-        return Label("本机缓存 · \(day) \(CampusClock.clockLabel(week.fetchedAt)) 同步", systemImage: "internaldrive")
+        let source = week.isImported ? "手动导入" : "本机缓存"
+        let action = week.isImported ? "导入" : "同步"
+        return Label("\(source) · \(day) \(CampusClock.clockLabel(week.fetchedAt)) \(action)", systemImage: "internaldrive")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
