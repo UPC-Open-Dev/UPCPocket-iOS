@@ -1,0 +1,332 @@
+import SwiftUI
+
+struct CurriculumView: View {
+    @State private var catalog: CurriculumCatalog?
+    @State private var loadFailed = false
+    @State private var cohort = ""
+    @State private var college = ""
+    @State private var query = ""
+
+    var body: some View {
+        PageScroll(maxWidth: 820) {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if let catalog {
+                    let selected = catalog.index.cohorts.first { $0.id == cohort }
+                    let results = catalog.search(query, cohort: selected?.id, college: college.isEmpty ? nil : college)
+                    filters(catalog, selected: selected)
+                    if results.isEmpty {
+                        StatePanel(title: "没有匹配的专业", detail: "试试专业名称、代码，或切换年级和学院。", icon: "magnifyingglass")
+                    }
+                    ForEach(results) { entry in
+                        NavigationLink {
+                            CurriculumMajorView(catalog: catalog, entry: entry)
+                        } label: {
+                            PocketCard {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(entry.major.majorName).font(.headline)
+                                        Text("\(entry.cohort) 级 · \(entry.college.collegeName) · \(entry.major.programType)")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else if loadFailed {
+                    StatePanel(title: "培养方案无法读取", detail: "随应用提供的离线资料不可用。", icon: "exclamationmark.circle")
+                } else {
+                    BusyPanel(title: "读取离线培养方案")
+                }
+            }
+        }
+        .navigationTitle("公开培养方案")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard catalog == nil else { return }
+            do { catalog = try CurriculumCatalog.load() }
+            catch { loadFailed = true }
+        }
+    }
+
+    private func filters(_ catalog: CurriculumCatalog, selected: CurriculumCatalog.Cohort?) -> some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("搜索专业、代码或学院", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Picker("年级", selection: $cohort) {
+                    Text("全部年级").tag("")
+                    ForEach(catalog.index.cohorts) { Text($0.label).tag($0.id) }
+                }
+                .onChange(of: cohort) { _, _ in college = "" }
+                if let selected {
+                    Picker("学院", selection: $college) {
+                        Text("全部学院").tag("")
+                        ForEach(selected.colleges) { Text($0.collegeName).tag($0.id) }
+                    }
+                    Text(selected.coverageNote).font(.footnote).foregroundStyle(.secondary)
+                    ForEach(selected.externalLinks ?? []) { link in
+                        if let url = CurriculumCatalog.officialURL(link.officialUrl) {
+                            Link("\(link.collegeName)官网方案", destination: url)
+                            if let note = link.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+                ForEach(selected.map { [$0] } ?? catalog.index.cohorts) { item in
+                    if catalog.index.generalElectiveFiles[item.id] != nil {
+                        NavigationLink("\(item.id) 级通识选修目录") {
+                            CurriculumElectivesView(catalog: catalog, cohort: item.id)
+                        }
+                    }
+                }
+                Text("资料核对于 \(catalog.index.checkedOn)。\(catalog.index.disclaimer)。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct CurriculumMajorView: View {
+    let catalog: CurriculumCatalog
+    let entry: CurriculumCatalog.Entry
+    @State private var detail: CurriculumCatalog.Detail?
+    @State private var names: CurriculumCatalog.CourseNames?
+    @State private var detailFailed = false
+    @State private var query = ""
+    @State private var semester = ""
+    @State private var kind = ""
+
+    private var major: CurriculumCatalog.Major { entry.major }
+    private var source: CurriculumCatalog.Source? { catalog.index.sources.first { $0.sourceId == major.sourceId } }
+
+    var body: some View {
+        PageScroll(maxWidth: 820) {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                summary
+                if let detail {
+                    if !detail.sections.isEmpty {
+                        PocketCard {
+                            DisclosureGroup("培养目标与要求") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(detail.sections) { section in
+                                        Text(section.title).font(.headline)
+                                        lines(section.paragraphs + section.bullets)
+                                    }
+                                }
+                                .padding(.top, 8)
+                            }
+                        }
+                    }
+                    courses(detail)
+                } else if detailFailed {
+                    StatePanel(title: "课程明细无法读取", detail: "可在上方打开官方原文核对。", icon: "exclamationmark.circle")
+                } else if major.detailRef == nil {
+                    StatePanel(title: "仅提供学分概览", detail: "未收录的课程明细请查官方原文。")
+                }
+            }
+        }
+        .navigationTitle(major.majorName)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard detail == nil else { return }
+            do {
+                if let result = try catalog.detail(for: major) {
+                    detail = result.0
+                    names = result.1
+                }
+            } catch { detailFailed = true }
+        }
+    }
+
+    private var summary: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("\(entry.cohort) 级 · \(entry.college.collegeName)").font(.subheadline)
+                Text([major.majorCode, major.degreeType, major.studyYears].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(.secondary)
+                Text(major.graduationMinCredits.map { "毕业最低 \($0) 学分" } ?? "毕业最低学分待核对")
+                    .font(.title3.bold())
+                if major.verificationStatus != "verified" {
+                    Label("部分数据待核对", systemImage: "exclamationmark.triangle").font(.footnote)
+                }
+                if let url = source?.pageURL(major.pdfPage) {
+                    Link("查看官方原文 · PDF 第 \(major.pdfPage) 页", destination: url)
+                }
+                if !major.additiveModules.isEmpty {
+                    Divider()
+                    Text("毕业学分构成").font(.headline)
+                    ForEach(Array(major.additiveModules.enumerated()), id: \.offset) { _, module in
+                        Text("\(module.name)：\(module.minCredits.map { "\($0) 学分" } ?? "原文未标注")")
+                        if let note = module.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                if !major.nonAdditiveStats.isEmpty {
+                    Text("重叠统计（不重复加到毕业总学分）").font(.headline)
+                    ForEach(Array(major.nonAdditiveStats.enumerated()), id: \.offset) { _, stat in
+                        Text("\(stat.name)：\(stat.credits ?? "原文未标注")").font(.subheadline)
+                        if let note = stat.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+                if let second = major.secondClassroom { Text(second.ruleText).font(.subheadline) }
+                lines([major.verificationNote].compactMap { $0 } + major.trackRules + major.notes)
+            }
+        }
+    }
+
+    private func courses(_ detail: CurriculumCatalog.Detail) -> some View {
+        let semesters = Set(detail.courseGroups.flatMap { $0.courses.flatMap(\.semesters) }).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
+        let filtered = detail.courseGroups.map { ($0, $0.courses.filter(matches)) }
+        let hasFilter = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !semester.isEmpty || !kind.isEmpty
+        return Group {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("课程明细").font(.headline)
+                    TextField("搜索课程名或课程代码", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Picker("学期", selection: $semester) {
+                        Text("全部").tag("")
+                        ForEach(semesters, id: \.self) { Text($0.hasPrefix("S") ? "夏季学期 \($0)" : "第 \($0) 学期").tag($0) }
+                    }
+                    Picker("课程类型", selection: $kind) {
+                        Text("全部").tag("")
+                        Text("必修").tag("required")
+                        Text("选修").tag("elective")
+                        Text("实践").tag("practice")
+                        Text("核心").tag("core")
+                    }
+                    lines(detail.detailNotes + detail.conflicts.map(\.description))
+                }
+            }
+            if filtered.allSatisfy({ $0.1.isEmpty }) {
+                StatePanel(title: hasFilter ? "没有匹配的课程" : "没有收录课程明细",
+                           detail: hasFilter ? "换个关键词或筛选条件试试。" : "可在上方打开官方原文。", icon: "magnifyingglass")
+            }
+            ForEach(filtered.indices, id: \.self) { index in
+                let (group, items) = filtered[index]
+                if !items.isEmpty || (!hasFilter && group.selectionRule != nil) {
+                    PocketCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(group.title).font(.headline)
+                            if let credits = group.minCredits { Text("最低 \(credits) 学分").font(.footnote) }
+                            if let rule = group.selectionRule { Text(rule).font(.footnote).foregroundStyle(.secondary) }
+                            ForEach(items) { item in
+                                Divider()
+                                let title = name(item)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(title).font(.subheadline.weight(.medium))
+                                    Text([item.courseCode, item.credits.map { "\($0) 学分" }, item.semesterRaw.map { "学期 \($0)" },
+                                          (item.required ?? true) ? "必修" : "选修"]
+                                        .compactMap { $0 }.joined(separator: " · "))
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                    if let weeks = item.weeksText { Text("原表周数：\(weeks)").font(.footnote) }
+                                    else if let hours = item.totalHours { Text("原表学时：\(hours)").font(.footnote) }
+                                    if let note = item.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                                    if let url = source?.pageURL(item.pdfPage) {
+                                        Link("核对 PDF 第 \(item.pdfPage) 页", destination: url).font(.footnote)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func name(_ item: CurriculumCatalog.Course) -> String {
+        let code = item.courseCode ?? ""
+        return item.nameOverride ?? names?.courses[code]?.first ?? (code.isEmpty ? "原表未标注课程名" : code)
+    }
+
+    private func matches(_ item: CurriculumCatalog.Course) -> Bool {
+        if !semester.isEmpty && !item.semesters.contains(semester) { return false }
+        switch kind {
+        case "required" where !(item.required ?? true): return false
+        case "elective" where item.required ?? true: return false
+        case "practice" where item.isPractice != true: return false
+        case "core" where item.isCore != true: return false
+        default: break
+        }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let english = item.englishNameOverride ?? names?.courses[item.courseCode ?? ""]?.dropFirst().first
+        return term.isEmpty || [name(item), item.courseCode, english].compactMap { $0 }
+            .contains { $0.localizedCaseInsensitiveContains(term) }
+    }
+
+    private func lines(_ strings: [String]) -> some View {
+        ForEach(Array(strings.enumerated()), id: \.offset) { _, line in
+            Text(line).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct CurriculumElectivesView: View {
+    let catalog: CurriculumCatalog
+    let cohort: String
+    @State private var result: CurriculumCatalog.Electives?
+    @State private var failed = false
+    @State private var query = ""
+
+    var body: some View {
+        PageScroll(maxWidth: 820) {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if let result {
+                    PocketCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TextField("搜索通识选修课程", text: $query).textFieldStyle(.roundedBorder)
+                            Text(result.snapshotNotice).font(.footnote).foregroundStyle(.secondary)
+                            if let url = CurriculumCatalog.officialURL(result.officialUrl) {
+                                Link("查看官方原文", destination: url)
+                            }
+                        }
+                    }
+                    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let filtered = result.modules.map { module in
+                        (module, module.courses.filter {
+                            term.isEmpty || $0.courseName.localizedCaseInsensitiveContains(term)
+                                || $0.courseCode.localizedCaseInsensitiveContains(term)
+                        })
+                    }.filter { !$0.1.isEmpty }
+                    if filtered.isEmpty {
+                        StatePanel(title: "没有匹配的通识选修课", detail: "试试课程名或课程代码。", icon: "magnifyingglass")
+                    }
+                    ForEach(filtered.indices, id: \.self) { index in
+                        let (module, courses) = filtered[index]
+                        PocketCard {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(module.moduleName).font(.headline)
+                                ForEach(Array(courses.enumerated()), id: \.offset) { _, course in
+                                    Text(course.courseName).font(.subheadline.weight(.medium))
+                                    Text([course.courseCode, course.credits.map { "\($0) 学分" }, course.semesterRaw]
+                                        .compactMap { $0 }.joined(separator: " · "))
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } else if failed {
+                    StatePanel(title: "通识选修目录无法读取", detail: "该年级的随包资料不可用。")
+                } else {
+                    BusyPanel(title: "读取离线通识选修目录")
+                }
+            }
+        }
+        .navigationTitle("\(cohort) 级通识选修")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard result == nil else { return }
+            do {
+                result = try catalog.electives(for: cohort)
+                failed = result == nil
+            } catch { failed = true }
+        }
+    }
+}

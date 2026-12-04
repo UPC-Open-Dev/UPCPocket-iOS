@@ -6,6 +6,7 @@ struct PlannerItem: Identifiable, Codable, Equatable {
     var title: String
     var isCompleted = false
     var scheduledAt: Date?
+    var reminderAt: Date?
 }
 
 struct FocusRecord: Identifiable, Codable, Equatable {
@@ -32,6 +33,18 @@ private struct PlannerSnapshot: Codable {
     var timer: FocusTimer?
 }
 
+enum ReminderReopenResult {
+    static func shouldShowFailure(item: PlannerItem?, id: UUID, reminder: Date, scheduled: Set<UUID>) -> Bool {
+        guard let item, item.id == id, !item.isCompleted, item.reminderAt == reminder else { return false }
+        return !scheduled.contains(id)
+    }
+}
+
+struct ReminderReopenFailure: Identifiable {
+    let id: UUID
+    let title: String
+}
+
 @MainActor @Observable final class LocalPlanner {
     private let defaults: UserDefaults
     private let key: String
@@ -40,6 +53,8 @@ private struct PlannerSnapshot: Codable {
     private(set) var timer: FocusTimer?
     private(set) var completedPhase: FocusPhase?
     private(set) var storageIssue: String?
+    private var reminderAttempts: [UUID: UUID] = [:]
+    private(set) var reminderFailures: [ReminderReopenFailure] = []
 
     init(defaults: UserDefaults = .standard, key: String = "localPlanner.v1", now: Date = .now) {
         self.defaults = defaults
@@ -75,28 +90,66 @@ private struct PlannerSnapshot: Codable {
         records.filter { CampusClock.day($0.finishedAt) == day }.reduce(0) { $0 + $1.minutes }
     }
 
-    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?) {
-        guard storageIssue == nil else { return }
+    @discardableResult
+    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?, reminderAt: Date? = nil) -> UUID? {
+        guard storageIssue == nil else { return nil }
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        if let id, let index = allItems.firstIndex(where: { $0.id == id }) {
+        guard !clean.isEmpty else { return nil }
+        let savedID: UUID
+        if let id {
+            guard let index = allItems.firstIndex(where: { $0.id == id }) else { return nil }
+            if allItems[index].reminderAt != reminderAt {
+                invalidateReminderResult(id)
+            }
             allItems[index].title = clean
             allItems[index].scheduledAt = scheduledAt
-        } else if id == nil {
-            allItems.append(PlannerItem(title: clean, scheduledAt: scheduledAt))
+            allItems[index].reminderAt = reminderAt
+            savedID = id
+        } else {
+            let item = PlannerItem(title: clean, scheduledAt: scheduledAt, reminderAt: reminderAt)
+            allItems.append(item)
+            savedID = item.id
         }
         persist()
+        return storageIssue == nil ? savedID : nil
     }
     func toggleItem(_ id: UUID) {
         guard storageIssue == nil, let index = allItems.firstIndex(where: { $0.id == id }) else { return }
+        invalidateReminderResult(id)
         allItems[index].isCompleted.toggle()
         persist()
     }
     func deleteItem(_ id: UUID) {
         guard storageIssue == nil else { return }
+        invalidateReminderResult(id)
         allItems.removeAll { $0.id == id }
         persist()
     }
+    private func invalidateReminderResult(_ id: UUID) {
+        reminderAttempts[id] = nil
+        reminderFailures.removeAll { $0.id == id }
+    }
+
+    func dismissReminderFailure(_ id: UUID) {
+        reminderFailures.removeAll { $0.id == id }
+    }
+
+    @discardableResult
+    func trackReopenedReminder(id: UUID, reminder: Date, update: Task<Set<UUID>, Never>) -> Task<Void, Never> {
+        let attempt = UUID()
+        reminderAttempts[id] = attempt
+        return Task {
+            let scheduled = await update.value
+            guard reminderAttempts[id] == attempt else { return }
+            reminderAttempts[id] = nil
+            let current = allItems.first { $0.id == id }
+            if ReminderReopenResult.shouldShowFailure(item: current, id: id, reminder: reminder, scheduled: scheduled),
+               let current {
+                reminderFailures.append(ReminderReopenFailure(id: id, title: current.title))
+            }
+        }
+    }
+
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
         guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil

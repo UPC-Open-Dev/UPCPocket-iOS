@@ -3,6 +3,9 @@ import SwiftUI
 struct HomeView: View {
     @Environment(\.appearance) private var appearance
     let timetable: TimetableModel
+    let imported: ImportedTimetableStore
+    @AppStorage("timetable.showImported") private var showImported = false
+    private var useImported: Bool { showImported && imported.hasImportedTimetable }
     let classrooms: ClassroomModel
     let planner: LocalPlanner
     let services: ServiceDirectory
@@ -124,18 +127,21 @@ struct HomeView: View {
     }
 
     private func teachingWeek(day: String) -> some View {
-        let cachedWeek = timetable.todayDay == day ? timetable.today.value?.selection : nil
+        let index = useImported ? imported.index : timetable.index.value
+        let cachedWeek = useImported
+            ? imported.week(on: day)?.selection
+            : (timetable.todayDay == day ? timetable.today.value?.selection : nil)
         return PocketCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     PocketIconBadge(icon: "calendar", tint: appearance.accent.color)
                     Text("教学周").font(.headline).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 4)
-                    Text(timetable.session.description)
+                    Text(useImported ? "手动导入" : timetable.session.description)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
-                if let index = timetable.index.value,
+                if let index,
                    let active = cachedWeek ?? index.activeWeek(on: day), let term = index.term(active.term) {
                     Text("第 \(active.number) 周 / 共 \(term.totalWeeks) 周")
                         .font(.title3.weight(.semibold).monospacedDigit())
@@ -153,6 +159,7 @@ struct HomeView: View {
     }
 
     private var teachingWeekStatus: String {
+        if useImported { return "今天不在已导入的学期范围内" }
         if timetable.index.value != nil { return "今天不在已同步的学期范围内" }
         switch timetable.index {
         case .idle, .loading: return "正在读取本机学期信息"
@@ -165,24 +172,36 @@ struct HomeView: View {
     private func today(day: String, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeading("今日课程", action: "打开课表") { navigate(.timetable) }
-            switch timetable.today {
-            case .ready(let week) where timetable.todayDay == day:
-                if week.courses(on: day).isEmpty {
-                    StatePanel(title: "今天无课", detail: "本机缓存 · 第 \(week.selection.number) 周", icon: "calendar.badge.checkmark")
+            if useImported {
+                if let importedWeek = imported.week(on: day) {
+                    if importedWeek.courses(on: day).isEmpty {
+                        StatePanel(title: "今天无课", detail: "手动导入 · 第 \(importedWeek.selection.number) 周", icon: "calendar.badge.checkmark")
+                    } else {
+                        courseList(importedWeek, day: day, now: now)
+                    }
                 } else {
-                    courseList(week, day: day, now: now)
+                    StatePanel(title: "暂无今日课表", detail: "今天不在已导入的学期范围内。", icon: "calendar")
                 }
-            case .failed(let issue) where timetable.todayDay == nil || timetable.todayDay == day:
-                StatePanel(
-                    title: issue == .cacheMissing ? "暂无今日课表" : issue.title,
-                    detail: issue == .cacheMissing ? "同步今天所在教学周后，这里会显示课程。" : issue.detail,
-                    icon: "calendar",
-                    actionLabel: timetable.session == .cleanupRequired ? "打开设置" : "前往课表"
-                ) {
-                    if timetable.session == .cleanupRequired { openSettings() } else { navigate(.timetable) }
+            } else {
+                switch timetable.today {
+                case .ready(let week) where timetable.todayDay == day:
+                    if week.courses(on: day).isEmpty {
+                        StatePanel(title: "今天无课", detail: "本机缓存 · 第 \(week.selection.number) 周", icon: "calendar.badge.checkmark")
+                    } else {
+                        courseList(week, day: day, now: now)
+                    }
+                case .failed(let issue) where timetable.todayDay == nil || timetable.todayDay == day:
+                    StatePanel(
+                        title: issue == .cacheMissing ? "暂无今日课表" : issue.title,
+                        detail: issue == .cacheMissing ? "同步今天所在教学周后，这里会显示课程。" : issue.detail,
+                        icon: "calendar",
+                        actionLabel: timetable.session == .cleanupRequired ? "打开设置" : "前往课表"
+                    ) {
+                        if timetable.session == .cleanupRequired { openSettings() } else { navigate(.timetable) }
+                    }
+                default:
+                    BusyPanel(title: timetable.session == .clearing ? "正在清除课表" : "正在读取今日课表")
                 }
-            default:
-                BusyPanel(title: timetable.session == .clearing ? "正在清除课表" : "正在读取今日课表")
             }
         }
     }
@@ -192,7 +211,7 @@ struct HomeView: View {
         let next = week.nextCourse(at: now, time: timetable.time(for:))
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                Label("本机缓存 · 第 \(week.selection.number) 周", systemImage: "internaldrive")
+                Label("\(week.isImported ? "手动导入" : "本机缓存") · 第 \(week.selection.number) 周", systemImage: "internaldrive")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ForEach(week.courses(on: day)) { course in
@@ -387,6 +406,9 @@ struct PlannerAgendaSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
+        }
+        .safeAreaInset(edge: .top) {
+            ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
     }
 }

@@ -86,6 +86,16 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(PocketIssue(sharedCode: nil), .unexpected)
     }
 
+    func testMidnightIsAcceptedOnlyAsExactEndTime() {
+        let midnight = BellTime(startsAt: "23:30", endsAt: "24:00")
+        XCTAssertEqual(midnight.startMinute, 1410)
+        XCTAssertEqual(midnight.endMinute, 1440)
+        XCTAssertNil(BellTime(startsAt: "24:00", endsAt: "24:00").startMinute)
+        XCTAssertNil(BellTime(startsAt: "23:30", endsAt: "24:01").endMinute)
+        XCTAssertNil(BellTime(startsAt: "23:30", endsAt: "24:0").endMinute)
+        XCTAssertEqual(BellTime(startsAt: "00:00", endsAt: "23:59").endMinute, 1439)
+    }
+
     func testRealBellScheduleDoesNotInventPeriods13And14() {
         let service = SchoolKitService()
         let expected = [

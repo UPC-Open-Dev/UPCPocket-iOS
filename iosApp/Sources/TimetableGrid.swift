@@ -25,16 +25,17 @@ struct TimetableGridBlock: Identifiable, Equatable {
     var id: String { courses[0].id }
 
     // Courses with overlapping periods share a block so every meeting stays selectable on narrow screens.
-    static func make(for courses: [CourseMeeting]) -> [TimetableGridBlock] {
+    static func make(for courses: [CourseMeeting], isImported: Bool = false) -> [TimetableGridBlock] {
         var blocks: [TimetableGridBlock] = []
         for course in courses.sorted(by: {
             ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id)
         }) {
-            if let index = blocks.indices.last, course.firstPeriod <= blocks[index].lastPeriod {
-                blocks[index].lastPeriod = max(blocks[index].lastPeriod, course.lastPeriod)
+            guard let visible = course.visiblePeriods(isImported: isImported) else { continue }
+            if let index = blocks.indices.last, visible.lowerBound <= blocks[index].lastPeriod {
+                blocks[index].lastPeriod = max(blocks[index].lastPeriod, visible.upperBound)
                 blocks[index].courses.append(course)
             } else {
-                blocks.append(TimetableGridBlock(firstPeriod: course.firstPeriod, lastPeriod: course.lastPeriod, courses: [course]))
+                blocks.append(TimetableGridBlock(firstPeriod: visible.lowerBound, lastPeriod: visible.upperBound, courses: [course]))
             }
         }
         return blocks
@@ -124,7 +125,7 @@ struct TimetableGrid: View {
 
     private func dayColumn(_ day: String, width: CGFloat, compact: Bool) -> some View {
         let selected = selectedDay == day
-        let blocks = TimetableGridBlock.make(for: week.courses(on: day))
+        let blocks = TimetableGridBlock.make(for: week.courses(on: day), isImported: week.isImported)
         return VStack(spacing: 0) {
             Button {
                 selectDay(day)

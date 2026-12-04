@@ -1,6 +1,8 @@
 package com.upcpocket.shared.timetable
 
 import com.upcpocket.core.schedule.TimetableBellTimes
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -51,6 +53,9 @@ data class TimetableMeeting internal constructor(
     val credit: String?,
     val courseType: String?,
     val examType: String?,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val importedClock: String? = null,
 )
 
 class TimetablePeriod internal constructor(val startsAt: String, val endsAt: String)
