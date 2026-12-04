@@ -95,12 +95,28 @@ struct CurriculumCatalog {
     struct DetailShard: Decodable { let majors: [Detail] }
     struct CourseNames: Decodable { let courses: [String: [String]] }
 
+    fileprivate struct Field: CodingKey {
+        let stringValue: String
+        init?(stringValue: String) { self.stringValue = stringValue }
+        let intValue: Int? = nil
+        init?(intValue: Int) { return nil }
+    }
+
     struct Detail: Decodable {
         let majorId: String
         let detailNotes: [String]
         let sections: [TextSection]
         let courseGroups: [CourseGroup]
         let conflicts: [Conflict]
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            majorId = try c.value(String.self, "id", "majorId")
+            detailNotes = try c.optional([String].self, "dn", "detailNotes") ?? []
+            sections = try c.optional([TextSection].self, "sec", "sections") ?? []
+            courseGroups = try c.optional([CourseGroup].self, "cg", "courseGroups") ?? []
+            conflicts = try c.optional([Conflict].self, "cf", "conflicts") ?? []
+        }
     }
 
     struct TextSection: Decodable, Identifiable {
@@ -108,9 +124,23 @@ struct CurriculumCatalog {
         let title: String
         let paragraphs: [String]
         let bullets: [String]
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            id = try c.value(String.self, "i", "id")
+            title = try c.value(String.self, "ti", "title")
+            paragraphs = try c.optional([String].self, "p", "paragraphs") ?? []
+            bullets = try c.optional([String].self, "b", "bullets") ?? []
+        }
     }
 
-    struct Conflict: Decodable { let description: String }
+    struct Conflict: Decodable {
+        let description: String
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            description = try c.value(String.self, "ds", "description")
+        }
+    }
 
     struct CourseGroup: Decodable, Identifiable {
         var id: String { groupId }
@@ -119,6 +149,15 @@ struct CurriculumCatalog {
         let minCredits: String?
         let selectionRule: String?
         let courses: [Course]
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            groupId = try c.value(String.self, "i", "groupId")
+            title = try c.value(String.self, "ti", "title")
+            minCredits = try c.optional(String.self, "mc", "minCredits")
+            selectionRule = try c.optional(String.self, "sr", "selectionRule")
+            courses = try c.optional([Course].self, "c", "courses") ?? []
+        }
     }
 
     struct Course: Decodable, Identifiable {
@@ -137,6 +176,24 @@ struct CurriculumCatalog {
         let weeksText: String?
         let note: String?
         let pdfPage: Int
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            offeringId = try c.value(String.self, "i", "offeringId")
+            courseCode = try c.optional(String.self, "c", "courseCode")
+            nameOverride = try c.optional(String.self, "no", "nameOverride")
+            englishNameOverride = try c.optional(String.self, "eo", "englishNameOverride")
+            credits = try c.optional(String.self, "cr", "credits")
+            semesterRaw = try c.optional(String.self, "sr", "semesterRaw")
+            semesters = try c.optional([String].self, "s", "semesters") ?? []
+            required = try c.optional(Bool.self, "r", "required") ?? true
+            isPractice = try c.optional(Bool.self, "p", "isPractice") ?? false
+            isCore = try c.optional(Bool.self, "co", "isCore") ?? false
+            totalHours = try c.optional(String.self, "th", "totalHours")
+            weeksText = try c.optional(String.self, "w", "weeksText")
+            note = try c.optional(String.self, "n", "note")
+            pdfPage = try c.optional(Int.self, "pg", "pdfPage") ?? 1
+        }
     }
 
     struct Electives: Decodable {
@@ -219,5 +276,18 @@ struct CurriculumCatalog {
               path.hasSuffix(".json") else { throw LoadError.invalidData }
         let url = elements.reduce(root) { $0.appendingPathComponent(String($1)) }
         return try JSONDecoder().decode(T.self, from: Data(contentsOf: url, options: .mappedIfSafe))
+    }
+}
+
+private extension KeyedDecodingContainer where Key == CurriculumCatalog.Field {
+    func optional<T: Decodable>(_ type: T.Type, _ compact: String, _ legacy: String) throws -> T? {
+        let key = Key(stringValue: compact)!
+        if contains(key) { return try decodeIfPresent(type, forKey: key) }
+        return try decodeIfPresent(type, forKey: Key(stringValue: legacy)!)
+    }
+
+    func value<T: Decodable>(_ type: T.Type, _ compact: String, _ legacy: String) throws -> T {
+        let key = Key(stringValue: contains(Key(stringValue: compact)!) ? compact : legacy)!
+        return try decode(type, forKey: key)
     }
 }

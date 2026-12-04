@@ -26,7 +26,7 @@
 
 ## 公开培养方案
 
-「服务 → 学习与空间 → 公开培养方案」离线浏览 Android 的 [2025、2026 级数据快照](https://github.com/dlam12138/UPCPocket/tree/ce564b460f7e662c41a5ba3a1a816b02310ecbf6/feature/curriculum/src/main/assets/curriculum)。可跨年级查专业、按学院筛选、看毕业学分和课程明细、查通识选修；官方原文需要联网。第二课堂及实践的重叠统计不重复加到毕业学分。不接入个人成绩、个人执行计划或进度追踪。
+「服务 → 学习与空间 → 公开培养方案」离线浏览 Android 的 [2024、2025、2026 级数据快照](https://github.com/dlam12138/UPCPocket/tree/115212b1db21e46baba1edc57d92f5f2e745af41/feature/curriculum/src/main/assets/curriculum)。可跨年级查专业、按学院筛选、看毕业学分和课程明细、查通识选修；2024、2025 级为学校汇编，2026 级为部分学院分册，荟萃学院理科实验班提供官网入口。官方原文需要联网，覆盖范围及冲突以随包资料和学校原文为准。第二课堂及实践的重叠统计不重复加到毕业学分。不接入个人成绩、个人执行计划或进度追踪。
 
 
 ## 离线课表导入与本地提醒

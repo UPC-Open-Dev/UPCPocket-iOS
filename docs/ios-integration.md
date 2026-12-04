@@ -94,7 +94,7 @@ func completeTimetableLogin(
 | 仓库方法 | 行为 |
 | --- | --- |
 | `timetable.cachedIndex()`、`cachedWeek(year:term:week:)` | 首屏可直接读取本地快照。`CACHE_MISSING` 表示没有匹配的缓存。 |
-| `timetable.cachedWeekForDate(date:)` | 读取覆盖该上海校园日期的完整缓存周。有多份匹配时取同步时间最新的一份。首页使用这个入口读取今日课程。 |
+| `timetable.cachedWeekForDate(date:)` | 读取覆盖所选上海校园日期的完整缓存周。多个学期都覆盖该日时，按学期日期范围及当前学期判定。选定学期同一教学周有多份时取最新一份。覆盖冲突无法消解时返回 `PROTOCOL`。 |
 | `timetable.refreshIndex()` | 使用当前会话查询学期索引，保留学期信息一致的已同步周。 |
 | `timetable.syncWeek(year:term:week:)` | 用索引中的学年和学期标识查询所选教学周。成功空周的 `meetings` 为空，且仍有七天 `dates`。 |
 | `timetable.signOut()` | 使当前会话和未完成的登录失效并清除课表缓存。返回 `nil` 表示清除成功。返回 `STORAGE` 时提示重试清除，当前进程会阻止读取此前的课表。 |

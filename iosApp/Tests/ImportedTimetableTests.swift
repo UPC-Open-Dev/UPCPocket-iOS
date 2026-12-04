@@ -68,6 +68,58 @@ final class ImportedTimetableTests: XCTestCase {
         }
     }
 
+    func testSavingAnotherTermKeepsCorruptFileWarningUntilReplaced() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let firstRaw = fixture("第一学期")
+        let secondRaw = fixture("第二学期").replacingOccurrences(of: "2026-2027", with: "2027-2028")
+        let initial = ImportedTimetableStore(directory: directory)
+        try initial.save(V3TimetableFile.preview(text: firstRaw), day: "2026-08-31")
+        let firstPath = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        try initial.save(V3TimetableFile.preview(text: secondRaw), day: "2026-08-31")
+        try Data("{broken".utf8).write(to: firstPath)
+
+        let restored = ImportedTimetableStore(directory: directory)
+        restored.restore(day: "2026-08-31")
+        XCTAssertNotNil(restored.loadIssue)
+        XCTAssertEqual(restored.index?.terms.count, 1)
+        XCTAssertEqual(restored.week?.courses.first?.name, "第二学期")
+        try restored.save(V3TimetableFile.preview(text: secondRaw), day: "2026-08-31")
+        XCTAssertNotNil(restored.loadIssue, "Saving a different term must preserve the error")
+        XCTAssertEqual(restored.index?.terms.count, 1)
+        XCTAssertEqual(restored.week?.courses.first?.name, "第二学期")
+        try restored.save(V3TimetableFile.preview(text: firstRaw), day: "2026-08-31")
+        XCTAssertNil(restored.loadIssue)
+        XCTAssertEqual(restored.index?.terms.count, 2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 2)
+    }
+
+    func testRescanDropsPreviouslyLoadedCorruptTermAndKeepsHealthyTerm() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = fixture("学期 A")
+        var second = fixture("学期 B").replacingOccurrences(of: "2026-2027", with: "2027-2028")
+        for (old, new) in zip(["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"],
+                              ["2027-08-30", "2027-08-31", "2027-09-01", "2027-09-02", "2027-09-03", "2027-09-04", "2027-09-05"]) {
+            second = second.replacingOccurrences(of: old, with: new)
+        }
+        let store = ImportedTimetableStore(directory: directory)
+        try store.save(V3TimetableFile.preview(text: first), day: "2026-08-31")
+        let firstPath = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        try store.save(V3TimetableFile.preview(text: second), day: "2027-08-30")
+        XCTAssertEqual(store.week(on: "2026-08-31")?.courses.first?.name, "学期 A")
+        store.select(WeekSelection(term: TermID(year: "2026-2027", term: "1"), number: 1))
+        try Data("{broken".utf8).write(to: firstPath)
+        store.restore(day: "2027-08-30")
+        XCTAssertEqual(store.selection?.term.year, "2027-2028")
+        XCTAssertNil(store.week(on: "2026-08-31"))
+        try store.save(V3TimetableFile.preview(text: second), day: "2027-08-30")
+        XCTAssertNotNil(store.loadIssue)
+        XCTAssertNil(store.week(on: "2026-08-31"))
+        XCTAssertEqual(store.week(on: "2027-08-30")?.courses.first?.name, "学期 B")
+        XCTAssertEqual(store.selection?.term.year, "2027-2028")
+    }
+
     private func fixture(_ name: String, periods: String = "1") -> String {
         """
         {

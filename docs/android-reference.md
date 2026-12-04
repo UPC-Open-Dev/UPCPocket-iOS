@@ -2,6 +2,8 @@
 
 2026-12-03 对照了 [Android `main@6001b5b`](https://github.com/dlam12138/UPCPocket/tree/6001b5bd4834d70c4fae4611298e0f7656f48ed4) 和 [iOS `main@b295dc9`](https://github.com/UPC-Open-Dev/UPCPocket-iOS/tree/b295dc9cd2e45fe410b538e5134b117159ed5ff4)。Android 主线含 2.1.2 开发项。iOS 状态以普通构建为准，表中注明了模拟器试点。
 
+2026-12-04 按 Android 主线复核首页周日期、课表显示范围、培养方案资源和专注操作。 [Android 对照提交](https://github.com/dlam12138/UPCPocket/tree/c6d3d350c2bfdcdd03101ef9270dd65948b0215c)
+
 课表与空闲教室协议以 Android `d17cfdf8d2c928619925f74af273cd45850a30a0` 为首轮调查基准。导航、视觉与第二批模块复核了 `93c4bb709599a5e97e7b0434f4148e1a4a343df9` 的实现。 [接口契约](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/API.md) · [架构](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/ARCHITECTURE.md) · [协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/third-party/UPC-MCP.md)
 
 宿舍电量、校园地图与外观复核了 Android `ac232ff3d7308f30d180b3cc60e80db6108bad4d`。Salvation7 的 iOS 版用于核对功能覆盖，其仓库未声明可复用源码的许可证。 [Android 许可](https://github.com/dlam12138/UPCPocket/blob/ac232ff3d7308f30d180b3cc60e80db6108bad4d/LICENSE) · [iOS 功能对照](https://github.com/Salvation7/UPCPocket-iOS/blob/main/ANDROID_PARITY.md)
@@ -13,7 +15,7 @@
 | Android 功能 | iOS 现状与待接入事项 | 可复用的接口、实现或数据 |
 | --- | --- | --- |
 | 学校账号与业务会话 | 课表用临时 WebKit 会话交接，KMP 持有业务 Cookie 和已同步课表。其他个人业务的授权、本人核验与缓存清理各自接入。 | Android 的账号代次和业务会话隔离可作参考。iOS 课表会话只供课表使用。 [Android 认证契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md#账号状态与受控身份) · [iOS 课表登录](ios-integration.md#课表登录) |
-| 移动课表 | 已支持学期索引、选周同步、周网格和日列表。完整同步的周可离线查看。首页按日浏览整周课程及「全部 / 仅看课程」切换待接入。 | 直接用 `UpcPocket.shared.timetable` 的 `cachedIndex()`、`cachedWeek()`、`cachedWeekForDate()` 和 `syncWeek()`。选日与展示切换可读本机缓存。 [KMP 契约](ios-integration.md#仓库与状态) · [Android 课表服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) |
+| 移动课表 | 已支持学期索引、选周同步、周网格和日列表。首页按上海时间选本周日期，查看已缓存或导入的课程与本机日程。课表页可保存「全部 / 仅看课程」偏好。 | 直接用 `UpcPocket.shared.timetable` 的 `cachedIndex()`、`cachedWeek()`、`cachedWeekForDate()` 和 `syncWeek()`。选日与显示切换均在本机完成。 [KMP 契约](ios-integration.md#仓库与状态) · [Android 课表实现](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt) |
 | 空闲教室 | 已接入两校区原生筛选和查询。所选节次全部空闲的房间以校方的 `js` 为准。 | 直接用 `UpcPocket.shared.classrooms.query()`。沿用现有公开查询协议与校验。 [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/classroom/FreeClassrooms.kt) |
 | 成绩与学分 | 已有学校成绩网页。待接原生按学期同步、离线筛选、成绩与学分汇总。 | 沿用 Android 移动成绩的查询、解析和统计规则，增加独立成绩授权与按账号隔离的缓存。 [Android 成绩服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) |
 | 本科教务 | 已有教务网页。待接原生成绩明细、考试与等级考、个人执行计划、教务课表、选课进度、教室排课、学籍毕业和教务通知。 | 沿用 `JwxtService` 的只读查询、表格解析、独立 SSO 及本人学号核验。教室排课与公开空闲教室分别使用各自来源。 [Android 教务契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md#业务能力与系统消费者) |
@@ -25,15 +27,15 @@
 | 通讯录与教师名录 | 已接入公开办公信息和离线教师检索。部分学院提供官方名录入口。按地点跳转地图待接入。 | 直接用 KMP 的 `CampusDirectory.search()`、`FacultyDirectory.search()` 及现有随包资源。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [教师名录资源](android-migration-progress.md#数据来源) |
 | 校园地图 | 已支持两校区离线检索、步骑路线预览和一次前台定位。持续定位、转向提示、偏航重算及课表地点跳转待接入。 | 继续用 KMP 的 `CampusMap.search()`、`routePlaces()` 与离线路网。实时导航已有关闭且未合入的实现可查阅。 [KMP 地图](ios-integration.md#校园地图) · [iOS PR #7](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/7) |
 | 卓越楼平面图 | 已接入古镇口 A、B 栋的十个离线图层和房号搜索。 | 继续用 Swift 的 `FloorPlanCatalog` 和随包矢量资源。 [资源与试装步骤](android-migration-progress.md#试装核对) |
-| 公开培养方案 | 已支持 2025、2026 级离线查询。Android 还包含 2024 级资源与基于本机成绩的分类学分进度。 | 沿用 Android 随包 JSON 和官方 PDF 链接。个人进度可参考 Android 的课程匹配和统计规则，成绩数据来自本机已同步的成绩。 [公开方案索引](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/assets/curriculum/index.json) · [本机学分算法](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumCreditProgress.kt) |
-| 待办、个人日程和专注 | 已有本机事项、番茄钟、记录与基础统计。已支持一次性提醒。截止与提醒分设、重要度、排序、专注标签及补录待接入。 | 延续 `LocalPlanner` 的本机数据。Android 的提醒失效、排序和统计规则可作参考，通知和调度由 iOS 系统接口处理。 [iOS 本机模型](../iosApp/Sources/PlannerModel.swift) · [Android 使用手册](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/USER-GUIDE.md) |
-| 首页、外观和桌面组件 | 已有今日课程、个人日程、服务置顶、校区头图与主题配色。校园账户汇总、纪念日、座右铭、模块显隐和拖排、自定义背景及 WidgetKit 待接入。 | 布局与外观使用本机偏好。课表、待办和电量组件可读本机快照，余额组件依赖校园卡接入。Android 的 APK 更新属于其分发方式。 [Android 首页与组件](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/README.md#主要功能) |
+| 公开培养方案 | 已支持 2024–2026 级离线查询，共 247 个专业方案条目。个人分类学分进度待接入。 | 沿用 Android 随包 JSON 和官方 PDF 链接。个人进度可参考 Android 的课程匹配和统计规则，成绩数据来自本机已同步的成绩。 [公开方案数据与覆盖](android-migration-progress.md#公开培养方案) · [本机学分算法](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumCreditProgress.kt) |
+| 待办、个人日程和专注 | 已支持本机事项、一次性提醒、专注计时、标签、补录和基础统计。独立的待办截止时间、重要度、排序和日程跨日时段待接入。 | 延续 `LocalPlanner` 的本机数据。Android 的提醒失效、排序和统计规则可作参考，通知和调度由 iOS 系统接口处理。 [iOS 本机模型](../iosApp/Sources/PlannerModel.swift) · [Android 使用手册](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/USER-GUIDE.md) |
+| 首页、外观和桌面组件 | 已有按日查看本周安排、服务置顶、校区头图与主题配色。校园账户汇总、纪念日、座右铭、模块显隐和拖排、自定义背景及 WidgetKit 待接入。 | 布局与外观使用本机偏好。课表、待办和电量组件可读本机快照，余额组件依赖校园卡接入。Android 的 APK 更新属于其分发方式。 [Android 首页与组件](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/README.md#主要功能) |
 
 各业务可以沿用已有校方请求与返回约定。iOS 在 `shared/` 中适配请求、解析和会话，在 SwiftUI 中接入页面及系统交互。个人业务各自确认授权、身份归属和退出后的清理。 [iOS 目录分工](../README.md#目录分工) · [Android 业务契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md)
 
 ## 已接入的离线功能
 
-iOS 支持 V3 学期课表的文件与粘贴导入、一次性待办提醒和 2025、2026 级公开培养方案。V3 是原静态 Web/PWA 的离线文件约定，Android 当前主线已移除该静态站点。导入无需新增远程课表接口。 [V3 文件约定](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/adr/009-web-semester-timetable-import.md) · [移除 PWA 的提交](https://github.com/dlam12138/UPCPocket/commit/be14c6561e10d6bc4bca003cfd94cee8d4cb6a1e)
+iOS 支持 V3 学期课表的文件与粘贴导入、一次性待办提醒和 2024–2026 级公开培养方案。V3 是原静态 Web/PWA 的离线文件约定，Android 当前主线已移除该静态站点。导入无需新增远程课表接口。 [V3 文件约定](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/adr/009-web-semester-timetable-import.md) · [移除 PWA 的提交](https://github.com/dlam12138/UPCPocket/commit/be14c6561e10d6bc4bca003cfd94cee8d4cb6a1e)
 
 ## 独立账号后端
 
@@ -43,7 +45,7 @@ Android 仓库的 `backend/` 有账号绑定、凭据更新、设备列表、撤
 
 ## 导航与界面
 
-- 首页、课表、服务、专注沿用 Android 的一级组织。窄窗采用悬浮胶囊，宽窗使用 iPad 侧栏。首页采用校区日夜头图、玻璃卡片及彩色图标，并从本机真实缓存派生教学周与今日课程。 [Android 导航](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [玻璃卡片](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassCard.kt)
+- 首页、课表、服务、专注沿用 Android 的一级组织。窄窗采用悬浮胶囊，宽窗使用 iPad 侧栏。首页采用校区日夜头图、玻璃卡片及彩色图标。从选定的课表来源读取本周各日课程，与本机当天日程按时间排列。 [Android 导航](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [iOS 首页](../iosApp/Sources/HomeView.swift)
 - 周网格以校方周日期和节次排列。相同课程名经过稳定哈希获得同一色调；有重叠的课程合为可点开的一组，保留每门课程详情。 [Android 配色](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableCourseColors.kt) · [iOS 网格](../iosApp/Sources/TimetableGrid.swift)
 - 服务目录统一处理分类、搜索和置顶。常用校方与学习平台地址参考 Android 目录，网页使用系统提供的内置浏览界面。 [官方网页](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/official/OfficialWebLinks.kt) · [学习平台](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)
 - 外观设置支持跟随系统、浅色和深色，以及卡片材质和主题配色。SwiftUI 通过环境将设置传给各页面，开启系统减弱透明度时采用实色背景。 [Android 设计系统](https://github.com/dlam12138/UPCPocket/tree/ac232ff3d7308f30d180b3cc60e80db6108bad4d/core/designsystem)

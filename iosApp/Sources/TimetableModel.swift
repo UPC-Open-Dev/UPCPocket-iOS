@@ -32,6 +32,11 @@ final class TimetableModel {
     private(set) var week: LoadPhase<SchoolWeek> = .idle
     private(set) var today: LoadPhase<SchoolWeek> = .idle
     private(set) var todayDay: String?
+    private(set) var home: LoadPhase<SchoolWeek> = .idle
+    private(set) var homeDay: String?
+    private(set) var cacheRevision = 0
+    @ObservationIgnored private var homeReadID = UUID()
+    @ObservationIgnored private var homeIndexReadID = UUID()
     private(set) var session: SchoolSession = .signedOut
     private(set) var login: SchoolLogin?
     private(set) var notice: PocketIssue?
@@ -66,8 +71,61 @@ final class TimetableModel {
         }
     }
 
+    private func invalidateHome() {
+        homeReadID = UUID()
+        home = .idle
+        homeDay = nil
+        cacheRevision += 1
+    }
+
+    func loadHome(on day: String) async {
+        let readID = UUID()
+        homeReadID = readID
+        homeDay = day
+        guard !session.isChanging else { home = .idle; return }
+        if session == .cleanupRequired {
+            if case .failed(let issue) = index { home = .failed(issue) }
+            else { home = .failed(.storage) }
+            return
+        }
+        guard index.value != nil else {
+            if case .failed(let issue) = index { home = .failed(issue) } else { home = .loading }
+            return
+        }
+        home = .loading
+        let currentSession = sessionID
+        let result = await service.cachedWeek(on: day)
+        guard readID == homeReadID, currentSession == sessionID, !Task.isCancelled else { return }
+        home = LoadPhase(result)
+    }
+
+    func refreshHome(on day: String) async {
+        guard !session.isChanging, session != .cleanupRequired, !index.isLoading else { return }
+        if index.value != nil {
+            await loadHome(on: day)
+            return
+        }
+        let readID = UUID()
+        let currentSession = sessionID
+        let revision = cacheRevision
+        homeIndexReadID = readID
+        homeReadID = readID
+        homeDay = day
+        home = .loading
+        let result = await service.cachedIndex()
+        guard readID == homeIndexReadID, currentSession == sessionID, revision == cacheRevision, !Task.isCancelled else { return }
+        index = LoadPhase(result)
+        if case .failure(let issue) = result {
+            if homeReadID == readID { home = .failed(issue) }
+            else if let latestDay = homeDay { await loadHome(on: latestDay) }
+        } else if let latestDay = homeDay {
+            await loadHome(on: latestDay)
+        }
+    }
+
     func reloadCache() async {
         guard allowsWeekActions else { return }
+        invalidateHome()
         let currentSession = sessionID
         let previousSelection = selection
         weekReadID = UUID()
@@ -80,6 +138,7 @@ final class TimetableModel {
         let result = await service.cachedIndex()
         guard currentSession == sessionID else { return }
         index = LoadPhase(result)
+        cacheRevision += 1
         switch result {
         case .success(let info):
             let day = CampusClock.day(now())
@@ -141,6 +200,7 @@ final class TimetableModel {
         isSyncing = false
         switch result {
         case .success(let savedWeek):
+            invalidateHome()
             week = .ready(savedWeek)
             await loadToday(on: CampusClock.day(now()), force: true)
         case .failure(let issue):
@@ -157,6 +217,7 @@ final class TimetableModel {
         guard allowsWeekActions, session == .signedOut else { return }
         let attemptSession = UUID()
         sessionID = attemptSession
+        invalidateHome()
         session = .opening
         notice = nil
         syncAfterLogin = thenSync
@@ -193,6 +254,7 @@ final class TimetableModel {
             today = .failed(.cacheMissing)
             todayDay = nil
             session = .signedIn
+            invalidateHome()
             login = nil
             if syncAfterLogin {
                 await synchronize()
@@ -221,6 +283,7 @@ final class TimetableModel {
     func signOut() async {
         guard !session.isChanging else { return }
         sessionID = UUID()
+        invalidateHome()
         session = .clearing
         index = .idle
         selection = nil
