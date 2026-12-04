@@ -1,28 +1,45 @@
 # Android 原版调查
 
+2026-12-03 对照了 [Android `main@6001b5b`](https://github.com/dlam12138/UPCPocket/tree/6001b5bd4834d70c4fae4611298e0f7656f48ed4) 和 [iOS `main@b295dc9`](https://github.com/UPC-Open-Dev/UPCPocket-iOS/tree/b295dc9cd2e45fe410b538e5134b117159ed5ff4)。Android 主线含 2.1.2 开发项。iOS 状态以普通构建为准，表中注明了模拟器试点。
+
 课表与空闲教室协议以 Android `d17cfdf8d2c928619925f74af273cd45850a30a0` 为首轮调查基准。导航、视觉与第二批模块复核了 `93c4bb709599a5e97e7b0434f4148e1a4a343df9` 的实现。 [接口契约](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/API.md) · [架构](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/ARCHITECTURE.md) · [协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/third-party/UPC-MCP.md)
 
 宿舍电量、校园地图与外观复核了 Android `ac232ff3d7308f30d180b3cc60e80db6108bad4d`。Salvation7 的 iOS 版用于核对功能覆盖，其仓库未声明可复用源码的许可证。 [Android 许可](https://github.com/dlam12138/UPCPocket/blob/ac232ff3d7308f30d180b3cc60e80db6108bad4d/LICENSE) · [iOS 功能对照](https://github.com/Salvation7/UPCPocket-iOS/blob/main/ANDROID_PARITY.md)
 
+详见原版的业务链路、持久化和隐私说明。 [业务会话](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/adr/002-account-generation-and-business-sessions.md) · [数据所有权](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/adr/003-data-ownership-and-schema-compatibility.md) · [隐私说明](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/PRIVACY.md) · [官方入口](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/upc/%E5%AE%98%E6%96%B9%E5%85%A5%E5%8F%A3.md)
+
 ## 模块与数据所有权
 
-| Android 功能 | 接口与数据 | iOS 状态 |
+| Android 功能 | iOS 现状与待接入事项 | 可复用的接口、实现或数据 |
 | --- | --- | --- |
-| 基础设施 `account`、`account-api`、`upc-auth` | Android 保存一份加密账密，按账号代次协调业务会话及私有数据的清理。密码只交受控认证层。插件与宿主管理导航和生命周期。 | 课表使用临时 WebKit 会话。KMP 持有登录尝试、业务 Cookie、缓存和失效状态。 |
-| 移动课表 `timetable` | CAS 交接到校园 App，读取学期索引、指定周日期和课程。已同步周离线保存，记录与账号及时间关联。 | 学期索引、按周同步、节次拆分、原始课节和离线缓存已实现。 |
-| 空闲教室 `classroom` | 公开查询按校区、日期、教学楼和节次提交。`all` 是教室目录，`js` 是所选节次都空闲的教室集合。 | 两校区公开查询及表单、结果校验已实现。 |
-| 成绩及教务 `grades`、`jwxt` | 移动成绩按学期查询并使用加密缓存。教务通过独立 SSO，先核对学籍页学号，再按需读取成绩、考试、学业进度、课表、选课、教室、学籍与通知。教务首版结果保存在内存。 | 待接入。 |
-| 校园卡 `card` | 余额按受控本人学号查询。本人流水独立登录、分页并常驻内存。余额快照和月度汇总按账号缓存。微信充值保存加密待查订单，支付与查单有独立状态。 | 服务广场提供校方入口，原生余额和交易能力待接入。 |
-| 宿舍电量 `power` | 唐岛湾是带微信授权的旧校方网页。Android 按寝室保存上次电量读数。古镇口使用独立学校网页。 | 唐岛湾从 App 打开校方入口，由本人完成授权查询。KMP 校验和保存手工记录的寝室及电量，按输入的电价和金额做本机充值估算。古镇口继续使用校方网页。 |
-| 图书馆 `library` | libseat、超星 seat、seatengine 各有会话和本人核验，座位布局、时间窗、预约及取消协议各异。隐藏座位属于设备偏好。 | 已提供唐岛湾图书馆座位系统网页入口。 |
-| 石光 `shiguang`、e站通 `service-portal` | 独立认证及只读个人数据，分别查询活动、学分学时或办事目录、本人事项。 | 待接入。 |
-| 校园通讯录 `directory` | 办事窗口和教师名录分别维护随包数据和来源。 | KMP 解析公开办公电话，按校区及关键词筛选。SwiftUI 展示办事地址、官网来源与拨号或复制操作。 |
-| 校园地图 `campusmap` | 唐岛湾和古镇口随包地点、底图和有向步骑路网。骑行可在接点转入步行；部分古镇口西区地点无法接路。 | 服务广场提供两校区离线浏览、地点检索、步骑路线预览与按需前台定位。保留 OpenStreetMap 署名与 ODbL 1.0 许可。 |
-| 卓越楼、培养方案 | `floorplan`、`curriculum` 使用随包楼层资源或学校公开页面。 | 待接入。 |
-| 待办、日程、专注 `todo`、`focus` | Room 持有任务、截止时间、提醒 revision、个人日程和专注活动与历史。校区、外观、首页布局等使用 DataStore。 | SwiftUI 宿主持有本机待办、日程、番茄钟状态和专注记录。首页、课表和专注共用同一份状态。 |
-| 宿主与 PWA | Android 宿主含系统组件、提醒、诊断及 APK 更新。PWA 用 IndexedDB 保存 V3 学期导出的所有周及本机事项。 | SwiftUI 宿主提供首页、课表、服务、专注。WidgetKit、系统提醒及 V3 导入待接入。 |
+| 学校账号与业务会话 | 课表用临时 WebKit 会话交接，KMP 持有业务 Cookie 和已同步课表。其他个人业务的授权、本人核验与缓存清理各自接入。 | Android 的账号代次和业务会话隔离可作参考。iOS 课表会话只供课表使用。 [Android 认证契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md#账号状态与受控身份) · [iOS 课表登录](ios-integration.md#课表登录) |
+| 移动课表 | 已支持学期索引、选周同步、周网格和日列表。完整同步的周可离线查看。首页按日浏览整周课程及「全部 / 仅看课程」切换待接入。 | 直接用 `UpcPocket.shared.timetable` 的 `cachedIndex()`、`cachedWeek()`、`cachedWeekForDate()` 和 `syncWeek()`。选日与展示切换可读本机缓存。 [KMP 契约](ios-integration.md#仓库与状态) · [Android 课表服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) |
+| 空闲教室 | 已接入两校区原生筛选和查询。所选节次全部空闲的房间以校方的 `js` 为准。 | 直接用 `UpcPocket.shared.classrooms.query()`。沿用现有公开查询协议与校验。 [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/classroom/FreeClassrooms.kt) |
+| 成绩与学分 | 已有学校成绩网页。待接原生按学期同步、离线筛选、成绩与学分汇总。 | 沿用 Android 移动成绩的查询、解析和统计规则，增加独立成绩授权与按账号隔离的缓存。 [Android 成绩服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) |
+| 本科教务 | 已有教务网页。待接原生成绩明细、考试与等级考、个人执行计划、教务课表、选课进度、教室排课、学籍毕业和教务通知。 | 沿用 `JwxtService` 的只读查询、表格解析、独立 SSO 及本人学号核验。教室排课与公开空闲教室分别使用各自来源。 [Android 教务契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md#业务能力与系统消费者) |
+| 校园卡 | 已有校方网页。待接原生余额、余额曲线、本人流水、月度消费、微信充值和查单。 | Android 已有余额、流水及充值适配。可复用金额汇总、分页和待查订单规则，分别接入读取与支付交接。 [余额服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) · [充值服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/card/src/main/kotlin/com/upcpocket/app/data/cardrecharge/CardRechargeService.kt) |
+| 宿舍电量 | 两校区均有校方查询入口。唐岛湾还支持一条手工读数记录和充值估算。原生读数和按寝室保留记录待接入。 | 继续用 `PowerRepository` 保存手工读数和估算电量。校方网页处理微信授权、选房与查询。 [iOS 电量契约](ios-integration.md#宿舍电量) · [Android 电量服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) |
+| 图书馆座位 | 普通构建可打开唐岛湾、古镇口东区和求是馆的官方预约页。唐岛湾在 `UPCPocketLibraryPilot` 模拟器构建中已有原生选座。 | 唐岛湾可参考现有 Swift 试点。Android 的 libseat、超星 seat 和 seatengine 已有座位查询与预约适配，唐岛湾和超星使用各自的会话，seat 与 seatengine 按各自接口适配。 [iOS 分馆路由](../iosApp/Sources/LibraryBranchesView.swift) · [Android 三馆入口](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryUi.kt#L61) |
+| 石光 | 待接活动详情、学分学时和本人参与记录。 | 沿用 Android 只读数据协议、解析和独立授权。报名与签到走学校平台。 [Android 石光服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) |
+| e站通 | 待接办事目录、指南、本人待处理和在办事项。 | Android 已有匿名目录与指南查询，个人事项用独立 CAS 会话。材料提交由学校平台处理。 [Android e站通服务](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) |
+| 通讯录与教师名录 | 已接入公开办公信息和离线教师检索。部分学院提供官方名录入口。按地点跳转地图待接入。 | 直接用 KMP 的 `CampusDirectory.search()`、`FacultyDirectory.search()` 及现有随包资源。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [教师名录资源](android-migration-progress.md#数据来源) |
+| 校园地图 | 已支持两校区离线检索、步骑路线预览和一次前台定位。持续定位、转向提示、偏航重算及课表地点跳转待接入。 | 继续用 KMP 的 `CampusMap.search()`、`routePlaces()` 与离线路网。实时导航已有关闭且未合入的实现可查阅。 [KMP 地图](ios-integration.md#校园地图) · [iOS PR #7](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/7) |
+| 卓越楼平面图 | 已接入古镇口 A、B 栋的十个离线图层和房号搜索。 | 继续用 Swift 的 `FloorPlanCatalog` 和随包矢量资源。 [资源与试装步骤](android-migration-progress.md#试装核对) |
+| 公开培养方案 | iOS 主分支待接入。PR #6 包含 2025、2026 级离线查询。Android 还包含 2024 级资源与基于本机成绩的分类学分进度。 | 沿用 Android 随包 JSON 和官方 PDF 链接。个人进度可参考 Android 的课程匹配和统计规则，成绩数据来自本机已同步的成绩。 [公开方案索引](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/assets/curriculum/index.json) · [本机学分算法](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumCreditProgress.kt) |
+| 待办、个人日程和专注 | 已有本机事项、番茄钟、记录与基础统计。截止与提醒分设、重要度、排序、专注标签及补录待接入。PR #6 已实现一次性提醒。 | 延续 `LocalPlanner` 的本机数据。Android 的提醒失效、排序和统计规则可作参考，通知和调度由 iOS 系统接口处理。 [iOS 本机模型](../iosApp/Sources/PlannerModel.swift) · [Android 使用手册](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/USER-GUIDE.md) |
+| 首页、外观和桌面组件 | 已有今日课程、个人日程、服务置顶、校区头图与主题配色。校园账户汇总、纪念日、座右铭、模块显隐和拖排、自定义背景及 WidgetKit 待接入。 | 布局与外观使用本机偏好。课表、待办和电量组件可读本机快照，余额组件依赖校园卡接入。Android 的 APK 更新属于其分发方式。 [Android 首页与组件](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/README.md#主要功能) |
 
-详见原版的业务链路、持久化和隐私说明。 [业务会话](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/adr/002-account-generation-and-business-sessions.md) · [数据所有权](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/adr/003-data-ownership-and-schema-compatibility.md) · [隐私说明](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/PRIVACY.md) · [官方入口](https://github.com/dlam12138/UPCPocket/blob/d17cfdf8d2c928619925f74af273cd45850a30a0/docs/upc/%E5%AE%98%E6%96%B9%E5%85%A5%E5%8F%A3.md)
+各业务可以沿用已有校方请求与返回约定。iOS 在 `shared/` 中适配请求、解析和会话，在 SwiftUI 中接入页面及系统交互。个人业务各自确认授权、身份归属和退出后的清理。 [iOS 目录分工](../README.md#目录分工) · [Android 业务契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md)
+
+## 已有分支实现
+
+[iOS PR #6](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/6) 提供 V3 学期课表的文件与粘贴导入、一次性待办提醒和 2025、2026 级公开培养方案。本次核对时该 PR 仍开放，待解决与 `main` 的冲突及审查意见。V3 是原静态 Web/PWA 的离线文件约定，Android 当前主线已移除该静态站点。导入无需新增远程课表接口。 [V3 文件约定](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/adr/009-web-semester-timetable-import.md) · [移除 PWA 的提交](https://github.com/dlam12138/UPCPocket/commit/be14c6561e10d6bc4bca003cfd94cee8d4cb6a1e)
+
+## 独立账号后端
+
+Android 仓库的 `backend/` 有账号绑定、凭据更新、设备列表、撤销和退出的 OpenAPI 与控制器。CAS 验证器目前仍为占位，固定返回 `UpstreamUnavailable`。Android APK 的校园业务仍由客户端直连校方或交给官方页面。iOS 接入成绩、教务与校园卡时可复用 Android 客户端的业务协议。 [后端 OpenAPI](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/backend/openapi.yaml) · [CAS 实现](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/backend/src/main/kotlin/com/upcpocket/backend/cas/ConfiguredUpcCasVerifier.kt) · [Android 应用装配](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/app/src/main/java/com/upcpocket/app/core/AppGraph.kt)
+
+本轮核对固定提交的源码、资源、契约和 PR 状态。校园服务的当前联通、本人授权、预约或支付结果，以及地图现场通行待实测。
 
 ## 导航与界面
 
