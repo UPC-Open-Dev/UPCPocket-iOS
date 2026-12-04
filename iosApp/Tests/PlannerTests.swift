@@ -86,6 +86,50 @@ final class PlannerTests: XCTestCase {
         XCTAssertFalse(ReminderReopenResult.shouldShowFailure(item: item, id: id, reminder: reminder, scheduled: []))
     }
 
+    func testReopenedReminderFeedbackSurvivesCallerAndInvalidatesOldResults() async throws {
+        let model = LocalPlanner(defaults: defaults())
+        let reminder = Date(timeIntervalSince1970: 10_000)
+        let id = try XCTUnwrap(model.saveItem(title: "恢复", scheduledAt: nil, reminderAt: reminder))
+        var continuation: CheckedContinuation<Set<UUID>, Never>?
+        let update = Task { await withCheckedContinuation { continuation = $0 } }
+        while continuation == nil { await Task.yield() }
+        func startFromTemporaryCaller() -> Task<Void, Never> {
+            model.trackReopenedReminder(id: id, reminder: reminder, update: update)
+        }
+        let tracking = startFromTemporaryCaller()
+        model.saveItem(id: id, title: "改名", scheduledAt: Date(timeIntervalSince1970: 500), reminderAt: reminder)
+        continuation?.resume(returning: [])
+        await tracking.value
+        XCTAssertEqual(model.reminderFailures.first?.id, id)
+        XCTAssertEqual(model.reminderFailures.first?.title, "改名")
+        model.dismissReminderFailure(id)
+        XCTAssertTrue(model.reminderFailures.isEmpty)
+
+        var oldContinuation: CheckedContinuation<Set<UUID>, Never>?
+        let oldUpdate = Task { await withCheckedContinuation { oldContinuation = $0 } }
+        while oldContinuation == nil { await Task.yield() }
+        let oldTracking = model.trackReopenedReminder(id: id, reminder: reminder, update: oldUpdate)
+        model.toggleItem(id)
+        model.toggleItem(id)
+        oldContinuation?.resume(returning: [])
+        await oldTracking.value
+        XCTAssertTrue(model.reminderFailures.isEmpty)
+
+        var editedContinuation: CheckedContinuation<Set<UUID>, Never>?
+        let editedUpdate = Task { await withCheckedContinuation { editedContinuation = $0 } }
+        while editedContinuation == nil { await Task.yield() }
+        let editedTracking = model.trackReopenedReminder(id: id, reminder: reminder, update: editedUpdate)
+        model.saveItem(id: id, title: "恢复", scheduledAt: nil, reminderAt: reminder.addingTimeInterval(60))
+        editedContinuation?.resume(returning: [])
+        await editedTracking.value
+        XCTAssertTrue(model.reminderFailures.isEmpty)
+
+        let successful = Task { Set([id]) }
+        let successTracking = model.trackReopenedReminder(id: id, reminder: reminder.addingTimeInterval(60), update: successful)
+        await successTracking.value
+        XCTAssertTrue(model.reminderFailures.isEmpty)
+    }
+
     func testCorruptStorageIsNotOverwritten() {
         let store = defaults()
         let bad = Data("invalid".utf8)

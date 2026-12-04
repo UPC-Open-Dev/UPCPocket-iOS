@@ -4,8 +4,6 @@ struct PlannerAgenda: View {
     let model: LocalPlanner
     let day: String
     @State private var editor: PlannerEditorState?
-    @State private var reminderAttempts: [UUID: UUID] = [:]
-    @State private var reminderFailure: (id: UUID, title: String)?
 
     var body: some View {
         let scheduled = model.items(on: day)
@@ -37,19 +35,8 @@ struct PlannerAgenda: View {
                 ForEach(unscheduled) { row($0) }
             }
         }
-        .alert("提醒未安排", isPresented: Binding(
-            get: { reminderFailure != nil },
-            set: { if !$0 { reminderFailure = nil } }
-        )) {
-            Button("好", role: .cancel) { reminderFailure = nil }
-        } message: {
-            Text("\(reminderFailure?.title ?? "待办")已保存，提醒未安排。请检查通知权限、提醒时间及已安排提醒的数量后再试。")
-        }
         .sheet(item: $editor) { state in
-            PlannerEditor(model: model, state: state) { id in
-                reminderAttempts[id] = nil
-                if reminderFailure?.id == id { reminderFailure = nil }
-            }
+            PlannerEditor(model: model, state: state)
                 .environment(\.calendar, CampusClock.calendar)
                 .environment(\.timeZone, CampusClock.timeZone)
         }
@@ -58,25 +45,13 @@ struct PlannerAgenda: View {
     private func row(_ item: PlannerItem) -> some View {
         HStack {
             Button {
-                reminderAttempts[item.id] = nil
-                if reminderFailure?.id == item.id { reminderFailure = nil }
                 model.toggleItem(item.id)
                 guard model.storageIssue == nil else { return }
                 let update = TaskReminders.refresh(items: model.allItems)
                 if item.isCompleted, let reminder = item.reminderAt,
-                   TaskReminder.from(model.allItems.first { $0.id == item.id } ?? item, now: .now) != nil {
-                    let attempt = UUID()
-                    reminderAttempts[item.id] = attempt
-                    Task {
-                        let scheduled = await update.value
-                        guard reminderAttempts[item.id] == attempt else { return }
-                        reminderAttempts[item.id] = nil
-                        let current = model.allItems.first { $0.id == item.id }
-                        if ReminderReopenResult.shouldShowFailure(item: current, id: item.id,
-                                                                  reminder: reminder, scheduled: scheduled) {
-                            reminderFailure = (item.id, current?.title ?? item.title)
-                        }
-                    }
+                   let current = model.allItems.first(where: { $0.id == item.id }),
+                   TaskReminder.from(current, now: .now) != nil {
+                    model.trackReopenedReminder(id: item.id, reminder: reminder, update: update)
                 }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
@@ -96,20 +71,11 @@ struct PlannerAgenda: View {
             Spacer()
             Button("编辑") { editor = PlannerEditorState(item: item, day: day) }
             Button(role: .destructive) {
-                reminderAttempts[item.id] = nil
-                if reminderFailure?.id == item.id { reminderFailure = nil }
                 model.deleteItem(item.id)
                 if model.storageIssue == nil { TaskReminders.refresh(items: model.allItems) }
             } label: { Image(systemName: "trash") }
                 .accessibilityLabel("删除\(item.title)")
         }
-    }
-}
-
-enum ReminderReopenResult {
-    static func shouldShowFailure(item: PlannerItem?, id: UUID, reminder: Date, scheduled: Set<UUID>) -> Bool {
-        guard let item, item.id == id, !item.isCompleted, item.reminderAt == reminder else { return false }
-        return !scheduled.contains(id)
     }
 }
 
@@ -122,7 +88,6 @@ private struct PlannerEditorState: Identifiable {
 private struct PlannerEditor: View {
     let model: LocalPlanner
     let state: PlannerEditorState
-    let reminderChanged: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var scheduled: Bool
@@ -133,10 +98,9 @@ private struct PlannerEditor: View {
     @State private var failure: String?
     @State private var itemID: UUID?
 
-    init(model: LocalPlanner, state: PlannerEditorState, reminderChanged: @escaping (UUID) -> Void) {
+    init(model: LocalPlanner, state: PlannerEditorState) {
         self.model = model
         self.state = state
-        self.reminderChanged = reminderChanged
         _title = State(initialValue: state.item?.title ?? "")
         _scheduled = State(initialValue: state.item?.scheduledAt != nil || state.item == nil)
         _date = State(initialValue: state.item?.scheduledAt ?? CampusClock.date(state.day) ?? .now)
@@ -172,13 +136,11 @@ private struct PlannerEditor: View {
             failure = "请选择未来的提醒时间。"
             return
         }
-        let previousReminder = model.allItems.first { $0.id == itemID }?.reminderAt
         guard let id = model.saveItem(id: itemID, title: title, scheduledAt: scheduled ? date : nil, reminderAt: reminder) else {
             failure = model.storageIssue ?? "更改未保存，请重试。"
             return
         }
         itemID = id
-        if reminder != previousReminder { reminderChanged(id) }
         let update = TaskReminders.refresh(items: model.allItems, requestPermission: ensureDelivery, preferredID: ensureDelivery ? id : nil)
         if ensureDelivery {
             saving = true
@@ -189,5 +151,23 @@ private struct PlannerEditor: View {
                 else { failure = "待办已保存，提醒未安排。请检查通知权限、提醒时间及已安排提醒的数量后再试。" }
             }
         } else { dismiss() }
+    }
+}
+
+struct ReminderReopenFeedback: View {
+    let model: LocalPlanner
+
+    var body: some View {
+        if let failure = model.reminderFailures.first {
+            HStack(alignment: .top, spacing: 12) {
+                Text("恢复「\(failure.title)」时提醒未安排。请检查通知权限、提醒时间及已安排提醒的数量。")
+                    .font(.subheadline)
+                Spacer(minLength: 0)
+                Button("知道了") { model.dismissReminderFailure(failure.id) }
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityElement(children: .contain)
+        }
     }
 }

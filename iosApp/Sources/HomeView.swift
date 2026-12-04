@@ -407,5 +407,8 @@ struct PlannerAgendaSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
+        .safeAreaInset(edge: .top) {
+            ReminderReopenFeedback(model: planner).padding(.horizontal)
+        }
     }
 }

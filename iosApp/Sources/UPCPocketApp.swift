@@ -98,6 +98,9 @@ struct CampusRootView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .top) {
+            ReminderReopenFeedback(model: planner).padding(.horizontal)
+        }
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.accent.color)
         .task { await timetable.restore() }
