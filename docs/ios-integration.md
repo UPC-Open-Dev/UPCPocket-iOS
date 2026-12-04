@@ -13,7 +13,7 @@ mkdir -p iosApp/Frameworks
 tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C iosApp/Frameworks
 ```
 
-归档还包含 `UPCPocketCore-MIT.txt`，分发框架时须一并保留。App bundle 也包含该完整许可。
+归档包含项目的 `LICENSE` 及上游 MIT 许可 `CampusMap-MIT.txt` 和 `UPCPocketCore-MIT.txt`，分发框架时须一并保留。App bundle 也包含这些许可，地图许可位于 `CampusMapResources/`。
 
 如解压到其他目录，将命令中的归档路径改为实际位置。CI 的 Release 框架可用于宿主联调，包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。
 

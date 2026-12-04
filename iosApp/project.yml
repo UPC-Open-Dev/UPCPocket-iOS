@@ -19,6 +19,8 @@ targets:
         excludes: [CampusMapResources]
       - path: Sources/CampusMapResources
         type: folder
+      - path: ../LICENSE
+        buildPhase: resources
     info:
       path: Info.plist
       properties:
