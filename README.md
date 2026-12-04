@@ -49,6 +49,10 @@ KMP CI 在 Ubuntu 和 Windows 上编译 common metadata 并运行 JVM 测试。`
 
 产物为 `shared/build/XCFrameworks/release/UPCPocketKit.xcframework`，包含 ARM64 真机、Apple Silicon 和 Intel 模拟器切片。 [生成 App 工程并运行测试](iosApp/README.md#macos-构建) · [KMP 与 SwiftUI 接口契约](docs/ios-integration.md)
 
+## 许可
+
+本项目以 [AGPL-3.0-only](LICENSE) 许可。随项目使用的第三方内容保留各自的版权和许可：[头图 MIT 许可](iosApp/Sources/AndroidBannerLicense.txt)、[通讯录 MIT 许可](iosApp/Sources/DirectoryLicense.txt)、[地图来源及 MIT、ODbL 许可](iosApp/Sources/CampusMapResources/)、[Core MIT 许可](iosApp/Sources/UPCPocketCore-MIT.txt)。
+
 ## 上游参考
 
 - Android 原项目为 [dlam12138/UPCPocket](https://github.com/dlam12138/UPCPocket)。模块、接口和本地存储的移植依据见 [Android 原版调查](docs/android-reference.md)。
