@@ -1,5 +1,6 @@
 package com.upcpocket.shared.timetable
 
+import com.upcpocket.core.schedule.TimetablePeriods
 import com.upcpocket.shared.network.integralInt
 import com.upcpocket.shared.network.protocolError
 import com.upcpocket.shared.network.requiredArray
@@ -90,10 +91,10 @@ internal object TimetableProtocol {
         val teachingWeeks = readWeekNumbers(weekLabel, totalWeeks)
         if (week !in teachingWeeks) protocolError()
         val sourcePeriods = row.requiredArray("lessArr").map { element ->
-            element.integralInt()?.takeIf { it in 1..14 } ?: protocolError()
+            element.integralInt() ?: protocolError()
         }
-        if (sourcePeriods.isEmpty()) protocolError()
-        return groupPeriods(sourcePeriods).map { periods ->
+        val groups = TimetablePeriods.consecutiveRanges(sourcePeriods) ?: protocolError()
+        return groups.map { periods ->
             TimetableMeeting(
                 id = "$rowId/${periods.first}",
                 courseId = row["course_id"].text(),
@@ -125,17 +126,4 @@ internal object TimetableProtocol {
             addAll(maxOf(first, 1)..minOf(last, totalWeeks))
         }
     }.sorted()
-
-    private fun groupPeriods(sourcePeriods: List<Int>): List<IntRange> {
-        val groups = mutableListOf<IntRange>()
-        for (period in sourcePeriods.distinct().sorted()) {
-            val previous = groups.lastOrNull()
-            if (previous != null && period == previous.last + 1) {
-                groups[groups.lastIndex] = previous.first..period
-            } else {
-                groups += period..period
-            }
-        }
-        return groups
-    }
 }

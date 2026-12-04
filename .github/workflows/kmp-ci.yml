@@ -60,8 +60,12 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphonesimulator --show-sdk-version
-      - name: Build release XCFramework
-        run: ./gradlew :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon -Dorg.gradle.jvmargs=-Xmx3g
+      - name: Run Core adapter tests and build release XCFramework
+        run: |
+          ./gradlew :shared:iosSimulatorArm64Test \
+            --tests com.upcpocket.shared.classroom.FreeClassroomRepositoryTest \
+            --tests com.upcpocket.shared.timetable.TimetableRepositoryTest \
+            :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
       - name: Verify the slices and Swift import
         run: |
           framework=shared/build/XCFrameworks/release/UPCPocketKit.xcframework
@@ -84,7 +88,9 @@ jobs:
       - name: Package XCFramework
         run: |
           tar -czf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" \
-            -C shared/build/XCFrameworks/release UPCPocketKit.xcframework
+            -C shared/build/XCFrameworks/release UPCPocketKit.xcframework \
+            -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt
+          tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" UPCPocketCore-MIT.txt | cmp iosApp/Sources/UPCPocketCore-MIT.txt -
       - name: Upload XCFramework
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -125,6 +131,7 @@ jobs:
           for resource in campus_map.json CampusMap-Provenance.txt CampusMap-ODbL.txt CampusMap-MIT.txt; do
             cmp "iosApp/Sources/CampusMapResources/$resource" "$app/CampusMapResources/$resource"
           done
+          cmp iosApp/Sources/UPCPocketCore-MIT.txt "$app/UPCPocketCore-MIT.txt"
           xcrun lipo "$app/UPCPocket" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/_CodeSignature"
