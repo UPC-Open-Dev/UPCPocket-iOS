@@ -34,9 +34,9 @@ tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C
 
 当前固定 Kotlin 2.3.10 和 Ktor Darwin 3.4.1。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
 
-`classroom`、`schedule` 与 `campus` 通过版本目录的 `upcpocket-core` 统一锁为 `0.3.0`。`settings.gradle.kts` 的 `CORE_MAVEN_030_PENDING` 须在工件发布验收后替换为固定工件提交。课表日期词法、教学周对齐、周标签展开和作息表使用 Core，日历有效性及端侧协议行为仍由共享层处理。
+`classroom`、`schedule` 与 `campus` 通过版本目录的 `upcpocket-core` 统一锁为 `0.4.0`。`settings.gradle.kts` 按工件提交固定可匿名读取的公开 Maven 地址。课表日期词法、教学周对齐、周标签展开和作息表使用 Core，日历有效性及端侧协议行为由共享层处理。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.0)
 
-回退到 `0.2.0` 时，同时恢复模块版本、Maven 工件提交，并移除 campus 依赖及恢复地图和楼号适配器，重跑共享测试、Swift 导入和 App CI。撤回单个模块时，其他 Core 依赖仍使用同一仓库与完整许可。
+回退到 `0.3.0` 时，同时恢复模块版本、Maven 工件提交，并恢复通讯录匹配和网页、场馆指引适配器，重跑共享测试、Swift 导入和 App CI。撤回单个模块时，其他 Core 依赖仍使用同一仓库与完整许可。
 
 ```mermaid
 flowchart LR
@@ -110,7 +110,7 @@ func completeTimetableLogin(
 
 ## 校园通讯录与服务入口
 
-XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
+XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选，跨字段词匹配委托 Core；公开入口和场馆指引通过窄桥读取 Core 固定字符串，URL 构造和打开行为仍由 Swift 处理。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
 
 ## 宿舍电量
 

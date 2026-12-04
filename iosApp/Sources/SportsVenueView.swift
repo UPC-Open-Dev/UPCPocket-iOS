@@ -1,10 +1,11 @@
 import SwiftUI
+import UPCPocketKit
 import UIKit
 
 enum SportsVenue: Hashable {
     case gym, pool
 
-    static let account = "中国石油大学体育场馆"
+    static let account = CampusGuideBridge.shared.accountName
 
     var title: String {
         switch self {
@@ -15,15 +16,15 @@ enum SportsVenue: Hashable {
 
     var menu: String {
         switch self {
-        case .gym: "场地预定 → 场地预定"
-        case .pool: "场地预定 → 游泳馆预定"
+        case .gym: CampusGuideBridge.shared.gymMenuPath
+        case .pool: CampusGuideBridge.shared.poolMenuPath
         }
     }
 
     var officialURL: URL {
         switch self {
-        case .gym: URL(string: "https://sports.upc.edu.cn/2023/0606/c7678a405213/page.htm")!
-        case .pool: URL(string: "https://news.upc.edu.cn/info/1432/114958.htm")!
+        case .gym: URL(string: CampusGuideBridge.shared.gymRulesUrl)!
+        case .pool: URL(string: CampusGuideBridge.shared.poolIntroUrl)!
         }
     }
 }

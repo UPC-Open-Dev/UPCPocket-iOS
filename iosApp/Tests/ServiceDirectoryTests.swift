@@ -72,4 +72,46 @@ final class ServiceDirectoryTests: XCTestCase {
         }
     }
 
+    func testPublicEntryURLsAndVenueGuidesMatchOriginalBytes() throws {
+        let directory = ServiceDirectory()
+        let expected: [(String, String)] = [
+            ("calendar", "https://jwc.upc.edu.cn/603/list.htm"),
+            ("academic", "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx"),
+            ("scores", "https://app.upc.edu.cn/site/score/index"),
+            ("digital", "https://i.upc.edu.cn/"),
+            ("jwc", "https://jwc.upc.edu.cn/"),
+            ("schools", "https://www.upc.edu.cn/jxkydw.htm"),
+            ("gzkpower", "https://gzkdf.upc.edu.cn/acmswx/index.aspx"),
+            ("timetableweb", "https://app.upc.edu.cn/site/weekschedule/index"),
+            ("classroomweb", "https://app.upc.edu.cn/freeclass/wap/default/all"),
+            ("zhidao", "https://passport.zhihuishu.com/login"),
+            ("weizhen", "https://upcwzedu.zhihuishu.com/"),
+            ("yuketang", "https://www.yuketang.cn/web"),
+            ("ketangpai", "https://www.ketangpai.com/"),
+            ("cloud", "https://learn.upc.edu.cn/meol/index.do"),
+            ("vpn", "https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp"),
+        ]
+        for (id, address) in expected {
+            let service = try XCTUnwrap(directory.services.first { $0.id == id })
+            guard case .web(let url) = service.route else { return XCTFail("Missing web route: \(id)") }
+            XCTAssertEqual(Array(url.absoluteString.utf8), Array(address.utf8), id)
+        }
+        XCTAssertEqual(Array(SportsVenue.account.utf8), Array("中国石油大学体育场馆".utf8))
+        for (venue, menu, address) in [
+            (SportsVenue.gym, "场地预定 → 场地预定", "https://sports.upc.edu.cn/2023/0606/c7678a405213/page.htm"),
+            (SportsVenue.pool, "场地预定 → 游泳馆预定", "https://news.upc.edu.cn/info/1432/114958.htm")
+        ] {
+            XCTAssertEqual(Array(venue.menu.utf8), Array(menu.utf8))
+            XCTAssertEqual(Array(venue.officialURL.absoluteString.utf8), Array(address.utf8))
+        }
+        for (branch, address) in [
+            (LibraryBranch.tangdaowan, "https://libspace.upc.edu.cn/libseat/"),
+            (LibraryBranch.guzhenkouEast, "https://office.chaoxing.com/front/third/apps/seat/index?fidEnc=e32f8fbde51f9dba&mappId=4197453"),
+            (LibraryBranch.qiushi, "https://office.chaoxing.com/front/third/apps/seatengine/index?fidEnc=e32f8fbde51f9dba&mappId=20853788&seatId=4258")
+        ] {
+            XCTAssertEqual(Array(branch.reservationURL.absoluteString.utf8), Array(address.utf8))
+        }
+        XCTAssertEqual(Array(CampusMapView.copyrightURL.absoluteString.utf8), Array("https://www.openstreetmap.org/copyright".utf8))
+    }
+
 }
