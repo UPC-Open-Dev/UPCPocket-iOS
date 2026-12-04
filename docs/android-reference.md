@@ -25,15 +25,15 @@
 | 通讯录与教师名录 | 已接入公开办公信息和离线教师检索。部分学院提供官方名录入口。按地点跳转地图待接入。 | 直接用 KMP 的 `CampusDirectory.search()`、`FacultyDirectory.search()` 及现有随包资源。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [教师名录资源](android-migration-progress.md#数据来源) |
 | 校园地图 | 已支持两校区离线检索、步骑路线预览和一次前台定位。持续定位、转向提示、偏航重算及课表地点跳转待接入。 | 继续用 KMP 的 `CampusMap.search()`、`routePlaces()` 与离线路网。实时导航已有关闭且未合入的实现可查阅。 [KMP 地图](ios-integration.md#校园地图) · [iOS PR #7](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/7) |
 | 卓越楼平面图 | 已接入古镇口 A、B 栋的十个离线图层和房号搜索。 | 继续用 Swift 的 `FloorPlanCatalog` 和随包矢量资源。 [资源与试装步骤](android-migration-progress.md#试装核对) |
-| 公开培养方案 | iOS 主分支待接入。PR #6 包含 2025、2026 级离线查询。Android 还包含 2024 级资源与基于本机成绩的分类学分进度。 | 沿用 Android 随包 JSON 和官方 PDF 链接。个人进度可参考 Android 的课程匹配和统计规则，成绩数据来自本机已同步的成绩。 [公开方案索引](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/assets/curriculum/index.json) · [本机学分算法](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumCreditProgress.kt) |
-| 待办、个人日程和专注 | 已有本机事项、番茄钟、记录与基础统计。截止与提醒分设、重要度、排序、专注标签及补录待接入。PR #6 已实现一次性提醒。 | 延续 `LocalPlanner` 的本机数据。Android 的提醒失效、排序和统计规则可作参考，通知和调度由 iOS 系统接口处理。 [iOS 本机模型](../iosApp/Sources/PlannerModel.swift) · [Android 使用手册](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/USER-GUIDE.md) |
+| 公开培养方案 | 已支持 2025、2026 级离线查询。Android 还包含 2024 级资源与基于本机成绩的分类学分进度。 | 沿用 Android 随包 JSON 和官方 PDF 链接。个人进度可参考 Android 的课程匹配和统计规则，成绩数据来自本机已同步的成绩。 [公开方案索引](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/assets/curriculum/index.json) · [本机学分算法](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumCreditProgress.kt) |
+| 待办、个人日程和专注 | 已有本机事项、番茄钟、记录与基础统计。已支持一次性提醒。截止与提醒分设、重要度、排序、专注标签及补录待接入。 | 延续 `LocalPlanner` 的本机数据。Android 的提醒失效、排序和统计规则可作参考，通知和调度由 iOS 系统接口处理。 [iOS 本机模型](../iosApp/Sources/PlannerModel.swift) · [Android 使用手册](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/USER-GUIDE.md) |
 | 首页、外观和桌面组件 | 已有今日课程、个人日程、服务置顶、校区头图与主题配色。校园账户汇总、纪念日、座右铭、模块显隐和拖排、自定义背景及 WidgetKit 待接入。 | 布局与外观使用本机偏好。课表、待办和电量组件可读本机快照，余额组件依赖校园卡接入。Android 的 APK 更新属于其分发方式。 [Android 首页与组件](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/README.md#主要功能) |
 
 各业务可以沿用已有校方请求与返回约定。iOS 在 `shared/` 中适配请求、解析和会话，在 SwiftUI 中接入页面及系统交互。个人业务各自确认授权、身份归属和退出后的清理。 [iOS 目录分工](../README.md#目录分工) · [Android 业务契约](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/API.md)
 
-## 已有分支实现
+## 已接入的离线功能
 
-[iOS PR #6](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/6) 提供 V3 学期课表的文件与粘贴导入、一次性待办提醒和 2025、2026 级公开培养方案。本次核对时该 PR 仍开放，待解决与 `main` 的冲突及审查意见。V3 是原静态 Web/PWA 的离线文件约定，Android 当前主线已移除该静态站点。导入无需新增远程课表接口。 [V3 文件约定](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/adr/009-web-semester-timetable-import.md) · [移除 PWA 的提交](https://github.com/dlam12138/UPCPocket/commit/be14c6561e10d6bc4bca003cfd94cee8d4cb6a1e)
+iOS 支持 V3 学期课表的文件与粘贴导入、一次性待办提醒和 2025、2026 级公开培养方案。V3 是原静态 Web/PWA 的离线文件约定，Android 当前主线已移除该静态站点。导入无需新增远程课表接口。 [V3 文件约定](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/adr/009-web-semester-timetable-import.md) · [移除 PWA 的提交](https://github.com/dlam12138/UPCPocket/commit/be14c6561e10d6bc4bca003cfd94cee8d4cb6a1e)
 
 ## 独立账号后端
 

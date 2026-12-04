@@ -45,6 +45,27 @@ final class ImportedTimetableTests: XCTestCase {
         let week = try XCTUnwrap(store.week(on: "2026-08-31"))
         XCTAssertFalse(week.hasCourses)
         XCTAssertTrue(week.courses(on: "2026-08-31").isEmpty)
+        XCTAssertTrue(TimetableGridBlock.make(for: week.courses, isImported: true).isEmpty)
+    }
+
+    func testImportedCoursesCrossingVisiblePeriodsKeepOriginalDetails() throws {
+        for (periods, first, last) in [("11,12,13", 11, 13), ("12,13,14", 12, 14)] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let store = ImportedTimetableStore(directory: directory)
+            try store.save(V3TimetableFile.preview(text: fixture("跨界课程", periods: periods)), day: "2026-08-31")
+            let week = try XCTUnwrap(store.week(on: "2026-08-31"))
+            XCTAssertTrue(week.hasCourses)
+            let course = try XCTUnwrap(week.courses(on: "2026-08-31").first)
+            XCTAssertEqual(course.firstPeriod, first)
+            XCTAssertEqual(course.lastPeriod, last)
+            XCTAssertEqual(course.importedTime?.startsAt, "08:00")
+            XCTAssertEqual(course.importedTime?.endsAt, "08:45")
+            let block = try XCTUnwrap(TimetableGridBlock.make(for: [course], isImported: true).first)
+            XCTAssertEqual(block.firstPeriod, first)
+            XCTAssertEqual(block.lastPeriod, 12)
+            XCTAssertEqual(block.courses.first, course)
+        }
     }
 
     private func fixture(_ name: String, periods: String = "1") -> String {

@@ -8,12 +8,18 @@ class CampusMapTest {
     private fun map() = CampusMap.parse("""{"version":1,"campuses":[${campus.replace("%s", "tdw")},${campus.replace("%s", "gzk")}]}""").value!!
     @Test fun searchAndInvalidData() {
         assertEquals("图书馆", map().search("tdw", "图书").single().name)
+        assertEquals("图书馆", map().search("tdw", " 图·书（馆） ").single().name)
+        assertTrue(map().search("tdw", " - () ").isEmpty())
         assertTrue(map().search("other", "图书").isEmpty())
         assertEquals(PocketError.PROTOCOL, CampusMap.parse("{}").error)
     }
     @Test fun directedRoadAndSingleBikeHandoff() {
         val map = map(); val a = MapPoint(0.001, 0.001); val c = MapPoint(0.0012, 0.001)
         val route = map.route("tdw", a, c, true).value!!
+        val expected = kotlin.math.hypot(
+            (a.lon - c.lon) * kotlin.math.cos((a.lat + c.lat) * kotlin.math.PI / 360), a.lat - c.lat,
+        ) * 111195
+        assertEquals(expected, route.meters, 1e-9)
         assertEquals(1, route.walkFromIndex)
         assertEquals(PocketError.CACHE_MISSING, map.route("tdw", c, a, false).error)
         assertEquals(PocketError.INVALID_INPUT, map.route("tdw", MapPoint(2.0, 2.0), a, false).error)

@@ -135,10 +135,14 @@ struct CourseMeeting: Identifiable, Equatable {
     let weeks: String
     var importedTime: BellTime? = nil
 
-    var hasSupportedPeriods: Bool {
-        WeekLayout.periods.contains(firstPeriod)
-            && WeekLayout.periods.contains(lastPeriod)
-            && firstPeriod <= lastPeriod
+    func visiblePeriods(isImported: Bool) -> ClosedRange<Int>? {
+        guard firstPeriod <= lastPeriod else { return nil }
+        if !isImported && (!WeekLayout.periods.contains(firstPeriod) || !WeekLayout.periods.contains(lastPeriod)) {
+            return nil
+        }
+        let first = max(firstPeriod, WeekLayout.periods.lowerBound)
+        let last = min(lastPeriod, WeekLayout.periods.upperBound)
+        return first <= last ? first...last : nil
     }
 
     var periods: String {
@@ -153,10 +157,10 @@ struct SchoolWeek {
     let fetchedAt: Date
     var isImported = false
 
-    var hasCourses: Bool { courses.contains(where: \.hasSupportedPeriods) }
+    var hasCourses: Bool { courses.contains { $0.visiblePeriods(isImported: isImported) != nil } }
 
     func courses(on day: String) -> [CourseMeeting] {
-        courses.filter { $0.day == day && $0.hasSupportedPeriods }
+        courses.filter { $0.day == day && $0.visiblePeriods(isImported: isImported) != nil }
             .sorted { ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id) }
     }
 
@@ -174,7 +178,7 @@ struct BellTime: Equatable {
     let endsAt: String
 
     var startMinute: Int? { minute(startsAt) }
-    var endMinute: Int? { minute(endsAt) }
+    var endMinute: Int? { endsAt == "24:00" ? 1440 : minute(endsAt) }
 
     private func minute(_ time: String) -> Int? {
         let components = time.split(separator: ":")

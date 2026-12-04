@@ -1,4 +1,5 @@
 import SwiftUI
+import UPCPocketKit
 import Observation
 import SafariServices
 
@@ -66,27 +67,27 @@ final class ServiceDirectory {
         CampusService(id: "curriculum", title: "公开培养方案", subtitle: "2025、2026 级 · 专业课程与毕业学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
-                      route: .power(URL(string: "http://dfcz.upc.edu.cn/ShiYou/Default.aspx")!), category: .life),
+                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!), category: .life),
         web("campuscard", "校园卡", "官方网页 · 学校登录", "creditcard", .life, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit"),
         CampusService(id: "gym", title: SportsVenue.gym.title, subtitle: "学校微信公众号", icon: "sportscourt", tint: .orange, route: .sportsVenue(.gym), category: .life, isOfficial: true, canPin: false),
         CampusService(id: "pool", title: SportsVenue.pool.title, subtitle: "唐岛湾 · 学校微信公众号", icon: "figure.pool.swim", tint: .cyan, route: .sportsVenue(.pool), category: .life, isOfficial: true, canPin: false),
         CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆",
                       icon: "books.vertical", tint: .blue, route: .library, category: .study, isOfficial: true),
-        web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, "https://jwc.upc.edu.cn/603/list.htm"),
-        web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx"),
-        web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, "https://app.upc.edu.cn/site/score/index"),
-        web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, "https://i.upc.edu.cn/"),
-        web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, "https://jwc.upc.edu.cn/"),
-        web("schools", "学院官网", "教学科研单位", "building.columns", .campus, "https://www.upc.edu.cn/jxkydw.htm"),
-        web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, "https://gzkdf.upc.edu.cn/acmswx/index.aspx"),
-        web("timetableweb", "课表网页", "官方周课表", "calendar", .study, "https://app.upc.edu.cn/site/weekschedule/index"),
-        web("classroomweb", "空闲教室网页", "官方查询页", "door.left.hand.open", .study, "https://app.upc.edu.cn/freeclass/wap/default/all"),
-        web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, "https://passport.zhihuishu.com/login"),
-        web("weizhen", "惟真学堂", "石大专属 · 智慧树", "book", .study, "https://upcwzedu.zhihuishu.com/"),
-        web("yuketang", "雨课堂", "学习平台 · 网页版", "graduationcap", .study, "https://www.yuketang.cn/web"),
-        web("ketangpai", "课堂派", "学习平台 · 通用入口", "graduationcap", .study, "https://www.ketangpai.com/"),
-        web("cloud", "石大云课堂", "学习平台 · 学校登录", "cloud", .study, "https://learn.upc.edu.cn/meol/index.do"),
-        web("vpn", "校外访问帮助", "WebVPN 说明", "network", .study, "https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp")
+        web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
+        web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, CampusGuideBridge.shared.academicSystem),
+        web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
+        web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
+        web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
+        web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
+        web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, CampusGuideBridge.shared.guzhenkouPower),
+        web("timetableweb", "课表网页", "官方周课表", "calendar", .study, CampusGuideBridge.shared.weeklyTimetable),
+        web("classroomweb", "空闲教室网页", "官方查询页", "door.left.hand.open", .study, CampusGuideBridge.shared.freeClassrooms),
+        web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, CampusGuideBridge.shared.zhidao),
+        web("weizhen", "惟真学堂", "石大专属 · 智慧树", "book", .study, CampusGuideBridge.shared.weizhen),
+        web("yuketang", "雨课堂", "学习平台 · 网页版", "graduationcap", .study, CampusGuideBridge.shared.yuketang),
+        web("ketangpai", "课堂派", "学习平台 · 通用入口", "graduationcap", .study, CampusGuideBridge.shared.ketangpai),
+        web("cloud", "石大云课堂", "学习平台 · 学校登录", "cloud", .study, CampusGuideBridge.shared.cloudClassroom),
+        web("vpn", "校外访问帮助", "WebVPN 说明", "network", .study, CampusGuideBridge.shared.webVpnHelp)
     ]
 }
 

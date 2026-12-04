@@ -21,6 +21,8 @@ targets:
         type: folder
       - path: Sources/CurriculumResources
         type: folder
+      - path: ../LICENSE
+        buildPhase: resources
     info:
       path: Info.plist
       properties:

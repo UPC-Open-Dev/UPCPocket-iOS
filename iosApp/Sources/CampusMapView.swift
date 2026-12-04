@@ -81,6 +81,7 @@ private final class CampusMapLocation: NSObject, CLLocationManagerDelegate {
 
 @MainActor
 struct CampusMapView: View {
+    static var copyrightURL: URL { URL(string: CampusGuideBridge.shared.openStreetMapCopyright)! }
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
     @State private var campus: CampusChoice
@@ -175,7 +176,7 @@ struct CampusMapView: View {
                 }
                 .buttonStyle(.bordered)
                 Text("© OpenStreetMap contributors · ODbL 1.0").font(.caption)
-                Link("地图数据来源与许可", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                Link("地图数据来源与许可", destination: Self.copyrightURL)
                     .font(.caption)
                 Text("离线地图；道路、楼门及现场通行情况仍需核实。古镇口西区路网不足。")
                     .font(.caption).foregroundStyle(.secondary)

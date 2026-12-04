@@ -47,6 +47,45 @@ final class PlannerTests: XCTestCase {
         XCTAssertTrue(LocalPlanner(defaults: storage).allItems.isEmpty)
     }
 
+    func testReminderCapacityPreservesExistingAndReusesEditedSlot() {
+        let prefix = "task."
+        let base = Date(timeIntervalSince1970: 10_000)
+        let existingReminders = (0..<64).map { TaskReminder(id: UUID(), time: base.addingTimeInterval(Double($0 + 1))) }
+        let existing = Dictionary(uniqueKeysWithValues: existingReminders.map { (prefix + $0.id.uuidString, Optional($0.fireDate)) })
+        let earlier = TaskReminder(id: UUID(), time: base)
+        let full = TaskReminderPlan.make(reminders: [earlier] + existingReminders, existing: existing,
+                                         capacity: 64, prefix: prefix, preferredID: earlier.id)
+        XCTAssertEqual(full.matching.count, 64)
+        XCTAssertTrue(full.obsolete.isEmpty)
+        XCTAssertTrue(full.toAdd.isEmpty)
+
+        let edited = TaskReminder(id: existingReminders[63].id, time: base.addingTimeInterval(1000))
+        let changed = TaskReminderPlan.make(reminders: [earlier] + Array(existingReminders.prefix(63)) + [edited],
+                                            existing: existing, capacity: 64, prefix: prefix, preferredID: edited.id)
+        XCTAssertEqual(changed.matching.count, 63)
+        XCTAssertEqual(Set(changed.obsolete), [prefix + edited.id.uuidString])
+        XCTAssertEqual(changed.toAdd, [edited])
+
+        let deleted = TaskReminderPlan.make(reminders: [earlier] + Array(existingReminders.prefix(63)),
+                                            existing: existing, capacity: 64, prefix: prefix, preferredID: nil)
+        XCTAssertEqual(deleted.toAdd, [earlier])
+        XCTAssertEqual(Set(deleted.obsolete), [prefix + edited.id.uuidString])
+    }
+
+    func testReopenedReminderResultOnlyReportsCurrentItemFailure() {
+        let reminder = Date(timeIntervalSince1970: 10_000)
+        var item = PlannerItem(title: "恢复", reminderAt: reminder)
+        let id = item.id
+        XCTAssertTrue(ReminderReopenResult.shouldShowFailure(item: item, id: id, reminder: reminder, scheduled: []))
+        XCTAssertFalse(ReminderReopenResult.shouldShowFailure(item: item, id: id, reminder: reminder, scheduled: [id]))
+        XCTAssertFalse(ReminderReopenResult.shouldShowFailure(item: nil, id: id, reminder: reminder, scheduled: []))
+        item.isCompleted = true
+        XCTAssertFalse(ReminderReopenResult.shouldShowFailure(item: item, id: id, reminder: reminder, scheduled: []))
+        item.isCompleted = false
+        item.reminderAt = reminder.addingTimeInterval(60)
+        XCTAssertFalse(ReminderReopenResult.shouldShowFailure(item: item, id: id, reminder: reminder, scheduled: []))
+    }
+
     func testCorruptStorageIsNotOverwritten() {
         let store = defaults()
         let bad = Data("invalid".utf8)

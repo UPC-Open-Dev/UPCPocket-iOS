@@ -1,5 +1,6 @@
 package com.upcpocket.shared.timetable
 
+import com.upcpocket.shared.PocketError
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -20,6 +21,12 @@ class TimetableV3ImporterTest {
         assertTrue(value.weeks.last().meetings.isEmpty())
     }
 
+    @Test fun acceptsUnpaddedTermStartDate() {
+        val result = TimetableV3Importer.parse(document().replace("\"startDay\":\"2026-08-31\"", "\"startDay\":\"2026-8-31\""), 0)
+        assertEquals("2026-08-31", assertNotNull(result.value).term.startDate)
+        assertNull(result.error)
+    }
+
     @Test fun rejectsFailedMissingDuplicateAndMisalignedWeeksAndWrongCourseWeeks() {
         val original = document()
         val invalid = listOf(
@@ -36,6 +43,16 @@ class TimetableV3ImporterTest {
             assertNull(result.value, raw)
             assertNotNull(result.error)
         }
+    }
+
+    @Test fun rejectsMalformedWeekStructureSeparatelyFromWeekContent() {
+        val original = document()
+        val shortClasses = original.replace("\"classes\":[{},{},{},{},{},{},{}]", "\"classes\":[]")
+        val shortDates = original.replace("\"dates\":[\"2026-09-07\",\"2026-09-08\",\"2026-09-09\",\"2026-09-10\",\"2026-09-11\",\"2026-09-12\",\"2026-09-13\"]", "\"dates\":[]")
+        assertEquals(PocketError.INVALID_INPUT, TimetableV3Importer.parse(shortClasses, 0).error)
+        assertEquals(PocketError.INVALID_INPUT, TimetableV3Importer.parse(shortDates, 0).error)
+        assertEquals(PocketError.PROTOCOL, TimetableV3Importer.parse(original.replace("2026-09-08", "2026-09-09"), 0).error)
+        assertEquals(PocketError.PROTOCOL, TimetableV3Importer.parse(original.replace("[1,\"5.0\"]", "[]"), 0).error)
     }
 
     private fun document(): String = """

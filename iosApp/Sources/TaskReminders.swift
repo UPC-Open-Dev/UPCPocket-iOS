@@ -16,11 +16,36 @@ struct TaskReminder: Equatable, Sendable {
     }
 }
 
+struct TaskReminderPlan {
+    let matching: Set<String>
+    let obsolete: [String]
+    let toAdd: [TaskReminder]
+
+    static func make(
+        reminders: [TaskReminder], existing: [String: Date?], capacity: Int,
+        prefix: String, preferredID: UUID?
+    ) -> Self {
+        let dates = Dictionary(uniqueKeysWithValues: reminders.map { (prefix + $0.id.uuidString, $0.fireDate) })
+        let matching = Set(existing.compactMap { id, date in
+            dates[id] != nil && dates[id] == date ? id : nil
+        })
+        let obsolete = existing.keys.filter { !matching.contains($0) }
+        var candidates = reminders.filter { !matching.contains(prefix + $0.id.uuidString) }
+        if let preferredID, obsolete.contains(prefix + preferredID.uuidString),
+           let index = candidates.firstIndex(where: { $0.id == preferredID }) {
+            let preferred = candidates.remove(at: index)
+            candidates.insert(preferred, at: 0)
+        }
+        return Self(matching: matching, obsolete: obsolete,
+                    toAdd: Array(candidates.prefix(max(0, capacity - matching.count))))
+    }
+}
+
 @MainActor
 enum TaskReminders {
     private static let center = UNUserNotificationCenter.current()
     private static let presenter = TaskReminderPresenter()
-    private static var lastUpdate: Task<Bool, Never>?
+    private static var lastUpdate: Task<Set<UUID>, Never>?
     private static let prefix = "upcpocket.task.active."
 
     static func installPresenter() {
@@ -29,7 +54,7 @@ enum TaskReminders {
 
     /// Serializes updates so a delayed edit cannot recreate a reminder after deletion.
     @discardableResult
-    static func refresh(items: [PlannerItem], requestPermission: Bool = false) -> Task<Bool, Never> {
+    static func refresh(items: [PlannerItem], requestPermission: Bool = false, preferredID: UUID? = nil) -> Task<Set<UUID>, Never> {
         let now = Date.now
         let reminders = items.compactMap { TaskReminder.from($0, now: now) }.sorted { $0.fireDate < $1.fireDate }
         let deliveredToKeep = Set(items.compactMap { item -> String? in
@@ -39,15 +64,15 @@ enum TaskReminders {
         let previous = lastUpdate
         let update = Task {
             _ = await previous?.value
-            return await synchronize(reminders, deliveredToKeep: deliveredToKeep, requestPermission: requestPermission)
+            return await synchronize(reminders, deliveredToKeep: deliveredToKeep, requestPermission: requestPermission, preferredID: preferredID)
         }
         lastUpdate = update
         return update
     }
 
     private static func synchronize(
-        _ reminders: [TaskReminder], deliveredToKeep: Set<String>, requestPermission: Bool
-    ) async -> Bool {
+        _ reminders: [TaskReminder], deliveredToKeep: Set<String>, requestPermission: Bool, preferredID: UUID?
+    ) async -> Set<UUID> {
         let settings = await center.notificationSettings()
         let authorized: Bool
         switch settings.authorizationStatus {
@@ -63,27 +88,23 @@ enum TaskReminders {
 
         let existing = await center.pendingNotificationRequests()
         let capacity = max(0, 64 - existing.filter { !$0.identifier.hasPrefix(prefix) }.count)
-        let scheduled = authorized ? Array(reminders.prefix(capacity)) : []
-        let dates = Dictionary(uniqueKeysWithValues: scheduled.map { (prefix + $0.id.uuidString, $0.fireDate) })
-        var matching = Set<String>()
-        var obsolete: [String] = []
-        for request in existing where request.identifier.hasPrefix(prefix) {
-            if let time = dates[request.identifier], request.trigger?.calendarFireDate == time {
-                matching.insert(request.identifier)
-            } else {
-                obsolete.append(request.identifier)
-            }
-        }
-        center.removePendingNotificationRequests(withIdentifiers: obsolete)
+        let taskRequests = existing.filter { $0.identifier.hasPrefix(prefix) }
+        let existingDates = Dictionary(uniqueKeysWithValues: taskRequests.map { ($0.identifier, $0.trigger?.calendarFireDate) })
+        let plan = TaskReminderPlan.make(reminders: authorized ? reminders : [], existing: existingDates, capacity: capacity,
+                                         prefix: prefix, preferredID: preferredID)
+        center.removePendingNotificationRequests(withIdentifiers: plan.obsolete)
         let delivered = await center.deliveredNotifications()
         center.removeDeliveredNotifications(withIdentifiers: delivered.compactMap {
             let id = $0.request.identifier
             return id.hasPrefix(prefix) && !deliveredToKeep.contains(id) ? id : nil
         })
 
-        var allScheduled = authorized && scheduled.count == reminders.count
-        for (id, time) in dates where !matching.contains(id) {
-            guard time > .now else { allScheduled = false; continue }
+        var scheduled = Set(reminders.filter { plan.matching.contains(prefix + $0.id.uuidString) }.map(\.id))
+        guard authorized else { return [] }
+        for reminder in plan.toAdd {
+            let id = prefix + reminder.id.uuidString
+            let time = reminder.fireDate
+            guard time > .now else { continue }
             let content = UNMutableNotificationContent()
             content.title = "待办提醒"
             content.body = "打开 UPCPocket 查看待办。"
@@ -95,11 +116,12 @@ enum TaskReminders {
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             do {
                 try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+                scheduled.insert(reminder.id)
             } catch {
-                allScheduled = false
+                continue
             }
         }
-        return allScheduled
+        return scheduled
     }
 }
 

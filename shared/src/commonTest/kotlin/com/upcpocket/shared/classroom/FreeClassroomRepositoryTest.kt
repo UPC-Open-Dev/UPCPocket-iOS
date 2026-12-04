@@ -73,6 +73,26 @@ class FreeClassroomRepositoryTest {
         }
     }
 
+    @Test
+    fun freeCodeInAnotherListedBuildingIsAProtocolError() = runTest {
+        val reply = """{
+            "e":0,
+            "d": {
+                "js":{"B":[{"code":"a-101"}]},
+                "listLh":[{"id":"A"},{"id":"B"}],
+                "all":{
+                    "A":[{"code":"a-101","name":"Example 101","jxlm":"A","xqm":"古镇口校区","num":20}],
+                    "B":[{"code":"b-101","name":"Example 102","jxlm":"B","xqm":"古镇口校区","num":30}]
+                }
+            }
+        }"""
+        withSchoolMock(handler = { respond(reply) }) { http ->
+            val repo = FreeClassroomRepository(http, testClock)
+            val allBuildings = FreeClassroomQuery(Campus.GUZHENKOU, "2026-9-7", FreeClassroomRepository.ALL_BUILDINGS, listOf(1))
+            assertEquals(PocketError.PROTOCOL, repo.query(allBuildings).error)
+        }
+    }
+
     private companion object {
         const val free = """{"示例楼":[{"code":"demo-101"}]}"""
         val classrooms = """{

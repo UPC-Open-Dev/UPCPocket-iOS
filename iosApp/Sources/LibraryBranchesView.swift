@@ -1,4 +1,5 @@
 import SwiftUI
+import UPCPocketKit
 
 enum LibraryBranch: CaseIterable, Identifiable {
     case tangdaowan, guzhenkouEast, qiushi
@@ -16,11 +17,11 @@ enum LibraryBranch: CaseIterable, Identifiable {
     var reservationURL: URL {
         switch self {
         case .tangdaowan:
-            URL(string: "https://libspace.upc.edu.cn/libseat/")!
+            URL(string: CampusGuideBridge.shared.tangdaowanLibrarySeats)!
         case .guzhenkouEast:
-            URL(string: "https://office.chaoxing.com/front/third/apps/seat/index?fidEnc=e32f8fbde51f9dba&mappId=4197453")!
+            URL(string: CampusGuideBridge.shared.guzhenkouEastLibrarySeats)!
         case .qiushi:
-            URL(string: "https://office.chaoxing.com/front/third/apps/seatengine/index?fidEnc=e32f8fbde51f9dba&mappId=20853788&seatId=4258")!
+            URL(string: CampusGuideBridge.shared.qiushiLibrarySeats)!
         }
     }
 

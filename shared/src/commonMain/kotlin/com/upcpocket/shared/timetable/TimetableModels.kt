@@ -1,5 +1,8 @@
 package com.upcpocket.shared.timetable
 
+import com.upcpocket.core.schedule.TimetableBellTimes
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -50,21 +53,20 @@ data class TimetableMeeting internal constructor(
     val credit: String?,
     val courseType: String?,
     val examType: String?,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val importedClock: String? = null,
 )
 
 class TimetablePeriod internal constructor(val startsAt: String, val endsAt: String)
 
 object TimetableBellSchedule {
-    private val periods = listOf(
-        TimetablePeriod("08:00", "08:45"), TimetablePeriod("08:50", "09:35"),
-        TimetablePeriod("09:55", "10:40"), TimetablePeriod("10:45", "11:30"),
-        TimetablePeriod("11:35", "12:20"), TimetablePeriod("14:00", "14:45"),
-        TimetablePeriod("14:50", "15:35"), TimetablePeriod("15:55", "16:40"),
-        TimetablePeriod("16:45", "17:30"), TimetablePeriod("19:00", "19:45"),
-        TimetablePeriod("19:50", "20:35"), TimetablePeriod("20:40", "21:25"),
-    )
-
     /** Campus local clock in Asia/Shanghai. Periods 13 and 14 have no confirmed times. */
-    fun timeForPeriod(period: Int): TimetablePeriod? = periods.getOrNull(period - 1)
+    fun timeForPeriod(period: Int): TimetablePeriod? {
+        val time = TimetableBellTimes.timeForPeriod(period) ?: return null
+        return TimetablePeriod(formatMinute(time.startMinute), formatMinute(time.endMinute))
+    }
+
+    private fun formatMinute(minute: Int): String =
+        "${(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}"
 }

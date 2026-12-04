@@ -17,7 +17,7 @@
 
 ## 后续迁移
 
-- [团队 PR #1](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/1) 持有校园功能和唐岛湾图书馆的独立试点；本分支不引入该试点。在线功能以实际获批范围和真机验收结果为准。
+- [团队 PR #1](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/1) 继续跟进校园功能和唐岛湾图书馆的独立试点。在线功能以实际获批范围和真机验收结果为准。
 - 首页定制与 WidgetKit 需继续对照 Android 的数据和交互。查成绩、教务、校园卡、古镇口选座、石光和 e 站通需要逐项确认认证来源、会话归属与测试环境。
 
 ## 试装核对
@@ -31,6 +31,6 @@
 
 ## 离线课表导入与本地提醒
 
-- 课表 → 导入课表：读取 V3 UTF-8 文件或用户主动粘贴的文本，KMP 校验完整教学周、日期和课程节次，预览确认后按学期原子写入 App 沙盒。失败不替换旧课表。本机导入与主分支原有校园课表分开，可在课表来源中切换。网络会话、校园缓存和空闲教室不变。格式与事务参考上游 [ADR 009](https://github.com/dlam12138/UPCPocket/blob/ce564b460f7e662c41a5ba3a1a816b02310ecbf6/docs/adr/009-web-semester-timetable-import.md)。
+- 课表 → 导入课表：读取 V3 UTF-8 文件或用户主动粘贴的文本，KMP 校验完整教学周、日期和课程节次，预览确认后按学期原子写入 App 沙盒。失败不替换旧课表。本机导入与校园课表分开，可在课表来源中切换。网络会话、校园缓存和空闲教室不变。格式与事务参考上游 [ADR 009](https://github.com/dlam12138/UPCPocket/blob/ce564b460f7e662c41a5ba3a1a816b02310ecbf6/docs/adr/009-web-semester-timetable-import.md)。
 - 在原有日程与待办编辑器设置一次性提醒；使用 iOS 本地通知，保留已有事项和专注数据。改时、完成或删除会清理旧通知，重新打开 App 时根据本机事项恢复尚未触发的提醒。既往时间不重发。参考 Android 的 [待办提醒调度](https://github.com/dlam12138/UPCPocket/blob/ce564b460f7e662c41a5ba3a1a816b02310ecbf6/feature/todo/src/main/kotlin/com/upcpocket/app/todo/reminder/TodoReminderPlanner.kt)，并沿用 [团队 PR #1](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/1) 中用于 #17 验收的 iOS 文件/粘贴入口和通知系统交互，未移入其分支历史或其他功能。
 - 真机回归：分别导入文件和粘贴，确认坏文件不覆盖、断网重启可切周；切回校园课表，确认仍能登录和同步；检查待办锁屏提醒、改时及完成后取消，再验证离线培养方案和原空闲教室入口。

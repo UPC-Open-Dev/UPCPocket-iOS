@@ -15,6 +15,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class FileTimetableCacheTest {
     @Test
@@ -32,12 +33,18 @@ class FileTimetableCacheTest {
             cache.replace(original)
             assertEquals(original, FileTimetableCache(path).read())
 
+            val snapshotFile = folder.resolve("timetable.json")
+            val serialized = Files.readString(snapshotFile)
+            assertFalse(serialized.contains("\"importedClock\""))
+            assertTrue(serialized.contains("\"examType\":"))
+            Files.writeString(snapshotFile, serialized.replace("\"examType\":", "\"importedClock\":null,\"examType\":"))
+            assertEquals(original, FileTimetableCache(path).read())
+
             val replacement = TimetableSnapshot(index)
             cache.replace(replacement)
             assertEquals(replacement, FileTimetableCache(path).read())
             assertFalse(Files.exists(folder.resolve("timetable.pending")))
 
-            val snapshotFile = folder.resolve("timetable.json")
             Files.writeString(snapshotFile, Files.readString(snapshotFile).replace("\"version\":1", "\"version\":2"))
             assertEquals(PocketError.STORAGE, assertFailsWith<PocketFailure> { cache.read() }.error)
             cache.clear()

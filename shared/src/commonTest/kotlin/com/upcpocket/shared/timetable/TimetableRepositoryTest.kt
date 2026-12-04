@@ -86,6 +86,10 @@ class TimetableRepositoryTest {
             assertEquals(7, week.dates.size)
             assertEquals(listOf(2, 6), week.meetings.map(TimetableMeeting::startPeriod))
             assertEquals(listOf(3, 6), week.meetings.map(TimetableMeeting::endPeriod))
+            assertEquals(
+                listOf("2026-09-07/c_2/0/2", "2026-09-07/c_2/0/6"),
+                week.meetings.map(TimetableMeeting::id),
+            )
             assertEquals(listOf(6, 3, 2, 2), week.meetings.first().sourcePeriods)
             assertEquals(listOf(1, 2, 3, 4, 5, 7, 9), week.meetings.first().teachingWeeks)
             assertEquals(1, week.meetings.first().isoWeekday)
@@ -120,7 +124,22 @@ class TimetableRepositoryTest {
             assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error)
             assertEquals(empty, repo.cachedWeek(YEAR, TERM, 1).value)
 
+            weekResponse = TIMETABLE_WEEK_FIXTURE.replace(
+                Regex("\\{\"c_2\":.*?\\]\\}", RegexOption.DOT_MATCHES_ALL), "{}",
+            ).replace("2026-09-07", " 2026-9-7 ")
+            assertEquals(empty, repo.syncWeek(YEAR, TERM, 1).value)
+            assertEquals(PocketError.INVALID_INPUT, repo.cachedWeekForDate(" 2026-9-7 ").error)
+
+            for (label in listOf("5-1周", "1周周", "001", "1,双", "7-9")) {
+                weekResponse = TIMETABLE_WEEK_FIXTURE.replace("1 - 5周，7,9", label)
+                assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error, label)
+            }
+
             weekResponse = TIMETABLE_WEEK_FIXTURE.replace("1 - 5周，7,9", "2-5周")
+            assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error)
+            assertEquals(empty, repo.cachedWeek(YEAR, TERM, 1).value)
+
+            weekResponse = TIMETABLE_WEEK_FIXTURE.replace("[\"6.0\",3,2,2]", "[6,15]")
             assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error)
             assertEquals(empty, repo.cachedWeek(YEAR, TERM, 1).value)
 

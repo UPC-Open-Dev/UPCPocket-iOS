@@ -13,6 +13,8 @@ mkdir -p iosApp/Frameworks
 tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C iosApp/Frameworks
 ```
 
+归档包含项目的 `LICENSE` 及上游 MIT 许可 `CampusMap-MIT.txt` 和 `UPCPocketCore-MIT.txt`，分发框架时须一并保留。App bundle 也包含这些许可，地图许可位于 `CampusMapResources/`。
+
 如解压到其他目录，将命令中的归档路径改为实际位置。CI 的 Release 框架可用于宿主联调，包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。
 
 ## macOS 本地构建
@@ -31,6 +33,10 @@ tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C
 在 Xcode 的应用 target 中加入 `iosApp/Frameworks/UPCPocketKit.xcframework` 或本地构建的框架。静态链接时选择 **Do Not Embed**，在 Swift 中使用 `import UPCPocketKit`。同一次构建链接一种配置。导出通过 Kotlin/Native 的 Objective-C 桥接。 [XCFramework 构建](https://kotlinlang.org/docs/multiplatform/multiplatform-build-native-binaries.html) · [Swift 互操作](https://kotlinlang.org/docs/native-objc-interop.html)
 
 当前固定 Kotlin 2.3.10 和 Ktor Darwin 3.4.1。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
+
+`classroom`、`schedule` 与 `campus` 通过版本目录的 `upcpocket-core` 统一锁为 `0.4.0`。`settings.gradle.kts` 按工件提交固定可匿名读取的公开 Maven 地址。课表日期词法、教学周对齐、周标签展开和作息表使用 Core，日历有效性及端侧协议行为由共享层处理。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.0)
+
+回退到 `0.3.0` 时，同时恢复模块版本、Maven 工件提交，并恢复通讯录匹配和网页、场馆指引适配器，重跑共享测试、Swift 导入和 App CI。撤回单个模块时，其他 Core 依赖仍使用同一仓库与完整许可。
 
 ```mermaid
 flowchart LR
@@ -105,14 +111,14 @@ func completeTimetableLogin(
 ## 离线 V3 课表导入
 
 - `TimetableV3Importer.shared.parse(raw:importedAtEpochMillis:)` 同步解析用户提供的 V3 UTF-8 JSON；时间参数为 Unix 毫秒。它不需要校园登录，不发网络请求，也不读写在线课表缓存。
-- 成功的 `ImportedTimetable` 包含学期 `term`、按教学周排序的完整 `weeks`，以及解析后课程时段数 `courseCount`。计数包含数据中的第 13–14 节；iOS 周网格只展示第 1–12 节，不以该计数判断网格是否有课。
+- 成功的 `ImportedTimetable` 包含学期 `term`、按教学周排序的完整 `weeks`，以及解析后课程时段数 `courseCount`。计数包含数据中的第 13–14 节。iOS 周网格按第 1–12 节范围内的课程判断是否有课。跨界课程在网格中显示可见部分，详情保留原始节次。
 - `TimetableMeeting.importedClock` 保存导入时验证过的可选时段文本（`HH:mm–HH:mm`）；缺失、无效或分成多个节次区间时为 `nil`，在线课表也为 `nil`。Swift 端缺失时按学校作息回退。
 - 文件头、学期或周结构不符合 V3 约定时返回 `INVALID_INPUT`；共享单周解析器拒绝周内容时可返回 `PROTOCOL`。超过 16 MiB 或 10,000 个解析后课程时段返回 `RESPONSE_TOO_LARGE`。校验失败不会写入或替换已有导入。
 - 宿主在用户确认预览后，将原文按学期原子写入 App 沙盒，并与在线缓存分开。选择导入来源时，首页在导入学期之外显示无匹配日期，不回退到在线数据。 [Swift 导入与存储](../iosApp/Sources/ImportedTimetableStore.swift) · [KMP 解析器](../shared/src/commonMain/kotlin/com/upcpocket/shared/timetable/TimetableV3Importer.kt)
 
 ## 校园通讯录与服务入口
 
-XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
+XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选，跨字段词匹配委托 Core；公开入口和场馆指引通过窄桥读取 Core 固定字符串，URL 构造和打开行为仍由 Swift 处理。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
 
 ## 宿舍电量
 
@@ -122,7 +128,7 @@ XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 HTTP 例外仅限 `dfcz
 
 ## 校园地图
 
-XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图和路线，并在用户点按后请求一次系统前台位置。地点检索和路线规划均在 KMP 本机完成。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
+XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图和路线，并在用户点按后请求一次系统前台位置。地点检索和路线规划均在 KMP 本机完成。地点检索键及距离计算使用 Core；楼层图在 Swift 规范化文本后通过共享桥接取得 UTF-16 偏移，并以 Swift 字符边界校验。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
 
 | 方法 | 行为 |
 | --- | --- |

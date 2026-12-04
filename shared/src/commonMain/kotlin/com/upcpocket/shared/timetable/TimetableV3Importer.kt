@@ -38,8 +38,8 @@ object TimetableV3Importer {
         for (entry in entries) {
             val row = entry as? JsonObject ?: invalid()
             val number = row.strictInt("week")?.takeIf { it in 1..count && it !in weeks } ?: invalid()
-            val classes = row["classes"] as? JsonArray ?: invalid()
-            val dates = row["dates"] as? JsonArray ?: invalid()
+            val classes = (row["classes"] as? JsonArray)?.takeIf { it.size == 7 } ?: invalid()
+            val dates = (row["dates"] as? JsonArray)?.takeIf { it.size == 7 } ?: invalid()
             val week = TimetableProtocol.parseWeek(classes, dates, term, number, importedAtEpochMillis, imported = true)
             total += week.meetings.size
             if (total > 10_000) fail(PocketError.RESPONSE_TOO_LARGE)

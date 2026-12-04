@@ -9,6 +9,9 @@ class CampusDirectoryTest {
     @Test fun filtersByCampusAndAllTerms() {
         val directory = CampusDirectory.parse(raw)!!
         assertEquals(listOf("a"), directory.search("tdw", "教务 81600").map { it.id })
+        assertEquals(listOf("a"), directory.search("tdw", "办公 81600 教务" ).map { it.id })
+        assertEquals(emptyList(), directory.search("tdw", "办公 81601"))
+        assertEquals(emptyList(), directory.search("tdw", "教务处学籍科"))
         assertEquals(emptyList(), directory.search("gzk", "学籍"))
         assertEquals(1, directory.search("gzk", "").size)
         assertEquals(emptyList(), directory.search("unknown", ""))

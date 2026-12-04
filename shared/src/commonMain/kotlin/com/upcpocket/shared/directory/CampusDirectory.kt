@@ -1,5 +1,6 @@
 package com.upcpocket.shared.directory
 
+import com.upcpocket.core.campus.DirectorySearch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -21,10 +22,11 @@ class CampusDirectory private constructor(private val offices: List<DirectoryOff
         if (campus != "tdw" && campus != "gzk") return emptyList()
         val terms = keyword.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
         return offices.filter { office ->
-            office.campus == campus && terms.all { term ->
+            office.campus == campus && (terms.isEmpty() || DirectorySearch.allTermsMatch(
+                terms,
                 (listOf(office.unit, office.name, office.address) + office.aliases +
-                    office.phones.flatMap { listOf(it.number, it.label) }).any { it.lowercase().contains(term) }
-            }
+                    office.phones.flatMap { listOf(it.number, it.label) }).map { it.lowercase() },
+            ))
         }
     }
 
