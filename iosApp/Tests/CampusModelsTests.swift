@@ -88,8 +88,17 @@ final class CampusModelsTests: XCTestCase {
 
     func testRealBellScheduleDoesNotInventPeriods13And14() {
         let service = SchoolKitService()
-        XCTAssertNotNil(service.time(for: 1))
-        XCTAssertNotNil(service.time(for: 12))
+        let expected = [
+            ("08:00", "08:45"), ("08:50", "09:35"), ("09:55", "10:40"),
+            ("10:45", "11:30"), ("11:35", "12:20"), ("14:00", "14:45"),
+            ("14:50", "15:35"), ("15:55", "16:40"), ("16:45", "17:30"),
+            ("19:00", "19:45"), ("19:50", "20:35"), ("20:40", "21:25")
+        ]
+        for (offset, pair) in expected.enumerated() {
+            let time = service.time(for: offset + 1)
+            XCTAssertEqual(time?.startsAt, pair.0)
+            XCTAssertEqual(time?.endsAt, pair.1)
+        }
         XCTAssertNil(service.time(for: 13))
         XCTAssertNil(service.time(for: 14))
         XCTAssertNil(service.time(for: 0))

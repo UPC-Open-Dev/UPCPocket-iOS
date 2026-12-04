@@ -124,6 +124,17 @@ class TimetableRepositoryTest {
             assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error)
             assertEquals(empty, repo.cachedWeek(YEAR, TERM, 1).value)
 
+            weekResponse = TIMETABLE_WEEK_FIXTURE.replace(
+                Regex("\\{\"c_2\":.*?\\]\\}", RegexOption.DOT_MATCHES_ALL), "{}",
+            ).replace("2026-09-07", " 2026-9-7 ")
+            assertEquals(empty, repo.syncWeek(YEAR, TERM, 1).value)
+            assertEquals(PocketError.INVALID_INPUT, repo.cachedWeekForDate(" 2026-9-7 ").error)
+
+            for (label in listOf("5-1周", "1周周", "001", "1,双", "7-9")) {
+                weekResponse = TIMETABLE_WEEK_FIXTURE.replace("1 - 5周，7,9", label)
+                assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error, label)
+            }
+
             weekResponse = TIMETABLE_WEEK_FIXTURE.replace("1 - 5周，7,9", "2-5周")
             assertEquals(PocketError.PROTOCOL, repo.syncWeek(YEAR, TERM, 1).error)
             assertEquals(empty, repo.cachedWeek(YEAR, TERM, 1).value)

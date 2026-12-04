@@ -71,7 +71,8 @@ jobs:
           framework=shared/build/XCFrameworks/release/UPCPocketKit.xcframework
           simulator_slice="$framework/ios-arm64_x86_64-simulator"
           xcrun lipo "$framework/ios-arm64/UPCPocketKit.framework/UPCPocketKit" -verify_arch arm64
-          xcrun lipo "$simulator_slice/UPCPocketKit.framework/UPCPocketKit" -verify_arch arm64 x86_64
+          xcrun lipo "$simulator_slice/UPCPocketKit.framework/UPCPocketKit" -verify_arch arm64
+          xcrun lipo "$simulator_slice/UPCPocketKit.framework/UPCPocketKit" -verify_arch x86_64
 
           smoke_test="$RUNNER_TEMP/UPCPocketKitImport.swift"
           cat > "$smoke_test" <<'SWIFT'
