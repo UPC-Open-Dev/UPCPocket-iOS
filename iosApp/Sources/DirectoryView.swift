@@ -68,7 +68,7 @@ struct DirectoryView: View {
     }
 
     private func officeCard(_ office: DirectoryOffice) -> some View {
-        PocketCard {
+        PocketCard(usesGlass: false) {
             VStack(alignment: .leading, spacing: 9) {
                 Text(office.unit).font(.headline)
                 if office.name != office.unit { Text(office.name).font(.subheadline) }

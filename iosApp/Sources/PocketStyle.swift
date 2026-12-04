@@ -43,7 +43,7 @@ struct PageScroll<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            content()
+            pageContent
                 .frame(maxWidth: maxWidth)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -51,12 +51,75 @@ struct PageScroll<Content: View>: View {
         }
         .background { PocketBackdrop() }
     }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { content() }
+        } else {
+            content()
+        }
+    }
+}
+
+enum PocketSurfaceFallback {
+    case card, material, clear
+}
+
+struct PocketSurface<Surface: Shape>: ViewModifier {
+    let shape: Surface
+    var fallback: PocketSurfaceFallback = .material
+    var usesGlass = true
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        if #available(iOS 26.0, *) {
+            content
+                .background { legacyBackground(transparent: transparent, native: usesGlass && transparent) }
+                .glassEffect(usesGlass && transparent ? .regular : .identity, in: shape)
+        } else {
+            content.background { legacyBackground(transparent: transparent, native: false) }
+        }
+    }
+
+    @ViewBuilder
+    private func legacyBackground(transparent: Bool, native: Bool) -> some View {
+        if !transparent {
+            shape.fill(PocketStyle.card)
+        } else if !native {
+            switch fallback {
+            case .card:
+                shape.fill(.thinMaterial)
+                    .overlay { shape.fill(PocketStyle.card.opacity(scheme == .dark ? 0.60 : 0.72)) }
+            case .material:
+                shape.fill(.regularMaterial)
+            case .clear:
+                Color.clear
+            }
+        }
+    }
+}
+
+struct VerificationOverlay: View {
+    let title: String
+
+    var body: some View {
+        ZStack {
+            PocketStyle.card
+            ProgressView(title)
+                .padding(16)
+                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
+        }
+        .contentShape(Rectangle())
+    }
 }
 
 struct PocketCard<Content: View>: View {
-    @Environment(\.appearance) private var appearance
+    var usesGlass = true
     @ViewBuilder var content: () -> Content
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     private let shape = RoundedRectangle(cornerRadius: 22)
@@ -65,14 +128,7 @@ struct PocketCard<Content: View>: View {
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background {
-                if !appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) {
-                    shape.fill(PocketStyle.card)
-                } else {
-                    shape.fill(.thinMaterial)
-                        .overlay { shape.fill(PocketStyle.card.opacity(scheme == .dark ? 0.60 : 0.72)) }
-                }
-            }
+            .modifier(PocketSurface(shape: shape, fallback: .card, usesGlass: usesGlass))
             .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
             .shadow(color: .black.opacity(scheme == .dark ? 0.12 : 0.06), radius: 12, x: 0, y: 4)
     }
