@@ -38,6 +38,8 @@ class TimetableNativeBackgroundTest {
             assertNull(parse(html + "x".repeat(256)))
             val page = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>CAS Login</title>" + css + scripts + "</head><body>" + form + "</body></html>"
             assertNotNull(parse(page))
+            val token = "x".repeat(60_000) + "otp2fa"
+            assertTrue(assertNotNull(parse(page.replace("value=\"e1s1\"", "value=\"$token\""))).execution == token)
             assertNull(parse(page + "<!--><p>账号已被冻结</p><!-- -->"))
             assertNull(parse(page + "<p>&#x8d26;&#x53f7;&#x5df2;&#x51bb;&#x7ed3;</p>"))
             val iframePrefix = css + scripts + form + "<iframe id='loginIframe'>"

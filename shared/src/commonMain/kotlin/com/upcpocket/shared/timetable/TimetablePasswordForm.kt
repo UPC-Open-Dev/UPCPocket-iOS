@@ -64,7 +64,11 @@ internal suspend fun parseTimetablePasswordFormWithDigest(html: String, page: Ur
         }) return null
     visible = inactiveCaptchaPlaceholder.replace(visible, "")
     if (knownProfile) visible = unwrapAuxiliaryFields(visible) ?: return null
-    if (visible.contains("<![CDATA[") || styleTag.containsMatchIn(visible) || challenge.containsMatchIn(visible) ||
+    // The opaque execution token can randomly contain strings such as "otp".
+    // Exclude only its value from text/challenge matching; all structural and
+    // field validation below still operates on the unchanged page.
+    val challengeSurface = maskExecutionValue(visible) ?: return null
+    if (visible.contains("<![CDATA[") || styleTag.containsMatchIn(visible) || challenge.containsMatchIn(challengeSurface) ||
         baseTag.containsMatchIn(visible) || activeEmbed.containsMatchIn(visible) ||
         eventHandler.containsMatchIn(visible) || hiddenStructure.containsMatchIn(visible) ||
         unsupportedControl.containsMatchIn(visible) || associatedControl.containsMatchIn(visible) ||
@@ -424,6 +428,29 @@ private fun attributes(raw: String): Map<String, String>? {
         offset = match.range.last + 1
     }
     return result
+}
+
+private fun maskExecutionValue(html: String): String? {
+    val forms = form.findAll(html).toList()
+    if (forms.size != 1) return null
+    val inputs = input.findAll(html).toList()
+    val candidates = inputs.mapNotNull { item ->
+        val raw = item.groupValues[1]
+        val attrs = attributes(raw) ?: return null
+        if (attrs["name"] != "execution") return@mapNotNull null
+        if (item.range.first !in forms.single().range || attrs.keys.any {
+                it !in setOf("name", "type", "value", "id", "class", "placeholder", "autocomplete")
+            } || (attrs["type"]?.lowercase() ?: "text") !in setOf("hidden", "text")) return null
+        val field = attribute.findAll(raw).singleOrNull { it.groupValues[1].equals("value", ignoreCase = true) }
+            ?: return null
+        val value = field.groups[2] ?: field.groups[3] ?: return null
+        val start = item.groups[1]!!.range.first + value.range.first
+        val end = item.groups[1]!!.range.first + value.range.last + 1
+        start until end
+    }
+    if (candidates.size > 1) return null
+    val value = candidates.singleOrNull() ?: return html
+    return html.replaceRange(value, " ".repeat(value.count()))
 }
 
 private fun decodeAttribute(value: String): String? {

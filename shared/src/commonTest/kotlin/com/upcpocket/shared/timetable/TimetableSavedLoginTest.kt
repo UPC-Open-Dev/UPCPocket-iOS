@@ -105,7 +105,7 @@ class TimetableSavedLoginTest {
 
     @Test
     fun encodedExecutionIsSubmittedWithExactlyOneHtmlDecode() = runTest {
-        for ((raw, expected) in listOf("e1&amp;lt;s1" to "e1&lt;s1", "e1&amp;amp;s1" to "e1&amp;s1", "e1&amp;s1" to "e1&s1")) {
+        for ((raw, expected) in listOf("e1&amp;lt;s1" to "e1&lt;s1", "e1&amp;amp;s1" to "e1&amp;s1", "e1&amp;s1" to "e1&s1", "e1otp2fas1" to "e1otp2fas1")) {
             var calls = 0
             withSchoolMock(handler = { request ->
                 when (++calls) {

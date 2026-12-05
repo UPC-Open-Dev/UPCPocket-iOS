@@ -44,6 +44,16 @@ class TimetablePasswordFormTest {
         assertNull(parseTimetablePasswordForm(form.replace("value=\"e1s1\"", "value=\"e1&#60;s1\""), page))
     }
 
+    @Test fun opaqueExecutionMayContainChallengeWordsButVisibleChallengesStillFail() = runTest {
+        for (token in listOf("e1otpS1", "e1CAPTCHAs1", "e12fas1", "e1verificationS1")) {
+            val pageWithToken = form.replace("value=\"e1s1\"", "value=\"$token\"")
+            assertEquals(token, assertNotNull(parseTimetablePasswordForm(pageWithToken, page)).execution)
+            assertNull(parseTimetablePasswordForm(pageWithToken + "<p>验证码</p>", page))
+            assertNull(parseTimetablePasswordForm(pageWithToken.replace("</form>", "<input name='otp'></form>"), page))
+            assertNull(parseTimetablePasswordForm(pageWithToken + "<input name='execution' value='otp'>", page))
+        }
+    }
+
     @Test fun equivalentTimetableServiceEncodingsKeepFixedBoundary() = runTest {
         for (raw in listOf(TIMETABLE_LOGIN_URL, TIMETABLE_LOGIN_URL.replace("%", "%25"))) {
             val url = assertNotNull(parseLoginUrl(raw))
