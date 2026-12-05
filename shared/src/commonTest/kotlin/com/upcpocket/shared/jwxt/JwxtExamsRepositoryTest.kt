@@ -33,10 +33,16 @@ class JwxtExamsRepositoryTest {
         val client = HttpClient(MockEngine { request ->
             paths += "${request.method.value} ${request.url.encodedPath}"
             when (paths.size) {
-                1 -> respond("<script>location='$entry'</script>", headers = headersOf("Strict-Transport-Security", "max-age=3600"))
+                1 -> respond("<script>location='$entry'</script>", headers = headersOf(
+                    "Strict-Transport-Security" to listOf("max-age=3600"),
+                    HttpHeaders.SetCookie to listOf("bootstrap=fixture; Path=/, route=fixture; Path=/"),
+                ))
                 2 -> respond(form)
                 3 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "http://jwxt.upc.edu.cn/sso.jsp?ticket=ST-synthetic"))
-                4 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/xk/LoginToXk?method=login&ticket1=fixture"))
+                4 -> {
+                    assertEquals("bootstrap=fixture; route=fixture", request.headers[HttpHeaders.Cookie])
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/xk/LoginToXk?method=login&ticket1=fixture"))
+                }
                 5 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/framework/xsMainV.htmlx"))
                 6 -> respond("<html><a href='/jsxsd/grxx/xsxx'>教务</a></html>", headers = headersOf(HttpHeaders.SetCookie, "session=fixture; Path=/jsxsd"))
                 7 -> respond("<table id='xjkpTable'><tr><td>学号</td><td>2026000001</td></tr></table>")

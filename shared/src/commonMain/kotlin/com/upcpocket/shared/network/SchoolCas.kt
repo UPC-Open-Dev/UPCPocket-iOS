@@ -71,10 +71,40 @@ internal class CasBusinessCookies internal constructor(private val service: CasS
     }
 }
 private fun cookiePath(path: String, cookie: String) = cookie.startsWith('/') && (path == cookie || path.startsWith(if (cookie.endsWith('/')) cookie else "$cookie/"))
+
+// URLSession can coalesce multiple Set-Cookie fields into one comma-separated
+// value. A comma in an Expires date is not a cookie boundary; split only when
+// the next non-space characters are a valid cookie name followed by '='.
+internal fun splitCombinedSetCookie(header: String): List<String> {
+    if (header.length > 8192) return emptyList()
+    val parts = mutableListOf<String>()
+    var start = 0
+    var quoted = false
+    var escaped = false
+    for (i in header.indices) {
+        val c = header[i]
+        if (quoted && escaped) { escaped = false; continue }
+        if (quoted && c == '\\') { escaped = true; continue }
+        if (c == '"') { quoted = !quoted; continue }
+        if (quoted || c != ',') continue
+        var j = i + 1
+        while (j < header.length && (header[j] == ' ' || header[j] == '\t')) j++
+        val nameStart = j
+        while (j < header.length && (header[j] in 'A'..'Z' || header[j] in 'a'..'z' ||
+                    header[j] in '0'..'9' || header[j] in "!#$%&'*+-.^_`|~")) j++
+        if (j > nameStart && j < header.length && header[j] == '=') {
+            parts += header.substring(start, i).trim()
+            start = i + 1
+        }
+    }
+    if (quoted || escaped) return emptyList()
+    parts += header.substring(start).trim()
+    return parts.filter { it.isNotEmpty() }
+}
+
 private fun updateCookies(old: List<CasCookie>, headers: List<String>, host: String, path: String, now: Long, allowed: List<String>): List<CasCookie> {
     val result = old.filter { it.expiresAt > now }.associateByTo(linkedMapOf()) { it.name to it.path }
-    for (header in headers) {
-        if (header.length > 8192) continue
+    for (header in headers.flatMap(::splitCombinedSetCookie)) {
         val p = runCatching { parseServerSetCookieHeader(header) }.getOrNull() ?: continue
         val domain = p.domain ?: host
         val cp = p.path?.takeIf { it.startsWith('/') } ?: path.substringBeforeLast('/').ifEmpty { "/" }

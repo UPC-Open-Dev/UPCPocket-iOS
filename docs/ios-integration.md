@@ -158,6 +158,8 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 从「服务 → 教务系统」同步使用已保存的学校账号。独立的 `JwxtExamsRepository` 读取教务引导并通过 HTTPS 接续学校认证，先核对学籍卡片中的完整学号，再加载学校提供的学期和考试类别。查询选定类别时只读考试安排表。校方要求交互时，可到教务官网继续查询，返回 App 后可主动重试。离页或账号变化时清除本次会话和考试结果。 [Android 教务服务](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt)
 
+学校可能在一次响应中设置多个 Cookie。共享认证层会拆分 iOS 网络层合并后的 `Set-Cookie`，保留日期中的逗号，并继续按服务域名、路径和有效期筛选。Cookie 仅用于当前业务会话。
+
 ## 石光活动
 
 石光入口暂时从服务目录移除；相关读取实现仍保留，当前不作为普通版功能入口。 [Android 石光读取](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangHttp.kt) · [UPC-MCP 协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/docs/third-party/UPC-MCP.md)

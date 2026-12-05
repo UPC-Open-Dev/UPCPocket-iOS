@@ -19,6 +19,18 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CampusReadTest {
+    @Test fun combinedSetCookieHeadersKeepExpiresAndRejectForeignCookies() {
+        val first = "session=fixture; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/"
+        val second = "route=fixture; Path=/"
+        assertEquals(listOf(first, second), splitCombinedSetCookie("$first, $second"))
+        assertEquals(listOf("q=\"a,b=c\"; Path=/", second), splitCombinedSetCookie("q=\"a,b=c\"; Path=/, $second"))
+        assertTrue(splitCombinedSetCookie("q=\"unfinished").isEmpty())
+        val jar = CasBusinessCookies(CasService.JWXT, emptyList()).applyResponse(
+            listOf("$first, $second, foreign=fixture; Domain=other.invalid; Path=/"), "/sso.jsp", 0,
+        )
+        assertEquals(setOf("session", "route"), jar.values.map { it.name }.toSet())
+        assertEquals("session=fixture; route=fixture", jar.optionalHeader("/sso.jsp", 0))
+    }
     @Test fun callbackIsBoundToServiceAndHsts() {
         val jw = "http://jwxt.upc.edu.cn/sso.jsp?ticket=ST-12345"
         val sg = "http://dekt.upc.edu.cn/caslogin.jsp?ticket=ST-12345"
