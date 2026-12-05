@@ -70,6 +70,8 @@ enum V3TimetableFile {
     private var weeks: [TermID: [SchoolWeek]] = [:]
     private(set) var selection: WeekSelection?
     private(set) var loadIssue: String?
+    private(set) var revision = 0
+    private(set) var hasRestored = false
 
     init(directory: URL? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -99,19 +101,33 @@ enum V3TimetableFile {
     }
 
     func restore(day: String = CampusClock.day(.now)) {
-        guard let directory, FileManager.default.fileExists(atPath: directory.path) else { return }
-        do {
-            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
-            loadIssue = nil
-            for file in files where file.pathExtension == "json" {
-                do {
-                    let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast
-                    let raw = try String(contentsOf: file, encoding: .utf8)
-                    install(try V3TimetableFile.parse(raw, date: date))
-                } catch { loadIssue = "有一份本机课表无法读取，可用原文件重新导入。" }
-            }
-            if selection == nil { selection = week(on: day)?.selection ?? index?.suggestedWeek(on: day) }
-        } catch { loadIssue = "无法读取本机导入课表。" }
+        defer { hasRestored = true; revision += 1 }
+        var loadedTerms: [TermID: SchoolTerm] = [:]
+        var loadedWeeks: [TermID: [SchoolWeek]] = [:]
+        var issue: String?
+        if let directory, FileManager.default.fileExists(atPath: directory.path) {
+            do {
+                let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
+                for file in files where file.pathExtension == "json" {
+                    do {
+                        let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast
+                        let raw = try String(contentsOf: file, encoding: .utf8)
+                        let parsed = try V3TimetableFile.parse(raw, date: date)
+                        let term = parsed.term
+                        let id = TermID(year: term.year, term: term.term)
+                        loadedTerms[id] = SchoolTerm(id: id, label: term.label, startDate: term.startDate, totalWeeks: Int(term.totalWeeks))
+                        loadedWeeks[id] = parsed.weeks.map { SchoolKitService.makeWeek($0, isImported: true) }
+                    } catch { issue = "有一份本机课表无法读取，可用原文件重新导入。" }
+                }
+            } catch { issue = "无法读取本机导入课表。" }
+        } else if directory == nil {
+            issue = "无法读取本机导入课表。"
+        }
+        terms = loadedTerms
+        weeks = loadedWeeks
+        loadIssue = issue
+        if let selected = selection, index?.contains(selected) != true { selection = nil }
+        if selection == nil { selection = week(on: day)?.selection ?? index?.suggestedWeek(on: day) }
     }
 
     func save(_ preview: V3TimetablePreview, day: String = CampusClock.day(.now)) throws {
@@ -127,15 +143,12 @@ enum V3TimetableFile {
                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
             )
         } catch { throw V3TimetableFile.Issue.storage }
-        install(parsed)
+        // Recheck every file: saving one term cannot repair another damaged file.
+        restore(day: day)
         let id = TermID(year: parsed.term.year, term: parsed.term.term)
-        selection = WeekSelection(term: id, number: terms[id]?.week(on: day) ?? 1)
+        if let term = terms[id] {
+            selection = WeekSelection(term: id, number: term.week(on: day) ?? 1)
+        }
     }
 
-    private func install(_ parsed: ImportedTimetable) {
-        let term = parsed.term
-        let id = TermID(year: term.year, term: term.term)
-        terms[id] = SchoolTerm(id: id, label: term.label, startDate: term.startDate, totalWeeks: Int(term.totalWeeks))
-        weeks[id] = parsed.weeks.map { SchoolKitService.makeWeek($0, isImported: true) }
-    }
 }

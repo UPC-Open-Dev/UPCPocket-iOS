@@ -8,6 +8,12 @@ struct FocusView: View {
     @AppStorage("focus.workMinutes") private var workMinutes = 25
     @AppStorage("focus.restMinutes") private var restMinutes = 5
     @State private var selectedDate = Date()
+    @State private var showTags = false
+    @State private var showManual = false
+    @State private var tagText = ""
+    @State private var editingTag: FocusTag?
+    @State private var manualMinutes = "25"
+    @State private var daysBack = 0
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -20,6 +26,7 @@ struct FocusView: View {
                                 let seconds = model.remaining(now: context.date)
                                 dial(label: timer.phase.label, seconds: seconds, total: timer.minutes * 60,
                                      color: timer.phase == .work ? appearance.accent.color : .teal)
+                                if timer.phase == .work { Text(timer.tagName ?? "未分类").foregroundStyle(.secondary) }
                                 HStack {
                                     if timer.pausedSeconds != nil {
                                         Button("继续") { model.resume() }.buttonStyle(.borderedProminent)
@@ -50,6 +57,19 @@ struct FocusView: View {
                         }
                     }
                     PocketCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("标签").font(.headline)
+                                Spacer()
+                                Button("管理") { showTags = true }
+                            }
+                            Picker("专注标签", selection: Binding(get: { model.selectedTagID }, set: { model.selectTag($0) })) {
+                                Text("未分类").tag(Optional<UUID>.none)
+                                ForEach(model.activeTags) { tag in Text(tag.name).tag(Optional(tag.id)) }
+                            }
+                        }
+                    }
+                    PocketCard {
                         VStack(alignment: .leading, spacing: 12) {
                             DatePicker("浏览日程", selection: $selectedDate, displayedComponents: .date)
                             PlannerAgenda(model: model, day: CampusClock.day(selectedDate))
@@ -57,7 +77,11 @@ struct FocusView: View {
                     }
                     PocketCard {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("专注统计").font(.headline)
+                            HStack {
+                                Text("专注统计").font(.headline)
+                                Spacer()
+                                Button("补录") { showManual = true }.disabled(model.storageIssue != nil)
+                            }
                             Text("今日 \(model.focusedMinutes(on: CampusClock.day(context.date))) 分钟 · 累计 \(model.records.reduce(0) { $0 + $1.minutes }) 分钟")
                             Text("完成 \(model.records.count) 次专注").foregroundStyle(.secondary)
                         }
@@ -68,10 +92,14 @@ struct FocusView: View {
                             if model.records.isEmpty {
                                 Text("完成一次专注后，记录会显示在这里。").foregroundStyle(.secondary)
                             } else {
-                                ForEach(model.records.reversed()) { record in
+                                ForEach(model.records.enumerated().sorted { lhs, rhs in
+                                    if lhs.element.finishedAt != rhs.element.finishedAt { return lhs.element.finishedAt > rhs.element.finishedAt }
+                                    return lhs.offset > rhs.offset
+                                }.map(\.element)) { record in
                                     HStack {
                                         Text("\(CampusClock.day(record.finishedAt)) \(CampusClock.clockLabel(record.finishedAt))")
                                         Spacer()
+                                        Text(record.tagName ?? "未分类").foregroundStyle(.secondary)
                                         Text("\(record.minutes) 分钟")
                                     }.font(.subheadline)
                                 }
@@ -81,6 +109,50 @@ struct FocusView: View {
                 }
             }
             .onChange(of: context.date) { _, now in model.reconcile(now: now) }
+        }
+        .sheet(isPresented: $showTags) {
+            NavigationStack {
+                Form {
+                    Section("新建标签") {
+                        TextField("标签名", text: $tagText)
+                        Button("新建") { if model.createTag(tagText) { tagText = "" } }
+                            .disabled(tagText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.storageIssue != nil)
+                    }
+                    Section("管理标签") {
+                        ForEach(model.activeTags) { tag in
+                            HStack {
+                                Text(tag.name)
+                                Spacer()
+                                Button("改名") { editingTag = tag }.buttonStyle(.borderless)
+                                Button("归档", role: .destructive) { model.archiveTag(tag.id) }.buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("管理标签")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showTags = false } } }
+                .sheet(item: $editingTag) { tag in FocusTagRenameView(model: model, tag: tag) }
+            }
+        }
+        .sheet(isPresented: $showManual) {
+            NavigationStack {
+                Form {
+                    Picker("日期", selection: $daysBack) {
+                        Text("今天").tag(0); Text("昨天").tag(1); Text("前天").tag(2)
+                    }.pickerStyle(.segmented)
+                    TextField("分钟（1–9999）", text: $manualMinutes).keyboardType(.numberPad)
+                    Text("标签：\(model.selectedTagName ?? "未分类")").foregroundStyle(.secondary)
+                }
+                .navigationTitle("补录专注")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { showManual = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("补录") {
+                            if let minutes = Int(manualMinutes), model.addManualFocus(minutes: minutes, daysBack: daysBack) { showManual = false }
+                        }.disabled(!(Int(manualMinutes).map { (1...9999).contains($0) } ?? false) || model.storageIssue != nil)
+                    }
+                }
+            }
         }
         .navigationTitle("专注")
         .environment(\.calendar, CampusClock.calendar)
@@ -106,5 +178,32 @@ struct FocusView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct FocusTagRenameView: View {
+    let model: LocalPlanner
+    let tag: FocusTag
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var invalid = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("标签名", text: $name)
+                if invalid { Text("名称不能为空或与现有标签重复。").foregroundStyle(.red) }
+            }
+            .navigationTitle("改名")
+            .onAppear { name = tag.name }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        if model.renameTag(tag.id, name: name) { dismiss() } else { invalid = true }
+                    }
+                }
+            }
+        }
     }
 }
