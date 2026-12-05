@@ -226,23 +226,26 @@ private struct CampusSidebar: View {
                 Text("UPCPocket").font(.headline).accessibilityAddTraits(.isHeader)
             }
             .padding(.bottom, 14)
-            ForEach(CampusDestination.allCases) { item in
-                let selected = selection == item
-                Button {
-                    select(item)
-                } label: {
-                    Label(item.title, systemImage: selected ? item.selectedIcon : item.icon)
-                        .font(.body.weight(selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? appearance.accent.color : Color.primary)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                        .background(selected ? appearance.accent.color.opacity(0.16) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 13))
-                        .contentShape(Rectangle())
+            VStack(spacing: 9) {
+                ForEach(CampusDestination.allCases) { item in
+                    let selected = selection == item
+                    Button {
+                        select(item)
+                    } label: {
+                        Label(item.title, systemImage: selected ? item.selectedIcon : item.icon)
+                            .font(.body.weight(selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? appearance.accent.color : Color.primary)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                            .background(selected ? appearance.accent.color.opacity(0.16) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 13))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 18), fallback: .clear))
             Spacer(minLength: 12)
         }
         .padding(.horizontal, 12)
@@ -257,8 +260,6 @@ private struct CampusTabBar: View {
     @Environment(\.appearance) private var appearance
     let selection: CampusDestination
     let select: (CampusDestination) -> Void
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         HStack(spacing: 3) {
@@ -288,13 +289,7 @@ private struct CampusTabBar: View {
         }
         .padding(5)
         .frame(maxWidth: 480)
-        .background {
-            if !appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) {
-                Capsule().fill(PocketStyle.card)
-            } else {
-                Capsule().fill(.regularMaterial)
-            }
-        }
+        .modifier(PocketSurface(shape: Capsule()))
         .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08)) }
         .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
         .accessibilityElement(children: .contain)

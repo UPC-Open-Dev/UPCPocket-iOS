@@ -306,7 +306,7 @@ struct TimetableView: View {
                 Button {
                     courseDetail = TimetableGridBlock(firstPeriod: course.firstPeriod, lastPeriod: course.lastPeriod, courses: [course])
                 } label: {
-                    PocketCard { CourseRow(course: course, time: model.time(for: course)) }
+                    PocketCard(usesGlass: false) { CourseRow(course: course, time: model.time(for: course)) }
                 }
                 .buttonStyle(.plain)
             }

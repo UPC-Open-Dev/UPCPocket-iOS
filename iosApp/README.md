@@ -2,6 +2,8 @@
 
 App 支持 iPhone 和 iPad，最低版本为 iOS/iPadOS 17.0。首页、课表、服务、专注在紧凑窗口使用悬浮底栏，在宽窗口使用侧栏。课表可切换周网格和日列表，周网格在窗口内显示七天和第 1–12 节。共享框架保留 iOS 15.0 部署下限。
 
+从首页右上角进入设置，在「表面样式」中选择「轻量玻璃」或「质感」。轻量玻璃在 iOS/iPadOS 26 及以上为底栏、侧栏导航、通用卡片和操作浮层使用系统 Liquid Glass。较早的系统使用 SwiftUI 标准材质。选择质感或开启系统减弱透明度时，自定义表面使用实色。周课表和密集列表使用便于阅读的背景。
+
 ## Windows 侧载到 iPad
 
 1. 登录 GitHub，在对应提交成功的 Actions 运行中打开 **Artifacts**，下载 `UPCPocket-unsigned`，解压外层 ZIP 得到 `UPCPocket-unsigned.ipa`。安装前需要使用个人 Apple 账号为设备签名。 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml)

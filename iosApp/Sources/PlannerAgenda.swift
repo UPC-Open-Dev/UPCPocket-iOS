@@ -166,7 +166,7 @@ struct ReminderReopenFeedback: View {
                 Button("知道了") { model.dismissReminderFailure(failure.id) }
             }
             .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
             .accessibilityElement(children: .contain)
         }
     }
