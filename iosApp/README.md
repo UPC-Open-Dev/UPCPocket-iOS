@@ -28,6 +28,8 @@ App 支持 iPhone 和 iPad，最低版本为 iOS/iPadOS 17.0。首页、课表�
 
 「成绩与学分」的「教务同步」和 e站通「待处理与在办」的「同步个人办件」也会优先使用已保存的学校账号。两页的个人结果保留在本次会话，离页后清除。 [成绩与学分](../docs/ios-integration.md#成绩与学分) · [e站通个人办件](../docs/ios-integration.md#e站通个人办件)
 
+「教务系统」可用同一账号同步本人考试安排。「石光活动」可同步活动并打开详情。「校园卡」可同步本人流水第一页。 [考试安排](../docs/ios-integration.md#本科教务考试安排) · [石光活动](../docs/ios-integration.md#石光活动) · [校园卡流水](../docs/ios-integration.md#校园卡流水)
+
 如果 iOS 弹出「使用强密码？」提示，点右上角关闭，再填写已有的学校密码。
 
 ## macOS 构建

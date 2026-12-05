@@ -154,6 +154,20 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 普通构建从「图书馆座位预约 → 唐岛湾图书馆」查看馆舍、日期和房间。用户点「同步图书馆」后，`TangdaowanLoginRepository` 使用已保存的学校账号，核验图书馆 CAS 回跳并取得本次应用令牌。校方要求交互时，非持久网页接续登录。Swift 交换业务令牌，核对服务器返回的登录名和当前学校账号后读取馆舍与房间。离页或账号失效时取消查询并清空本次会话。预约请从「打开官方预约网页」进入。 [Android 唐岛湾认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcLibraryAuthenticator.kt) · [iOS 只读查询](../iosApp/Sources/Library/LibraryReadOnlyModel.swift)
 
+## 本科教务考试安排
+
+从「服务 → 教务系统」同步使用已保存的学校账号。独立的 `JwxtExamsRepository` 读取教务引导并通过 HTTPS 接续学校认证，先核对学籍卡片中的完整学号，再加载学校提供的学期和考试类别。查询选定类别时只读考试安排表。校方要求交互时，可到教务官网继续查询，返回 App 后可主动重试。离页或账号变化时清除本次会话和考试结果。 [Android 教务服务](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt)
+
+## 石光活动
+
+从「服务 → 石光活动」点「同步活动」使用已保存的学校账号。独立的 `ShiguangActivitiesRepository` 核对学校回跳、石光会话和活动列表，再提供分页、搜索与详情。校方要求验证时，在临时官方登录页完成后接回当次同步。活动数据只保存在本页内存，参与记录、学分学时、报名和签到由学校平台处理。 [Android 石光读取](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangHttp.kt) · [UPC-MCP 协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/docs/third-party/UPC-MCP.md)
+
+## 校园卡流水
+
+从「服务 → 校园卡」点「同步流水」后，`CardHistoryRepository` 使用已保存的学校账号，接续校园卡网关并核对服务端的完整本人学号，再读取全部日期的第一页流水。校方要求验证时，临时网页登录接回同一次同步。离页或账号变化时清除当次结果。余额和充值从「打开校园卡官网」进入，首页的余额和本月支出仍直接打开官网。 [Android 校园卡本人流水](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/card/src/main/kotlin/com/upcpocket/app/data/cardhistory/CardHistoryClient.kt)
+
+教务 HTML 读取、石光活动解析与校园卡流水沿用固定版 Android 的约定，并保留其 MIT 声明。随包的 MIT 许可正文与该版 Android 和 UPC-MCP 的 MIT 许可相同。 [随包许可](../iosApp/Sources/AndroidBannerLicense.txt) · [固定版 Android 许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/LICENSE)
+
 ## 宿舍电量
 
 唐岛湾使用校方原始入口。本人按网页提示在微信完成授权，房间选择和读数查询由校方页面处理。可通过系统分享菜单将校方链接发到微信打开。KMP 的 `PowerRepository` 在 `Library/Application Support/UPCPocketKit` 保存最新一条手工记录，读数为非负十进制字符串，最多三位小数。保存时校验楼号和房号，读写失败返回 `STORAGE`。估算只使用本人输入的金额和单价。古镇口入口继续由独立校方页面处理。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt)

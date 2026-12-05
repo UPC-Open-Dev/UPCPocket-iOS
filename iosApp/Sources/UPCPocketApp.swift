@@ -63,7 +63,8 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 private enum CampusPage: Hashable {
     case settings, schoolAccount, classrooms, directory, campusMap, floorPlan, curriculum
     case sportsVenue(SportsVenue), library, power(URL), learningPlatforms
-    case grades, eStation
+    case grades, eStation, jwxtExams, shiguang
+    case cardHistory(URL)
 }
 
 struct CampusRootView: View {
@@ -173,6 +174,12 @@ struct CampusRootView: View {
             PowerView(model: power, officialURL: portal) { browser.open(portal) }
         case .eStation:
             EStationView { url in browser.open(url) }
+        case .jwxtExams:
+            JwxtExamsView { browser.open(URL(string: CampusGuideBridge.shared.academicSystem)!) }
+        case .shiguang:
+            ShiguangView { browser.open(URL(string: "https://dekt.upc.edu.cn/")!) }
+        case .cardHistory(let portal):
+            CampusCardHistoryView { browser.open(portal) }
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }
@@ -190,7 +197,7 @@ struct CampusRootView: View {
         case .home:
             HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
                      navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
-                     openService: openService)
+                     openService: openService, openOfficial: { browser.open($0) })
         case .timetable:
             TimetableView(model: timetable, planner: planner, imported: imported,
                           openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay)
@@ -256,6 +263,12 @@ struct CampusRootView: View {
             path.append(.power(portal))
         case .eStation:
             path.append(.eStation)
+        case .jwxtExams:
+            path.append(.jwxtExams)
+        case .shiguang:
+            path.append(.shiguang)
+        case .cardHistory(let portal):
+            path.append(.cardHistory(portal))
         case .learningPlatforms:
             path.append(.learningPlatforms)
         case .web(let url):

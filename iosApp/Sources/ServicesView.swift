@@ -5,7 +5,8 @@ import SafariServices
 
 enum CampusServiceRoute {
     case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
-    case grades, eStation, learningPlatforms
+    case grades, eStation, learningPlatforms, jwxtExams, shiguang
+    case cardHistory(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -89,12 +90,14 @@ final class ServiceDirectory {
         CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
         CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步、学分与绩点", icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
         CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 · 离线楼层图与房号搜索", icon: "map", tint: .indigo, route: .floorPlan, category: .study),
-        web("academic", "教务系统", "官方网页 · 学校登录", "calendar", .study, CampusGuideBridge.shared.academicSystem),
+        CampusService(id: "academic", title: "教务系统", subtitle: "考试安排 · 教务官网", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study, isOfficial: true),
+        CampusService(id: "shiguang", title: "石光活动", subtitle: "只读浏览学校活动", icon: "sparkles", tint: .blue, route: .shiguang, category: .campus),
         CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .study),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
                       route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!), category: .life),
-        web("campuscard", "校园卡", "官方网页 · 学校登录", "creditcard", .life, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit"),
+        CampusService(id: "campuscard", title: "校园卡", subtitle: "本人流水 · 校园卡官网", icon: "creditcard", tint: .blue,
+                      route: .cardHistory(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life, isOfficial: true),
         CampusService(id: "gym", title: SportsVenue.gym.title, subtitle: "学校微信公众号", icon: "sportscourt", tint: .orange, route: .sportsVenue(.gym), category: .life, isOfficial: true, canPin: false),
         CampusService(id: "pool", title: SportsVenue.pool.title, subtitle: "唐岛湾 · 学校微信公众号", icon: "figure.pool.swim", tint: .cyan, route: .sportsVenue(.pool), category: .life, isOfficial: true, canPin: false),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),

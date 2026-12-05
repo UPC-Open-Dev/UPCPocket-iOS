@@ -13,29 +13,34 @@ internal enum class CasService(val loginUrl: String, val host: String, val callb
     TIMETABLE(TIMETABLE_LOGIN_URL, APP_HOST, "/a_upc/api/cas/login", "/site/weekschedule/index", listOf("/timetable/wap/default/get-index", "/timetable/wap/default/get-datatmp")),
     GRADES("https://$CAS_HOST/cas/login?service=$APP_ORIGIN/a_upc/api/cas/login?redirect=https%3A%2F%2Fapp.upc.edu.cn%2Fsite%2Fscore%2Findex&from=wap&noAutoRedirect=1", APP_HOST, "/a_upc/api/cas/login", "/site/score/index", listOf("/score/wap/default/get-index", "/score/wap/default/get-data")),
     ESTATION_PERSONAL("https://$CAS_HOST/cas/login?service=https%3A%2F%2Fservice.upc.edu.cn%2Fsite%2Flogin%2Fcas-login%3Fredirect_url%3Dhttps%253A%252F%252Fservice.upc.edu.cn%252Fv2%252Fsite%252Findex&from=wap&noAutoRedirect=1", "service.upc.edu.cn", "/site/login/cas-login", "/v2/site/index", listOf("/site/message/count", "/site/my-task/todo", "/site/process/inst-list")),
+    CARD("https://$CAS_HOST/cas/login?service=http%3A%2F%2Fmb-xyk.upc.edu.cn%2Fberserker-auth%2Fcas%2Flogin%2Fwislearn%3FtargetUrl%3Dhttps%253A%252F%252Fmb-xyk.upc.edu.cn%252Fplat%252F%253Fname%253DloginTransit", CARD_HOST, CARD_CALLBACK, "/plat/", listOf("/berserker-auth/oauth/token")),
+    JWXT("https://$CAS_HOST/cas/login?service=http%3A%2F%2Fjwxt.upc.edu.cn%2Fsso.jsp", "jwxt.upc.edu.cn", "/sso.jsp", "/jsxsd/framework/xsMainV.htmlx", listOf("/jsxsd/grxx/xsxx", "/jsxsd/xsks/xsksap_query", "/jsxsd/xsks/xsksap_list", "/jsxsd/xk/LoginToXk")),
+    SHIGUANG("https://$CAS_HOST/cas/login?service=http%3A%2F%2Fdekt.upc.edu.cn%2Fcaslogin.jsp", "dekt.upc.edu.cn", "/caslogin.jsp", "/", listOf("/web/index.html", "/index.jsp", "/sysmng/login!loginByUserNoForCas.action", "/actvMng/actvMngFront!jumpActvCampListPageForWeb.action", "/actvMng/actvMngFront!jumpActvCampViewPageForWeb.action", "/actvMng/actvMngFront!jumpSocialPracticeViewPageForWeb.action")),
     TANGDAOWAN("https://$CAS_HOST/cas/login?service=https%3A%2F%2Flibspace.upc.edu.cn%2Fremote%2Fstatic%2FcasAuth%2FgetServiceByVerifyTicket%2FcasLogin", "libspace.upc.edu.cn", "/remote/static/casAuth/getServiceByVerifyTicket/casLogin", "/libseat/", listOf("/remote/static/sso/login", "/libseat"));
 
     fun isLogin(url: Url): Boolean {
         if (this == TIMETABLE) return url.isTimetableCasLogin()
+        if (this == CARD) return cardLogin(url)
         if (parseLoginUrl(url.toString()) == null || url.fragment.isNotEmpty() || !url.host.equals(CAS_HOST, true) || url.encodedPath != "/cas/login") return false
         val p = url.parameters
         val expected = parseLoginUrl(loginUrl)?.parameters?.get("service") ?: return false
         return p.names().all { it in setOf("service", "from", "noAutoRedirect") && p.getAll(it)?.size == 1 } &&
-            p["service"] == expected && (p["from"] == null || p["from"] == "wap") && (p["noAutoRedirect"] == null || p["noAutoRedirect"] == "1")
+            (p["service"] == expected || (this == JWXT && p["service"] == "https://jwxt.upc.edu.cn/sso.jsp")) && (p["from"] == null || p["from"] == "wap") && (p["noAutoRedirect"] == null || p["noAutoRedirect"] == "1")
     }
 
     /** Interactive pages are never fetched by this flow; retain the attempt for WebKit. */
-    fun isInteractive(url: Url): Boolean {
+    fun isInteractive(url: Url, expectedService: String? = null): Boolean {
         if (parseLoginUrl(url.toString()) == null || url.fragment.isNotEmpty() ||
             !url.host.equals(CAS_HOST, true) || !url.encodedPath.startsWith("/cas/")) return false
-        val expected = parseLoginUrl(loginUrl)?.parameters?.get("service") ?: return false
+        val expected = expectedService ?: parseLoginUrl(loginUrl)?.parameters?.get("service") ?: return false
         return url.parameters.getAll("service") == listOf(expected)
     }
 
     fun isCallback(url: Url): Boolean {
+        if (this == CARD) return cardCallback(url) || cardResult(url) != null
         if (parseLoginUrl(url.toString()) == null || url.fragment.isNotEmpty() || !url.host.equals(host, true) || url.encodedPath != callback) return false
         val p = url.parameters
-        if (this == TANGDAOWAN) {
+        if (this in setOf(TANGDAOWAN, JWXT, SHIGUANG)) {
             val ticket = p["ticket"] ?: return false
             return p.names() == setOf("ticket") && p.getAll("ticket")?.size == 1 &&
                 ticket.startsWith("ST-") && ticket.length in 8..4096 && ticket.all { it in '!'..'~' }
@@ -60,7 +65,10 @@ internal class CasBusinessCookies internal constructor(private val service: CasS
     fun optionalHeader(path: String, now: Long): String? = values.filter { it.expiresAt > now && cookiePath(path, it.path) }
         .sortedByDescending { it.path.length }.joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() && it.length <= 16384 }
     fun headerFor(path: String, now: Long): String = optionalHeader(path, now) ?: fail(PocketError.AUTH_REQUIRED)
-    fun applyResponse(headers: List<String>, path: String, now: Long): CasBusinessCookies = CasBusinessCookies(service, updateCookies(values, headers, service.host, path, now, listOf(service.callback, service.landing) + service.paths))
+    fun applyResponse(headers: List<String>, path: String, now: Long): CasBusinessCookies {
+        val updated = updateCookies(values, headers, service.host, path, now, listOf(service.callback, service.landing) + service.paths)
+        return CasBusinessCookies(service, if (service == CasService.JWXT) updated.filter { it.path in setOf("/", "/jsxsd") } else updated)
+    }
 }
 private fun cookiePath(path: String, cookie: String) = cookie.startsWith('/') && (path == cookie || path.startsWith(if (cookie.endsWith('/')) cookie else "$cookie/"))
 private fun updateCookies(old: List<CasCookie>, headers: List<String>, host: String, path: String, now: Long, allowed: List<String>): List<CasCookie> {
@@ -79,30 +87,39 @@ private fun updateCookies(old: List<CasCookie>, headers: List<String>, host: Str
 }
 
 internal suspend fun SchoolHttp.submitSavedCas(service: CasService, entry: Url, username: String, password: String, now: () -> Long,
-    checkAttempt: suspend () -> Unit, startRequest: suspend (suspend () -> TimetableLoginResponse) -> TimetableLoginResponse): Url {
+    checkAttempt: suspend () -> Unit, startRequest: suspend (suspend () -> TimetableLoginResponse) -> TimetableLoginResponse,
+    callbackResolver: ((Url, String) -> Url?)? = null): Url {
     if (username.isBlank() || username.length > 254 || password.isEmpty() || password.length > 1024 || (username + password).any { it <= '\u001f' || it == '\u007f' }) fail(PocketError.INVALID_INPUT)
-    if (!service.isLogin(entry)) fail(PocketError.PROTOCOL)
+    if (!service.isLogin(entry) || (service in setOf(CasService.JWXT, CasService.SHIGUANG, CasService.CARD) && callbackResolver == null)) fail(PocketError.PROTOCOL)
     checkAttempt()
     val page = startRequest { requestSavedCas(service, entry, null) }
     checkAttempt()
     if (page.status in 300..399 || page.status == 401 || page.status == 403) fail(PocketError.AUTH_REQUIRED)
     if (page.status != 200) fail(PocketError.UPSTREAM)
     val form = parseTimetablePasswordForm(page.body, entry, service) ?: fail(PocketError.AUTH_REQUIRED)
+    if (service in setOf(CasService.JWXT, CasService.SHIGUANG, CasService.CARD) && form.action.parameters["service"] != entry.parameters["service"]) fail(PocketError.AUTH_REQUIRED)
     if (form.assetPaths.isNotEmpty()) {
         checkAttempt()
         startRequest { if (!verifyTimetableCasAssets(form.assetPaths, ::requestTimetableAsset)) fail(PocketError.AUTH_REQUIRED); page }
         checkAttempt()
     }
     val cas = updateCookies(emptyList(), page.setCookies, CAS_HOST, entry.encodedPath, now(), listOf("/cas/login"))
-    val casHeader = cas.filter { it.expiresAt > now() && cookiePath(form.action.encodedPath, it.path) }.joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() && it.length <= 16384 }
+    val casHeaderBase = cas.filter { it.expiresAt > now() && cookiePath(form.action.encodedPath, it.path) && (service != CasService.CARD || it.name != "service") }.joinToString("; ") { "${it.name}=${it.value}" }.takeIf { it.isNotEmpty() && it.length <= 16384 }
+    val casHeader = if (service == CasService.CARD) listOfNotNull(casHeaderBase, "service=" + entry.parameters["service"]).joinToString("; ") else casHeaderBase
     val fields = parameters { append("username", username); append("password", password); append("type", "username_password"); append("execution", form.execution); append("_eventId", "submit"); append("submit", form.submit) }
     checkAttempt()
     val submitted = startRequest { requestSavedCas(service, form.action, casHeader, fields, entry) }
     checkAttempt()
     if (submitted.status in casFormStatuses || submitted.status in setOf(307, 308)) fail(PocketError.AUTH_REQUIRED)
     if (submitted.status !in setOf(301, 302, 303)) fail(PocketError.UPSTREAM)
-    val callback = submitted.location?.let { resolveTimetableAuthUrl(form.action, it) } ?: fail(PocketError.PROTOCOL)
-    if (!service.isCallback(callback)) fail(if (service.isInteractive(callback)) PocketError.AUTH_REQUIRED else PocketError.PROTOCOL)
+    val interactiveService = if (service in setOf(CasService.JWXT, CasService.SHIGUANG, CasService.CARD)) form.action.parameters["service"] else null
+    val rawLocation = submitted.location ?: fail(PocketError.PROTOCOL)
+    val callback = (if (callbackResolver != null) callbackResolver(form.action, rawLocation) else resolveTimetableAuthUrl(form.action, rawLocation))
+        ?: run {
+            val interactive = resolveTimetableAuthUrl(form.action, rawLocation)
+            fail(if (interactive != null && service.isInteractive(interactive, interactiveService)) PocketError.AUTH_REQUIRED else PocketError.PROTOCOL)
+        }
+    if (!service.isCallback(callback)) fail(if (service.isInteractive(callback, interactiveService)) PocketError.AUTH_REQUIRED else PocketError.PROTOCOL)
     return callback
 
 }

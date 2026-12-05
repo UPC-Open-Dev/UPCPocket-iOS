@@ -75,6 +75,10 @@ jobs:
             --tests com.upcpocket.shared.estation.EStationRepositoryTest \
             --tests com.upcpocket.shared.estation.EStationPersonalTest \
             --tests com.upcpocket.shared.library.TangdaowanLoginTest \
+            --tests 'com.upcpocket.shared.jwxt.*' \
+            --tests 'com.upcpocket.shared.shiguang.*' \
+            --tests 'com.upcpocket.shared.cardhistory.*' \
+            --tests 'com.upcpocket.shared.network.CampusRead*Test' \
             :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
       - name: Verify the slices and Swift import
         run: |

@@ -1,0 +1,193 @@
+// JWXT protocol references UPCPocket Android cbb8216271f7259c7f239e6f4b9839acb6cb9107.
+// Copyright (c) 2026 3beuml. MIT License; preserve upstream license when distributing.
+package com.upcpocket.shared.jwxt
+
+import com.upcpocket.shared.PocketError
+import com.upcpocket.shared.PocketFailure
+import com.upcpocket.shared.PocketResult
+import com.upcpocket.shared.fail
+import com.upcpocket.shared.pocketResult
+import com.upcpocket.shared.network.CasBusinessCookies
+import com.upcpocket.shared.network.CasService
+import com.upcpocket.shared.network.SchoolHttp
+import com.upcpocket.shared.network.campusCallback
+import com.upcpocket.shared.network.campusHop
+import com.upcpocket.shared.network.campusJwxtLogin
+import com.upcpocket.shared.network.submitSavedCas
+import com.upcpocket.shared.timetable.TimetableAuthorization
+import io.ktor.http.Parameters
+import io.ktor.http.parameters
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.time.Clock
+
+class JwxtExamsRepository internal constructor(private val http: SchoolHttp, private val clock: Clock) {
+    private class Attempt(val login: JwxtLogin) {
+        var authorization: TimetableAuthorization? = null
+        var used = false
+        var busy = false
+        var cookies: CasBusinessCookies? = null
+        var options: JwxtExamOptionsResult? = null
+        var studentId: String? = null
+    }
+    private val lock = Mutex()
+    private var active: Attempt? = null
+    private fun now() = clock.now().toEpochMilliseconds()
+    private fun check(login: JwxtLogin): Attempt {
+        val attempt = active?.takeIf { it.login === login && login.lifetime.isActive } ?: fail(PocketError.SUPERSEDED)
+        attempt.authorization?.run { }
+        return attempt
+    }
+    suspend fun beginLogin(): JwxtLogin = lock.withLock {
+        active?.login?.cancelRequests()
+        JwxtLogin().also { active = Attempt(it) }
+    }
+    suspend fun end(login: JwxtLogin) = withContext(NonCancellable) {
+        lock.withLock { if (active?.login === login) { login.cancelRequests(); active = null } }
+    }
+    private suspend fun <T> request(login: JwxtLogin, action: suspend () -> T): T = coroutineScope {
+        val task = async(start = CoroutineStart.LAZY) { action() }
+        val registration = login.lifetime.invokeOnCompletion { task.cancel() }
+        try {
+            lock.withLock {
+                val attempt = check(login)
+                val start = { attempt.authorization?.bind(task); task.start(); Unit }
+                if (attempt.authorization == null) start() else attempt.authorization!!.run(start)
+            }
+            task.await()
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            lock.withLock { check(login) }
+            throw cancelled
+        } finally { registration.dispose(); task.cancel() }
+    }
+    private fun <T> commit(login: JwxtLogin, attempt: Attempt, action: () -> T): T {
+        check(login)
+        var result: T? = null
+        val perform = {
+            if (active !== attempt || !login.lifetime.isActive) fail(PocketError.SUPERSEDED)
+            result = action()
+        }
+        attempt.authorization?.run(perform) ?: perform()
+        @Suppress("UNCHECKED_CAST") return result as T
+    }
+    suspend fun completeSavedLogin(login: JwxtLogin, username: String, password: String, authorization: TimetableAuthorization): PocketResult<JwxtExamOptionsResult> = pocketResult {
+        val attempt = lock.withLock {
+            val a = check(login)
+            if (a.busy) fail(PocketError.LOGIN_IN_PROGRESS)
+            if (a.used) fail(PocketError.SUPERSEDED)
+            authorization.run { if (!login.lifetime.isActive) fail(PocketError.SUPERSEDED); login.bind(authorization); a.authorization = authorization }
+            a.used = true; a.busy = true; a
+        }
+        try {
+            val bootstrap = request(login) { http.requestCampusBootstrap() }
+            lock.withLock { check(login) }
+            if (bootstrap.status in setOf(401, 403, 429)) fail(PocketError.AUTH_REQUIRED)
+            val entry = campusJwxtLogin(bootstrap) ?: fail(PocketError.PROTOCOL)
+            var jar = CasBusinessCookies(CasService.JWXT, emptyList())
+            val origin = io.ktor.http.Url("https://jwxt.upc.edu.cn/sso.jsp")
+            jar = jar.applyResponse(bootstrap.setCookies, origin.encodedPath, now())
+            var next = http.submitSavedCas(CasService.JWXT, entry, username, password, ::now,
+                { lock.withLock { check(login) } }, { action -> request(login, action) },
+                { _, raw -> campusCallback(CasService.JWXT, raw, bootstrap.hsts) })
+            val seen = mutableSetOf<String>()
+            var passedXk = false
+            var home = false
+            repeat(6) {
+                if (home) return@repeat
+                lock.withLock { check(login) }
+                if (!seen.add(next.toString())) fail(PocketError.PROTOCOL)
+                if (next.encodedPath == "/jsxsd/xk/LoginToXk") passedXk = true
+                val response = request(login) { http.requestCampusHop(CasService.JWXT, next, jar.optionalHeader(next.encodedPath, now())) }
+                lock.withLock { check(login) }
+                jar = jar.applyResponse(response.setCookies, next.encodedPath, now())
+                when (response.status) {
+                    401, 403, 429 -> fail(PocketError.AUTH_REQUIRED)
+                    301, 302, 303, 307, 308 -> {
+                        val raw = response.location ?: fail(PocketError.PROTOCOL)
+                        next = campusHop(CasService.JWXT, next, raw, bootstrap.hsts) ?: fail(PocketError.PROTOCOL)
+                    }
+                    200 -> {
+                        if (!passedXk || next.encodedPath != "/jsxsd/framework/xsMainV.htmlx" || response.body.isBlank() ||
+                            JwxtHtmlLite.isCasLoginStub(response.body) || !response.body.contains("<html", true) || !response.body.contains("/jsxsd/", true)) fail(PocketError.PROTOCOL)
+                        home = true
+                    }
+                    else -> fail(PocketError.UPSTREAM)
+                }
+            }
+            if (!home) fail(PocketError.PROTOCOL)
+            jar = verifyIdentity(login, jar, username)
+            val selected = read(login, jar, "/jsxsd/xsks/xsksap_query", null)
+            jar = if (sameSession(jar, selected.second)) selected.second else verifyIdentity(login, selected.second, username)
+            val options = JwxtExamProtocol.parseOptions(selected.first)
+            if (options.status == JwxtExamStatus.AUTH_REQUIRED) fail(PocketError.AUTH_REQUIRED)
+            if (options.status != JwxtExamStatus.SUCCESS || options.terms.isEmpty() || options.categories.isEmpty()) fail(PocketError.PROTOCOL)
+            lock.withLock { commit(login, attempt) { attempt.cookies = jar; attempt.options = options; attempt.studentId = username; options } }
+        } catch (failure: PocketFailure) { lock.withLock { check(login) }; throw failure }
+        finally { withContext(NonCancellable) { lock.withLock { attempt.busy = false } } }
+    }
+    suspend fun query(login: JwxtLogin, termId: String, categoryId: String): PocketResult<JwxtExamResult> = pocketResult {
+        val attempt = lock.withLock {
+            val a = check(login)
+            if (a.busy) fail(PocketError.LOGIN_IN_PROGRESS)
+            val options = a.options ?: fail(PocketError.AUTH_REQUIRED)
+            if (options.terms.count { it.value == termId } != 1 || options.categories.count { it.value == categoryId } != 1) fail(PocketError.INVALID_INPUT)
+            if (termId.length > 256 || categoryId.length > 256) fail(PocketError.INVALID_INPUT)
+            a.busy = true; a
+        }
+        try {
+            val jar = lock.withLock { check(login); attempt.cookies ?: fail(PocketError.AUTH_REQUIRED) }
+            val category = attempt.options!!.categories.single { it.value == categoryId }
+            val form = parameters { append("xnxqid", termId); append("xqlb", categoryId); append("xqlbmc", category.label) }
+            val response = read(login, jar, "/jsxsd/xsks/xsksap_list", form)
+            val expected = lock.withLock { check(login); attempt.studentId ?: fail(PocketError.AUTH_REQUIRED) }
+            val verifiedJar = if (sameSession(jar, response.second)) response.second else verifyIdentity(login, response.second, expected)
+            val parsed = JwxtExamProtocol.parseArrangements(response.first)
+            when (parsed.status) {
+                JwxtExamStatus.AUTH_REQUIRED -> fail(PocketError.AUTH_REQUIRED)
+                JwxtExamStatus.SUCCESS, JwxtExamStatus.EMPTY -> Unit
+                else -> fail(PocketError.PROTOCOL)
+            }
+            lock.withLock { commit(login, attempt) { attempt.cookies = verifiedJar; parsed } }
+        } catch (failure: PocketFailure) {
+            lock.withLock { check(login); if (failure.error == PocketError.AUTH_REQUIRED) { attempt.cookies = null; attempt.options = null; attempt.studentId = null } }
+            throw failure
+        } finally { withContext(NonCancellable) { lock.withLock { attempt.busy = false } } }
+    }
+    // Compare the effective business jar, including scope and security attributes, but not expiry:
+    // a same-value renewal does not change the session identity.
+    private fun sameSession(first: CasBusinessCookies, second: CasBusinessCookies): Boolean {
+        val time = now()
+        fun signature(jar: CasBusinessCookies) = jar.values.filter { it.expiresAt > time }
+            .map { it.copy(expiresAt = Long.MAX_VALUE) }.toSet()
+        return signature(first) == signature(second)
+    }
+
+    private suspend fun verifyIdentity(login: JwxtLogin, initial: CasBusinessCookies, expected: String): CasBusinessCookies {
+        var current = initial
+        repeat(3) {
+            val response = read(login, current, "/jsxsd/grxx/xsxx", null)
+            val identity = JwxtExamProtocol.parseIdentity(response.first)
+            if (identity.status != JwxtExamStatus.SUCCESS || identity.studentId != expected) fail(PocketError.AUTH_REQUIRED)
+            if (sameSession(current, response.second)) return response.second
+            current = response.second
+        }
+        fail(PocketError.AUTH_REQUIRED)
+    }
+
+    private suspend fun read(login: JwxtLogin, jar: CasBusinessCookies, path: String, form: Parameters?): Pair<String, CasBusinessCookies> {
+        val response = request(login) { http.requestCampusRead(CasService.JWXT, path, Parameters.Empty, form, jar.headerFor(path, now())) }
+        lock.withLock { check(login) }
+        if (response.status in 300..399 || response.status in setOf(401, 403, 429)) fail(PocketError.AUTH_REQUIRED)
+        if (response.status != 200) fail(PocketError.UPSTREAM)
+        return response.body to jar.applyResponse(response.setCookies, path, now())
+    }
+}

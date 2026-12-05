@@ -141,6 +141,83 @@ internal class SchoolHttp(private val client: HttpClient) {
         }
     }
 
+    /** Fixed campus bootstrap, handoff and read-only operations; redirects are never followed. */
+    suspend fun requestCampusBootstrap(): TimetableLoginResponse = campusRequest(
+        parseLoginUrl("https://jwxt.upc.edu.cn/sso.jsp") ?: fail(PocketError.PROTOCOL), null, null)
+
+    suspend fun requestCampusHop(service: CasService, url: Url, cookie: String?): TimetableLoginResponse {
+        if (campusHop(service, url, url.toString(), false) != url) fail(PocketError.PROTOCOL)
+        return campusRequest(url, cookie, null)
+    }
+
+    suspend fun requestCampusRead(service: CasService, path: String, parameters: Parameters, form: Parameters?, cookie: String?): TimetableLoginResponse {
+        if (!campusReadAllowed(service, path, parameters, form)) fail(PocketError.PROTOCOL)
+        val builder = io.ktor.http.URLBuilder("https://${service.host}$path")
+        builder.parameters.appendAll(parameters)
+        return campusRequest(builder.build(), cookie ?: fail(PocketError.AUTH_REQUIRED), form)
+    }
+
+    private suspend fun campusRequest(url: Url, cookie: String?, form: Parameters?): TimetableLoginResponse = schoolTransport {
+        client.prepareRequest(url) {
+            method = if (form == null) HttpMethod.Get else HttpMethod.Post
+            header(HttpHeaders.Accept, "text/html, application/xhtml+xml")
+            header(HttpHeaders.CacheControl, "no-store")
+            if (cookie != null) header(HttpHeaders.Cookie, cookie)
+            if (form != null) setBody(FormDataContent(form))
+        }.execute { response ->
+            val hsts = response.headers.getAll("Strict-Transport-Security")?.singleOrNull()?.let { value ->
+                val ages = value.split(';').map { it.trim() }.filter { it.substringBefore('=').trim().equals("max-age", true) }
+                ages.size == 1 && ages.single().matches(Regex("(?i)max-age\\s*=\\s*[0-9]+")) &&
+                    (ages.single().substringAfter('=').trim().toLongOrNull() ?: 0) > 0
+            } ?: false
+            TimetableLoginResponse(response.status.value, response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
+                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), response.readDocument(), hsts)
+        }
+    }
+
+    suspend fun requestCardBootstrap(cookie: String? = null): TimetableLoginResponse =
+        cardRequest(parseLoginUrl(CARD_ENTRY) ?: fail(PocketError.PROTOCOL), cookie, null, null)
+
+    suspend fun requestCardHop(url: Url, cookie: String?): TimetableLoginResponse {
+        if (!cardCallback(url)) fail(PocketError.PROTOCOL)
+        return cardRequest(url, cookie, null, null)
+    }
+
+    suspend fun requestCardExchange(ticket: String, cookie: String?): TimetableLoginResponse {
+        if (ticket.isBlank() || ticket.length > 16384 || ticket.any { it <= ' ' || it == '\u007f' }) fail(PocketError.PROTOCOL)
+        val form = io.ktor.http.parameters {
+            append("username", ticket); append("password", ticket); append("grant_type", "password"); append("scope", "all")
+            append("loginFrom", "h5"); append("logintype", "sso"); append("device_token", "h5"); append("synAccessSource", "h5")
+        }
+        return cardRequest(parseLoginUrl("$CARD_ORIGIN/berserker-auth/oauth/token") ?: fail(PocketError.PROTOCOL), cookie, form, null)
+    }
+
+    suspend fun requestCardRead(identity: Boolean, token: String): TimetableLoginResponse {
+        if (token.isBlank() || token.length > 16384 || token.any { it <= ' ' || it == '\u007f' }) fail(PocketError.PROTOCOL)
+        val path = if (identity) "/berserker-base/user?synAccessSource=h5" else "/berserker-search/search/personal/turnover?size=50&current=1&synAccessSource=h5"
+        return cardRequest(parseLoginUrl(CARD_ORIGIN + path) ?: fail(PocketError.PROTOCOL), null, null, token)
+    }
+
+    private suspend fun cardRequest(url: Url, cookie: String?, form: Parameters?, token: String?): TimetableLoginResponse = schoolTransport {
+        client.prepareRequest(url) {
+            method = if (form == null) HttpMethod.Get else HttpMethod.Post
+            header(HttpHeaders.Accept, "text/html, application/json")
+            header(HttpHeaders.CacheControl, "no-store")
+            if (cookie != null) header(HttpHeaders.Cookie, cookie)
+            if (form != null) {
+                header(HttpHeaders.Authorization, "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0")
+                header("synAccessSource", "h5")
+                header(HttpHeaders.Origin, CARD_ORIGIN)
+                header(HttpHeaders.Referrer, "$CARD_ORIGIN/plat/")
+                setBody(FormDataContent(form))
+            }
+            if (token != null) { header("synjones-auth", "bearer $token"); header("synAccessSource", "h5") }
+        }.execute { response ->
+            TimetableLoginResponse(response.status.value, response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
+                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), response.readDocument())
+        }
+    }
+
     /** Anonymous, non-redirecting read of one prevalidated CAS asset. */
     suspend fun requestTimetableAsset(path: String): String = schoolTransport {
         if (!com.upcpocket.shared.timetable.isTimetableAssetPath(path)) fail(PocketError.AUTH_REQUIRED)
@@ -212,6 +289,7 @@ internal class TimetableLoginResponse(
     val location: String?,
     val setCookies: List<String>,
     val body: String,
+    val hsts: Boolean = false,
 )
 
 internal val casFormStatuses = setOf(200, 401, 403)

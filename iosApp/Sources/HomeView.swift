@@ -15,6 +15,7 @@ struct HomeView: View {
     let openTimetable: (String) -> Void
     let openSettings: () -> Void
     let openService: (CampusService) -> Void
+    let openOfficial: (URL) -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var courseDetail: CourseMeeting?
@@ -347,8 +348,8 @@ struct HomeView: View {
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                if let card {
-                    accountTile("校园卡余额", value: "--", detail: "前往官网查询", icon: "creditcard", color: card.tint) { openService(card) }
+                if let card, case .cardHistory(let portal) = card.route {
+                    accountTile("校园卡余额", value: "--", detail: "前往官网查询", icon: "creditcard", color: card.tint) { openOfficial(portal) }
                 }
                 if let powerService {
                     let reading = powerID == "power" ? power.entry : nil
@@ -357,8 +358,8 @@ struct HomeView: View {
                                 detail: masked ? "已隐藏" : (powerID == "power" ? (power.issue ?? (reading == nil ? "尚无本机记录" : "本机手工记录")) : "古镇口官网查询"),
                                 icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
                 }
-                if let card {
-                    accountTile("本月支出", value: "--", detail: "前往官网查询", icon: "chart.bar", color: card.tint) { openService(card) }
+                if let card, case .cardHistory(let portal) = card.route {
+                    accountTile("本月支出", value: "--", detail: "前往官网查询", icon: "chart.bar", color: card.tint) { openOfficial(portal) }
                 }
                 let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
                 accountTile("待办事项", value: planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
