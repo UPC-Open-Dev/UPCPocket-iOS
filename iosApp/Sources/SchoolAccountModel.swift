@@ -64,6 +64,24 @@ enum SchoolAccountError: Error {
     }
 }
 
+/// Contains no credentials; safe to query from a KMP worker thread.
+final class SchoolAccountAuthorizationToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var valid = true
+
+    func isValid() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return valid
+    }
+
+    func invalidate() {
+        lock.lock()
+        valid = false
+        lock.unlock()
+    }
+}
+
 @MainActor @Observable final class SchoolAccountModel {
     enum Status { case loading, missing, saved, corrupted, unavailable }
     private enum Identity: Equatable { case unknown, missing, saved(String), untrusted }
@@ -74,13 +92,27 @@ enum SchoolAccountError: Error {
     // same item do not invalidate account-bound results.
     private(set) var revision = 0
     @ObservationIgnored private var identity: Identity = .unknown
+    @ObservationIgnored private var authorization = SchoolAccountAuthorizationToken()
     private let vault: any SchoolAccountVault
 
     init(vault: (any SchoolAccountVault)? = nil) { self.vault = vault ?? KeychainSchoolAccountVault() }
     var hasSavedAccount: Bool { if case .saved = status { return true }; return false }
 
+    func authorizationToken() -> SchoolAccountAuthorizationToken? {
+        isChanging ? nil : authorization
+    }
+
+    private func invalidateAuthorization() {
+        authorization.invalidate()
+        authorization = SchoolAccountAuthorizationToken()
+    }
+
     private func setIdentity(_ next: Identity) {
-        if identity != next { identity = next; revision += 1 }
+        if identity != next {
+            invalidateAuthorization()
+            identity = next
+            revision += 1
+        }
     }
 
     private func accept(_ record: SchoolAccountRecord?) {
@@ -164,6 +196,7 @@ enum SchoolAccountError: Error {
             do { accept(try vault.read()) }
             catch { reject(error); throw error }
         }
+        invalidateAuthorization()
         isChanging = true
         defer { isChanging = false }
         do { try await timetable.clearSessionAndCache(commit: commit) }

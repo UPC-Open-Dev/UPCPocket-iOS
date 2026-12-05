@@ -1,4 +1,5 @@
 import SwiftUI
+import UPCPocketKit
 
 @main
 @MainActor
@@ -61,7 +62,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 
 private enum CampusPage: Hashable {
     case settings, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL)
-    case eStation
+    case grades, eStation
 }
 
 struct CampusRootView: View {
@@ -141,6 +142,8 @@ struct CampusRootView: View {
                     switch page {
                     case .settings:
                         SettingsView(timetable: timetable, classrooms: classrooms)
+                    case .grades:
+                        GradesView { browser.open(URL(string: CampusGuideBridge.shared.academicScores)!) }
                     case .classrooms:
                         ClassroomView(model: classrooms)
                     case .directory:
@@ -194,6 +197,8 @@ struct CampusRootView: View {
 
     private func openService(_ service: CampusService) {
         switch service.route {
+        case .grades:
+            path.append(.grades)
         case .classrooms:
             path.append(.classrooms)
         case .directory:
