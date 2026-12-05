@@ -150,7 +150,7 @@ struct CampusRootView: View {
     private func detail(_ page: CampusPage) -> some View {
         switch page {
         case .settings:
-            SettingsView(timetable: timetable, classrooms: classrooms)
+            SettingsView(timetable: timetable, classrooms: classrooms, openAccount: { path.append(.schoolAccount) })
         case .schoolAccount:
             SchoolAccountView(timetable: timetable)
         case .grades:

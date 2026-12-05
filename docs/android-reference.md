@@ -14,7 +14,7 @@
 
 | Android 功能 | iOS 现状与待接入事项 | 可复用的接口、实现或数据 |
 | --- | --- | --- |
-| 学校账号与业务会话 | 钥匙串保存学校账号。用户主动同步课表时可用已保存账号完成普通 CAS 授权，校方交互在临时 WebKit 中完成。KMP 管理本次课表会话与离线快照。 | Android 的账号代次和业务会话隔离可作参考。新增个人业务接入各自授权，按业务响应核验数据归属。 [Android 账号设计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/adr/002-account-generation-and-business-sessions.md) · [iOS 学校账号](ios-integration.md#学校账号) |
+| 学校账号与业务会话 | 设置首项和课表账号按钮打开同一账号页。钥匙串保存学校账号，改密时可沿用原账号。课表主动刷新使用已保存的账号，校方交互在临时 WebKit 中完成。KMP 管理本次课表会话与离线快照。 | 设置首项、账号表单和首次课表引导参考 Android 2.2.0。新增个人业务接入各自授权，按业务响应核验数据归属。 [Android 设置](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/app/src/main/java/com/upcpocket/app/ui/settings/SettingsScreen.kt#L89-L105) · [iOS 学校账号](ios-integration.md#学校账号) |
 | 移动课表 | 已支持学期索引、选周同步、周网格和日列表。首页按上海时间选本周日期，查看已缓存或导入的课程与本机日程。课表页可保存「全部 / 仅看课程」偏好。 | 直接用 `UpcPocket.shared.timetable` 的 `cachedIndex()`、`cachedWeek()`、`cachedWeekForDate()` 和 `syncWeek()`。选日与显示切换均在本机完成。 [KMP 契约](ios-integration.md#仓库与状态) · [Android 课表实现](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt) |
 | 空闲教室 | 已接入两校区原生筛选和查询。所选节次全部空闲的房间以校方的 `js` 为准。 | 直接用 `UpcPocket.shared.classrooms.query()`。沿用现有公开查询协议与校验。 [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/classroom/FreeClassrooms.kt) |
 | 成绩与学分 | 原生页支持独立授权、按学期读取、会话内筛选及学分和成绩汇总。保留学校成绩网页。持久化成绩快照和培养方案的个人进度待接入。 | 沿用 Android 移动成绩的查询、解析和统计规则。成绩页的校方授权和课表会话各自独立。 [iOS 成绩接入](ios-integration.md#成绩与学分) · [Android 成绩服务](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) |

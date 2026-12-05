@@ -20,7 +20,7 @@ struct SchoolAccountRecord: Codable {
 }
 
 enum SchoolAccountError: Error {
-    case unavailable, corrupted, invalid, mismatch, busy, cleanup
+    case unavailable, corrupted, invalid, mismatch, busy, cleanup, accountChanged
 }
 
 @MainActor struct KeychainSchoolAccountVault: SchoolAccountVault {
@@ -177,19 +177,27 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         catch { reject(error); throw error }
     }
 
-    func save(username: String, password: String, confirmation: String, timetable: TimetableModel) async throws {
+    func save(username: String, password: String, confirmation: String, timetable: TimetableModel, expectedRevision: Int? = nil) async throws {
         let clean = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, !password.isEmpty else { throw SchoolAccountError.invalid }
+        guard !password.isEmpty else { throw SchoolAccountError.invalid }
         guard password == confirmation else { throw SchoolAccountError.mismatch }
-        let record = SchoolAccountRecord(credential: SchoolAccountCredential(username: clean, password: password), version: UUID().uuidString)
-        try await change(timetable: timetable, clearingCorruption: false) {
+        let previousIdentity = identity
+        var originalUsername: String?
+        try await change(timetable: timetable, clearingCorruption: false, expectedRevision: expectedRevision, verifyIdentity: clean.isEmpty, prepare: { current in
+            guard clean.isEmpty else { return }
+            guard let current else { throw SchoolAccountError.invalid }
+            guard previousIdentity == .saved(current.version) else { throw SchoolAccountError.accountChanged }
+            originalUsername = current.credential.username
+        }) {
+            let name = originalUsername ?? clean
+            let record = SchoolAccountRecord(credential: SchoolAccountCredential(username: name, password: password), version: UUID().uuidString)
             try self.vault.write(record)
             self.accept(record)
         }
     }
 
-    func delete(timetable: TimetableModel) async throws {
-        try await change(timetable: timetable, clearingCorruption: false) {
+    func delete(timetable: TimetableModel, expectedRevision: Int? = nil) async throws {
+        try await change(timetable: timetable, clearingCorruption: false, expectedRevision: expectedRevision) {
             try self.vault.delete()
             self.accept(nil)
         }
@@ -204,8 +212,11 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         }
     }
 
-    private func change(timetable: TimetableModel, clearingCorruption: Bool, commit: () throws -> Void) async throws {
+    private func change(timetable: TimetableModel, clearingCorruption: Bool, expectedRevision: Int? = nil, verifyIdentity: Bool = false, prepare: (SchoolAccountRecord?) throws -> Void = { _ in }, commit: () throws -> Void) async throws {
         guard !isChanging else { throw SchoolAccountError.busy }
+        if let expectedRevision, expectedRevision != revision { throw SchoolAccountError.accountChanged }
+        var checkedVersion: String?
+        var checkedUsername: String?
         guard status != .loading, status != .unavailable else { throw SchoolAccountError.unavailable }
         if clearingCorruption {
             guard status == .corrupted else { throw SchoolAccountError.invalid }
@@ -219,15 +230,35 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
             catch { reject(error); throw SchoolAccountError.unavailable }
         } else {
             guard status != .corrupted else { throw SchoolAccountError.corrupted }
-            do { accept(try vault.read()) }
+            let current: SchoolAccountRecord?
+            do { current = try vault.read(); accept(current) }
             catch { reject(error); throw error }
+            if let expectedRevision, expectedRevision != revision { throw SchoolAccountError.accountChanged }
+            try prepare(current)
+            if verifyIdentity || expectedRevision != nil {
+                checkedVersion = current?.version
+                checkedUsername = current?.credential.username
+            }
         }
         invalidateAuthorization()
         isChanging = true
         defer { isChanging = false }
-        do { try await timetable.clearSessionAndCache(commit: commit) }
+        do {
+            try await timetable.clearSessionAndCache {
+                if verifyIdentity || expectedRevision != nil {
+                    let current = try self.vault.read()
+                    guard current?.version == checkedVersion, current?.credential.username == checkedUsername else {
+                        self.accept(current)
+                        throw SchoolAccountError.accountChanged
+                    }
+                }
+                try commit()
+            }
+        }
         catch TimetableModel.AccountChangeError.busy { throw SchoolAccountError.busy }
         catch TimetableModel.AccountChangeError.cleanup { throw SchoolAccountError.cleanup }
+        catch SchoolAccountError.busy { throw SchoolAccountError.busy }
+        catch SchoolAccountError.accountChanged { throw SchoolAccountError.accountChanged }
         catch {
             do { accept(try vault.read()) } catch { reject(error) }
             throw SchoolAccountError.unavailable
