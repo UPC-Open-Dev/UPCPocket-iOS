@@ -211,4 +211,30 @@ class GradesTest {
         assertEquals(1, report.select(null, null, null, null, true).rows.size)
     }
 
+    @Test fun invalidatedGuardStopsFollowingTerms() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var dataRequests = 0
+        val http = GradesHttp(HttpClient(MockEngine { request ->
+            if (request.method == HttpMethod.Get) {
+                respond(index, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            } else {
+                dataRequests++
+                started.complete(Unit)
+                release.await()
+                respond("""{"e":0,"d":{"list":[]}}""", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+            }
+        }))
+        val repo = GradesRepository(http, Clock.System)
+        val login = repo.beginLogin()
+        assertNotNull(repo.completeLogin(login, landing, cookie).value)
+        var current = true
+        val result = async { repo.syncTermsWhileCurrent(login) { current } }
+        started.await()
+        current = false
+        release.complete(Unit)
+        assertEquals(PocketError.SUPERSEDED, result.await().error)
+        assertEquals(1, dataRequests)
+    }
+
 }

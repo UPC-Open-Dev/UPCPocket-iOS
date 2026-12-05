@@ -90,10 +90,7 @@ struct LibraryLoginView: View {
                 .id(page)
                 .overlay {
                     if model.isSigningIn {
-                        ZStack {
-                            Rectangle().fill(.regularMaterial)
-                            ProgressView("正在验证图书馆账号")
-                        }
+                        VerificationOverlay(title: "正在验证图书馆账号")
                     }
                 }
             }

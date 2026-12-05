@@ -4,7 +4,8 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case grades, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
+    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
+    case grades, eStation
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -65,7 +66,7 @@ final class ServiceDirectory {
         CampusService(id: "classrooms", title: "空闲教室", subtitle: "两校区 · 校园网查询", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .study),
         CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 A、B 栋 · 离线楼层图与房号搜索", icon: "square.split.2x2", tint: .indigo, route: .floorPlan, category: .study),
-        CampusService(id: "curriculum", title: "公开培养方案", subtitle: "2025、2026 级 · 专业课程与毕业学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
+        CampusService(id: "curriculum", title: "公开培养方案", subtitle: "2024、2025、2026 级 · 专业课程与毕业学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
                       route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!), category: .life),
@@ -78,6 +79,7 @@ final class ServiceDirectory {
         web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, CampusGuideBridge.shared.academicSystem),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
+        CampusService(id: "estation", title: "e站通", subtitle: "公开办事事项与指南", icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
         web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, CampusGuideBridge.shared.guzhenkouPower),

@@ -76,8 +76,19 @@ class GradesRepository internal constructor(private val http: GradesHttp, privat
         }
     }
 
-    suspend fun syncTerms(login: GradesLogin): PocketResult<GradesReport> = pocketResult {
+    suspend fun syncTerms(login: GradesLogin): PocketResult<GradesReport> =
+        syncTermsWhileCurrent(login) { true }
+
+    suspend fun syncTermsWhileCurrent(
+        login: GradesLogin,
+        isCurrent: () -> Boolean,
+    ): PocketResult<GradesReport> = pocketResult {
+        fun checkCurrent() {
+            check(login)
+            if (!isCurrent()) fail(PocketError.SUPERSEDED)
+        }
         val attempt = lock.withLock {
+            checkCurrent()
             val current = check(login)
             if (current.busy) fail(PocketError.LOGIN_IN_PROGRESS)
             if (current.index == null) fail(PocketError.AUTH_REQUIRED)
@@ -91,7 +102,7 @@ class GradesRepository internal constructor(private val http: GradesHttp, privat
             val results = mutableListOf<GradesTermResult>()
             var expired = false
             for (term in idx.terms) {
-                lock.withLock { check(login) }
+                lock.withLock { checkCurrent() }
                 if (expired) {
                     results.add(GradesTermResult(term, GradesTermState.NOT_REQUESTED, emptyList(), null, null))
                     continue
@@ -102,20 +113,22 @@ class GradesRepository internal constructor(private val http: GradesHttp, privat
                         append("xq", term.term)
                         append("kcmc", "")
                     }
-                    val requestCookies = lock.withLock { check(login); attempt.cookies }
-                    val rows = courses(http.request(GradesEndpoint.DATA, requestCookies, now(), form), term)
-                    lock.withLock { check(login) }
+                    val requestCookies = lock.withLock { checkCurrent(); attempt.cookies }
+                    val response = http.request(GradesEndpoint.DATA, requestCookies, now(), form)
+                    lock.withLock { checkCurrent() }
+                    val rows = courses(response, term)
+                    lock.withLock { checkCurrent() }
                     results.add(GradesTermResult(term, GradesTermState.LOADED, rows, null, now()))
                 } catch (failure: PocketFailure) {
-                    lock.withLock { check(login) }
+                    lock.withLock { checkCurrent() }
                     results.add(GradesTermResult(term, GradesTermState.FAILED, emptyList(), failure.error, null))
                     if (failure.error == PocketError.AUTH_REQUIRED) {
                         expired = true
-                        lock.withLock { check(login); attempt.cookies = emptyList() }
+                        lock.withLock { checkCurrent(); attempt.cookies = emptyList() }
                     }
                 }
             }
-            lock.withLock { check(login); GradesReport(idx, results) }
+            lock.withLock { checkCurrent(); GradesReport(idx, results) }
         } finally {
             withContext(NonCancellable) {
                 lock.withLock {

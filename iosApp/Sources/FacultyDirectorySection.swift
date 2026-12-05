@@ -60,7 +60,7 @@ struct FacultyDirectorySection: View {
             StatePanel(title: "未找到教师", detail: "试试其他关键词或学院。", icon: "magnifyingglass")
         } else {
             ForEach(matches, id: \.person.facultyId) { match in
-                PocketCard {
+                PocketCard(usesGlass: false) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text(match.person.name).font(.headline)
                         Text([match.college.shortName, match.person.department, match.person.title]

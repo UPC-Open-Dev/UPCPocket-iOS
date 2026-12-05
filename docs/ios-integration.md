@@ -48,10 +48,16 @@ flowchart LR
     Kit --> Cache[iOS Caches 课表快照]
 ```
 
+## 学校账号
+
+「设置 → 学校账号」可以保存一套账号和密码。Swift 宿主用单条、禁止同步的 Keychain 项保存账密，设备解锁时可读。保存只操作本机，「已保存」表示已写入钥匙串。需要校方认证时，由业务页面开启自己的登录尝试。 [Apple 钥匙串访问级别](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly)
+
+首次保存、改密、换号和删除先关闭课表会话并清除校园课表缓存。课表索引没有可核对的学号，手机端无法证明已有缓存属于将要保存的账号。清理失败时保留原账号，隐藏旧缓存，并可在设置或下次启动时重试清理。单独退出课表会话后仍可使用已保存账号。导入课表及本机日程继续可用。 [账号状态](../iosApp/Sources/SchoolAccountModel.swift)
+
 ## 课表登录
 
 1. 由用户发起 `UpcPocket.shared.timetable.beginLogin()`。保留返回的 `TimetableLogin`，每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
-2. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。密码和验证步骤均留在校方页面。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
+2. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。用户在「填入已保存账号」上点按后，宿主才读取钥匙串，将账号和密码填入与本次业务匹配的校方 CAS 主文档。未匹配的页面可手动输入。用户在校方页确认提交，并完成验证码或二次验证。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
 3. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeLogin(login:landingUrl:cookies:)` 传入精确属于 `app.upc.edu.cn` 的项。每次尝试只开启一个交接请求。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
 4. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。网页交接前关闭时调用 `cancelLogin(login:)`，已有课表缓存可再次读取。交接开始后等待验证结果，失败时结束尝试并提供重试。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
 
@@ -94,7 +100,7 @@ func completeTimetableLogin(
 | 仓库方法 | 行为 |
 | --- | --- |
 | `timetable.cachedIndex()`、`cachedWeek(year:term:week:)` | 首屏可直接读取本地快照。`CACHE_MISSING` 表示没有匹配的缓存。 |
-| `timetable.cachedWeekForDate(date:)` | 读取覆盖该上海校园日期的完整缓存周。有多份匹配时取同步时间最新的一份。首页使用这个入口读取今日课程。 |
+| `timetable.cachedWeekForDate(date:)` | 读取覆盖所选上海校园日期的完整缓存周。多个学期都覆盖该日时，按学期日期范围及当前学期判定。选定学期同一教学周有多份时取最新一份。覆盖冲突无法消解时返回 `PROTOCOL`。 |
 | `timetable.refreshIndex()` | 使用当前会话查询学期索引，保留学期信息一致的已同步周。 |
 | `timetable.syncWeek(year:term:week:)` | 用索引中的学年和学期标识查询所选教学周。成功空周的 `meetings` 为空，且仍有七天 `dates`。 |
 | `timetable.signOut()` | 使当前会话和未完成的登录失效并清除课表缓存。返回 `nil` 表示清除成功。返回 `STORAGE` 时提示重试清除，当前进程会阻止读取此前的课表。 |
@@ -110,11 +116,11 @@ func completeTimetableLogin(
 
 ## 成绩与学分
 
-在「服务 → 学习与空间 → 成绩与学分」点「教务同步」开始授权。成绩使用独立的非持久 WebKit 会话，凭据和验证步骤由校方页面处理。宿主通过 `UpcPocket.shared.createGradesRepository()` 创建本轮仓库，将当前成绩授权页获得的业务 Cookie 交给它。共享层校验落地页、Cookie 作用域和成绩学期索引。成绩页也保留「学校成绩网页」入口。 [Android 成绩来源](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/upc/%E5%AE%98%E6%96%B9%E5%85%A5%E5%8F%A3.md#211-成绩与学分学校来源)
+在「服务 → 学习与空间 → 成绩与学分」点「教务同步」开始授权。成绩使用独立的非持久 WebKit 会话，用户可手动登录，或主动填入本机保存的学校账号，再由本人在校方页面提交并完成验证。宿主通过 `UpcPocket.shared.createGradesRepository()` 创建本轮仓库，将当前成绩授权页获得的业务 Cookie 交给它。共享层校验落地页、Cookie 作用域和成绩学期索引。成绩页也保留「学校成绩网页」入口。 [Android 成绩来源](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/upc/%E5%AE%98%E6%96%B9%E5%85%A5%E5%8F%A3.md#211-成绩与学分学校来源)
 
 `beginLogin()` 创建一次授权尝试。 `completeLogin(login:landingUrl:cookies:)` 验证该尝试并请求一次学期索引。 `syncTerms(login:)` 逐学期读取已验证索引，分别报告成功、失败和未请求。成功空学期仍保留学期状态。某学期授权失效后停止后续请求，已经取得的学期保留在本轮报告内。 `end(login:)` 撤销对应尝试。Swift 宿主还检查界面代次，丢弃已经离开的流程所返回的结果。
 
-课程和统计只保存在本次成绩流程的内存中。成绩页面退出、重新授权或清除时撤下旧结果。学期、课程性质和分段筛选可在本机执行。统计使用已取得且可核实的成绩，保留待核原因。跨进程离线快照及培养方案的个人进度依赖可核验的账号归属。 [Android 成绩统计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/grades/src/main/kotlin/com/upcpocket/app/grades/ui/GradesStatistics.kt)
+课程和统计只保存在本次成绩流程的内存中。成绩页面退出、重新授权、清除或学校账号变更时撤下旧结果；相同账号记录的普通恢复不清除结果。账号记录不证明成绩归属。学期、课程性质和分段筛选可在本机执行。统计使用已取得且可核实的成绩，保留待核原因。跨进程离线快照及培养方案的个人进度依赖可核验的账号归属。 [Android 成绩统计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/grades/src/main/kotlin/com/upcpocket/app/grades/ui/GradesStatistics.kt)
 
 ## 离线 V3 课表导入
 
@@ -127,6 +133,14 @@ func completeTimetableLogin(
 ## 校园通讯录与服务入口
 
 XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选，跨字段词匹配委托 Core；公开入口和场馆指引通过窄桥读取 Core 固定字符串，URL 构造和打开行为仍由 Swift 处理。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
+
+## e站通公开目录与指南
+
+从「服务 → 校务与成长 → e站通」可按事项名称和部门搜索、翻页和查看公开办事指南。指南按校方提供的信息展示说明、所需材料、办理时间地点和收费。实际办理使用系统浏览页打开固定校方门户。 [学校 e站通](https://service.upc.edu.cn/) · [Android 公开协议](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalHttp.kt#L89-L144)
+
+- `UpcPocket.shared.eStation.loadCatalog()` 返回 `PocketResult<EStationCatalog>`。页内搜索使用快照的 `search(keyword:page:)`，按名称和部门匹配，每页 20 项。搜索和翻页读取当前内存目录。空目录与请求失败各有结果，刷新失败时可继续浏览上次成功加载的目录。
+- `eStation.loadGuide(catalog:rowKey:)` 按所选快照行读取指南。共享层校验返回的事项编号，并将重号或名称不一致标作可能歧义。指南里的外部主机只供参考，办理按钮使用 `eStation.officialPortalUrl`。
+- 目录和指南均使用匿名 HTTPS 请求，数据只保留在当次页面。需要校方授权或交互时，用户可在学校网页继续。Swift 在请求过期后丢弃对应结果。 [原生页面](../iosApp/Sources/EStationView.swift) · [共享协议测试](../shared/src/commonTest/kotlin/com/upcpocket/shared/estation/EStationRepositoryTest.kt)
 
 ## 宿舍电量
 

@@ -5,6 +5,7 @@ import UPCPocketKit
 @MainActor
 struct UPCPocketApp: App {
     @State private var timetable = TimetableModel(service: SchoolKitService())
+    @State private var schoolAccount = SchoolAccountModel()
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
@@ -20,6 +21,7 @@ struct UPCPocketApp: App {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
                            power: power, library: library, imported: imported)
                 .environment(\.appearance, appearance)
+                .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
         }
     }
@@ -59,11 +61,13 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, grades, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL)
+    case settings, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL)
+    case grades, eStation
 }
 
 struct CampusRootView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(SchoolAccountModel.self) private var schoolAccount
     let timetable: TimetableModel
     let classrooms: ClassroomModel
     let services: ServiceDirectory
@@ -104,7 +108,7 @@ struct CampusRootView: View {
         }
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.accent.color)
-        .task { await timetable.restore() }
+        .task { schoolAccount.restore(); await timetable.restore() }
         .task {
             imported.restore()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
@@ -119,6 +123,7 @@ struct CampusRootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            schoolAccount.restore()
             planner.reconcile()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             Task { await timetable.loadToday(on: CampusClock.day(.now)) }
@@ -155,6 +160,8 @@ struct CampusRootView: View {
                         LibraryBranchesView(model: library) { browser.open($0) }
                     case .power(let portal):
                         PowerView(model: power, officialURL: portal) { browser.open(portal) }
+                    case .eStation:
+                        EStationView { url in browser.open(url) }
                     }
                 }
         }
@@ -208,6 +215,8 @@ struct CampusRootView: View {
             path.append(.library)
         case .power(let portal):
             path.append(.power(portal))
+        case .eStation:
+            path.append(.eStation)
         case .web(let url):
             browser.open(url)
         }
@@ -226,23 +235,26 @@ private struct CampusSidebar: View {
                 Text("UPCPocket").font(.headline).accessibilityAddTraits(.isHeader)
             }
             .padding(.bottom, 14)
-            ForEach(CampusDestination.allCases) { item in
-                let selected = selection == item
-                Button {
-                    select(item)
-                } label: {
-                    Label(item.title, systemImage: selected ? item.selectedIcon : item.icon)
-                        .font(.body.weight(selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? appearance.accent.color : Color.primary)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                        .background(selected ? appearance.accent.color.opacity(0.16) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 13))
-                        .contentShape(Rectangle())
+            VStack(spacing: 9) {
+                ForEach(CampusDestination.allCases) { item in
+                    let selected = selection == item
+                    Button {
+                        select(item)
+                    } label: {
+                        Label(item.title, systemImage: selected ? item.selectedIcon : item.icon)
+                            .font(.body.weight(selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? appearance.accent.color : Color.primary)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                            .background(selected ? appearance.accent.color.opacity(0.16) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 13))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
+            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 18), fallback: .clear))
             Spacer(minLength: 12)
         }
         .padding(.horizontal, 12)
@@ -257,8 +269,6 @@ private struct CampusTabBar: View {
     @Environment(\.appearance) private var appearance
     let selection: CampusDestination
     let select: (CampusDestination) -> Void
-
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         HStack(spacing: 3) {
@@ -288,13 +298,7 @@ private struct CampusTabBar: View {
         }
         .padding(5)
         .frame(maxWidth: 480)
-        .background {
-            if !appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) {
-                Capsule().fill(PocketStyle.card)
-            } else {
-                Capsule().fill(.regularMaterial)
-            }
-        }
+        .modifier(PocketSurface(shape: Capsule()))
         .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08)) }
         .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
         .accessibilityElement(children: .contain)

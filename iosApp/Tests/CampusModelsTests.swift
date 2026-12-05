@@ -28,6 +28,17 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertNil(index.activeWeek(on: "2026-01-19"))
     }
 
+    func testHomeNaturalWeekAndMergedOrder() {
+        XCTAssertEqual(HomeDateWindow.days(containing: "2026-12-02"),
+                       ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"])
+        XCTAssertEqual(HomeDateWindow.days(containing: "2026-12-07").first, "2026-12-07")
+        let course = CourseMeeting(id: "a", name: "课程", day: "2026-12-02", firstPeriod: 1, lastPeriod: 1, location: nil, teacher: nil, weeks: "")
+        let item = PlannerItem(title: "日程", scheduledAt: instant("2026-12-02T02:00:00Z"))
+        let rows = HomeAgendaRow.sorted(courses: [course], items: [item], time: { _ in BellTime(startsAt: "09:00", endsAt: "09:50") })
+        XCTAssertEqual(rows.map(\.id), ["course-a", "item-\(item.id)"])
+        XCTAssertTrue(HomeDateWindow.days(containing: "bad").isEmpty)
+    }
+
     func testWeekLayoutThresholdAndAccessibility() {
         XCTAssertFalse(WeekLayout.usesColumns(width: 279, accessibilitySize: false))
         XCTAssertTrue(WeekLayout.usesColumns(width: 280, accessibilitySize: false))
@@ -144,6 +155,129 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(model.today.value?.selection.number, 1)
     }
 
+    func testHomeReadDiscardsLateDateAndSignOutResults() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.nextTodayRead = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return .success(self.week())
+        }
+        let old = Task { await model.refreshHome(on: "2025-09-01") }
+        for await _ in entered.stream {}
+        service.today = .success(week(2))
+        await model.loadHome(on: "2025-09-08")
+        release.continuation.finish()
+        await old.value
+        XCTAssertEqual(model.homeDay, "2025-09-08")
+        XCTAssertEqual(model.home.value?.selection.number, 2)
+        XCTAssertEqual(model.today.value?.selection.number, 1)
+        XCTAssertEqual(model.selection, selection)
+        XCTAssertEqual(service.loginCount, 0)
+        XCTAssertEqual(service.syncCount, 0)
+
+        let entered2 = AsyncStream<Void>.makeStream()
+        let release2 = AsyncStream<Void>.makeStream()
+        service.nextTodayRead = {
+            entered2.continuation.finish()
+            for await _ in release2.stream {}
+            return .success(self.week())
+        }
+        let pending = Task { await model.loadHome(on: "2025-09-01") }
+        for await _ in entered2.stream {}
+        await model.signOut()
+        release2.continuation.finish()
+        await pending.value
+        XCTAssertNil(model.home.value)
+        XCTAssertNil(model.homeDay)
+    }
+
+    func testHomeRefreshRecoversIndexWithoutChangingSelectedWeek() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        service.indexResult = .failure(.storage)
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        service.indexResult = .success(index)
+        await model.refreshHome(on: "2025-09-01")
+        XCTAssertEqual(model.home.value?.selection.number, 1)
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(service.loginCount, 0)
+        XCTAssertEqual(service.syncCount, 0)
+    }
+
+    func testHomeIndexRefreshDiscardsOlderFailureAfterNewerSuccess() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        service.indexResult = .failure(.storage)
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.nextIndexRead = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return .failure(.storage)
+        }
+        let old = Task { await model.refreshHome(on: "2025-09-01") }
+        for await _ in entered.stream {}
+        service.indexResult = .success(index)
+        await model.refreshHome(on: "2025-09-08")
+        release.continuation.finish()
+        await old.value
+        XCTAssertNotNil(model.index.value)
+        XCTAssertEqual(model.homeDay, "2025-09-08")
+        XCTAssertNotNil(model.home.value)
+        XCTAssertEqual(service.loginCount, 0)
+        XCTAssertEqual(service.syncCount, 0)
+    }
+
+    func testHomeIndexRefreshContinuesWithLatestDay() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        service.indexResult = .failure(.storage)
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.nextIndexRead = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return .success(self.index)
+        }
+        let pending = Task { await model.refreshHome(on: "2025-09-01") }
+        for await _ in entered.stream {}
+        await model.loadHome(on: "2025-09-08")
+        service.today = .success(week(2))
+        release.continuation.finish()
+        await pending.value
+        XCTAssertEqual(model.homeDay, "2025-09-08")
+        XCTAssertEqual(model.home.value?.selection.number, 2)
+        XCTAssertEqual(service.loginCount, 0)
+        XCTAssertEqual(service.syncCount, 0)
+    }
+
+    func testHomeCleanupFailureIsNotLoadingAndAgendaKeepsItsDate() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        await model.loadHome(on: "2025-09-01")
+        service.signOutResult = .failure(.storage)
+        await model.signOut()
+        await model.loadHome(on: "2025-09-02")
+        XCTAssertEqual(model.session, .cleanupRequired)
+        if case .failed(.storage) = model.home {} else { XCTFail("Cleanup failure must not appear as loading") }
+        XCTAssertNil(model.home.value)
+        let selected = HomeAgendaDay(day: "2025-09-02")
+        let summary = HomeAgendaDay(day: "2025-09-01")
+        XCTAssertEqual(selected.day, "2025-09-02")
+        XCTAssertEqual(summary.day, "2025-09-01")
+        let item = PlannerItem(title: "日程", scheduledAt: instant("2025-09-02T02:00:00Z"))
+        let editor = PlannerEditorState(item: item, day: selected.day)
+        XCTAssertEqual(editor.item?.id, item.id)
+        XCTAssertEqual(editor.day, selected.day)
+    }
+
     func testExplicitLoginCancelAndLoginThenSyncAndSignOut() async {
         let service = FakeTimetable(index: index, today: week(), selected: week())
         let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
@@ -214,6 +348,8 @@ final class CampusModelsTests: XCTestCase {
 @MainActor
 private final class FakeTimetable: TimetableService {
     let info: SchoolIndex
+    var indexResult: Result<SchoolIndex, PocketIssue>
+    var nextIndexRead: (() async -> Result<SchoolIndex, PocketIssue>)?
     var today: Result<SchoolWeek, PocketIssue>
     var nextTodayRead: (() async -> Result<SchoolWeek, PocketIssue>)?
     var selected: Result<SchoolWeek, PocketIssue>
@@ -221,10 +357,14 @@ private final class FakeTimetable: TimetableService {
     var cancelCount = 0
     var syncCount = 0
     var signOutCount = 0
+    var signOutResult: Result<Void, PocketIssue> = .success(())
     init(index: SchoolIndex, today: SchoolWeek, selected: SchoolWeek) {
-        info = index; self.today = .success(today); self.selected = .success(selected)
+        info = index; indexResult = .success(index); self.today = .success(today); self.selected = .success(selected)
     }
-    func cachedIndex() async -> Result<SchoolIndex, PocketIssue> { .success(info) }
+    func cachedIndex() async -> Result<SchoolIndex, PocketIssue> {
+        if let read = nextIndexRead { nextIndexRead = nil; return await read() }
+        return indexResult
+    }
     func cachedWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { selected }
     func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> {
         if let read = nextTodayRead {
@@ -238,7 +378,7 @@ private final class FakeTimetable: TimetableService {
         loginCount += 1
         return .success(SchoolLogin(url: URL(string: "https://example.test")!, allowsNavigation: { _ in true }, isLandingPage: { $0 == "https://example.test/landing" }, complete: { _, _ in .success(self.info) }, cancel: { self.cancelCount += 1 }))
     }
-    func signOut() async -> Result<Void, PocketIssue> { signOutCount += 1; return .success(()) }
+    func signOut() async -> Result<Void, PocketIssue> { signOutCount += 1; return signOutResult }
     func time(for period: Int) -> BellTime? { nil }
 }
 

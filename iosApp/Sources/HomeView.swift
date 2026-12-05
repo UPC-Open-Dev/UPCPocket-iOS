@@ -5,7 +5,7 @@ struct HomeView: View {
     let timetable: TimetableModel
     let imported: ImportedTimetableStore
     @AppStorage("timetable.showImported") private var showImported = false
-    private var useImported: Bool { showImported && imported.hasImportedTimetable }
+    private var useImported: Bool { showImported }
     let classrooms: ClassroomModel
     let planner: LocalPlanner
     let services: ServiceDirectory
@@ -18,7 +18,10 @@ struct HomeView: View {
 
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var courseDetail: CourseMeeting?
-    @State private var showAgenda = false
+    @State private var agendaDay: HomeAgendaDay?
+    @State private var plannerEditor: PlannerEditorState?
+    @State private var selectedDay: String?
+    @State private var previousToday: String?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -30,7 +33,7 @@ struct HomeView: View {
                         if geometry.size.width >= 720 && !textSize.isAccessibilitySize {
                             HStack(alignment: .top, spacing: 16) {
                                 VStack(spacing: 16) {
-                                    today(day: day, now: context.date)
+                                    today(day: selectedDay ?? day, realToday: day, now: context.date)
                                     agenda(day: day)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -43,7 +46,7 @@ struct HomeView: View {
                             }
                         } else {
                             teachingWeek(day: day)
-                            today(day: day, now: context.date)
+                            today(day: selectedDay ?? day, realToday: day, now: context.date)
                             agenda(day: day)
                             favorites
                             campusOverview
@@ -52,9 +55,28 @@ struct HomeView: View {
                 }
             }
             .task(id: day) { await timetable.loadToday(on: day) }
-            .onChange(of: day) { _, _ in courseDetail = nil }
-            .sheet(isPresented: $showAgenda) {
-                PlannerAgendaSheet(planner: planner, day: day)
+            .onChange(of: day, initial: true) { _, newDay in
+                let days = HomeDateWindow.days(containing: newDay)
+                if selectedDay == nil || selectedDay == previousToday || !days.contains(selectedDay ?? "") {
+                    selectedDay = newDay
+                }
+                previousToday = newDay
+                courseDetail = nil
+            }
+            .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
+                if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
+            }
+            .onChange(of: selectedDay) { _, _ in courseDetail = nil }
+            .onChange(of: showImported) { _, _ in courseDetail = nil }
+            .onChange(of: imported.revision) { _, _ in courseDetail = nil }
+            .onChange(of: timetable.cacheRevision) { _, _ in courseDetail = nil }
+            .sheet(item: $agendaDay) { selection in
+                PlannerAgendaSheet(planner: planner, day: selection.day)
+            }
+            .sheet(item: $plannerEditor) { state in
+                PlannerEditor(model: planner, state: state)
+                    .environment(\.calendar, CampusClock.calendar)
+                    .environment(\.timeZone, CampusClock.timeZone)
             }
         }
         .navigationTitle("首页")
@@ -62,7 +84,7 @@ struct HomeView: View {
             CourseDetailView(course: course, time: timetable.time(for: course))
         }
         .onChange(of: timetable.session) { _, session in
-            if session == .clearing || session == .cleanupRequired { courseDetail = nil }
+            if session.isChanging || session == .cleanupRequired { courseDetail = nil }
         }
     }
 
@@ -169,71 +191,110 @@ struct HomeView: View {
         }
     }
 
-    private func today(day: String, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("今日课程", action: "打开课表") { navigate(.timetable) }
-            if useImported {
-                if let importedWeek = imported.week(on: day) {
-                    if importedWeek.courses(on: day).isEmpty {
-                        StatePanel(title: "今天无课", detail: "手动导入 · 第 \(importedWeek.selection.number) 周", icon: "calendar.badge.checkmark")
-                    } else {
-                        courseList(importedWeek, day: day, now: now)
+    private func today(day: String, realToday: String, now: Date) -> some View {
+        let week = useImported ? imported.week(on: day) : (!timetable.session.isChanging && timetable.session != .cleanupRequired && timetable.homeDay == day ? timetable.home.value : nil)
+        let courses = week?.courses(on: day) ?? []
+        let items = planner.items(on: day)
+        let rows = HomeAgendaRow.sorted(courses: courses, items: items, time: timetable.time(for:))
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeading("当天安排", action: "打开课表") { navigate(.timetable) }
+            ScrollView(.horizontal) {
+                HStack(spacing: 5) {
+                    ForEach(HomeDateWindow.days(containing: realToday), id: \.self) { date in
+                        Button { selectedDay = date } label: {
+                            TimetableDayLabel(day: date, selected: date == day)
+                                .padding(.horizontal, 4).frame(minWidth: 43, minHeight: 49)
+                                .background(date == day ? appearance.accent.color.opacity(0.17) : PocketStyle.card,
+                                            in: RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain)
                     }
-                } else {
-                    StatePanel(title: "暂无今日课表", detail: "今天不在已导入的学期范围内。", icon: "calendar")
                 }
-            } else {
-                switch timetable.today {
-                case .ready(let week) where timetable.todayDay == day:
-                    if week.courses(on: day).isEmpty {
-                        StatePanel(title: "今天无课", detail: "本机缓存 · 第 \(week.selection.number) 周", icon: "calendar.badge.checkmark")
-                    } else {
-                        courseList(week, day: day, now: now)
+            }.scrollIndicators(.hidden)
+            HStack {
+                if day != realToday { Button("回今天") { selectedDay = realToday } }
+                Spacer()
+                Button("管理日程") { agendaDay = HomeAgendaDay(day: day) }
+            }.font(.subheadline)
+            if !useImported {
+                Button {
+                    courseDetail = nil
+                    Task {
+                        guard !useImported, (selectedDay ?? realToday) == day else { return }
+                        await timetable.refreshHome(on: day)
                     }
-                case .failed(let issue) where timetable.todayDay == nil || timetable.todayDay == day:
-                    StatePanel(
-                        title: issue == .cacheMissing ? "暂无今日课表" : issue.title,
-                        detail: issue == .cacheMissing ? "同步今天所在教学周后，这里会显示课程。" : issue.detail,
-                        icon: "calendar",
-                        actionLabel: timetable.session == .cleanupRequired ? "打开设置" : "前往课表"
-                    ) {
-                        if timetable.session == .cleanupRequired { openSettings() } else { navigate(.timetable) }
+                } label: {
+                    Label("刷新课表缓存", systemImage: "arrow.clockwise")
+                }
+                .font(.subheadline)
+                .disabled(timetable.session.isChanging || timetable.session == .cleanupRequired || timetable.index.isLoading)
+            }
+            if useImported && !imported.hasRestored {
+                BusyPanel(title: "正在读取导入课表")
+            } else if useImported && !imported.hasImportedTimetable {
+                StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请前往课表重新导入或切换来源。", icon: "calendar", actionLabel: "去课表") { navigate(.timetable) }
+            } else if useImported && week == nil {
+                StatePanel(title: imported.loadIssue == nil ? "这一天不在已导入的学期内" : "导入课表读取失败", detail: imported.loadIssue ?? "手动导入", icon: "calendar", actionLabel: "查看课表") { navigate(.timetable) }
+            } else if !useImported && week == nil {
+                homeStatus(day: day)
+            }
+            if let issue = planner.storageIssue {
+                StatePanel(title: "本机日程读取失败", detail: issue, icon: "exclamationmark.circle")
+            }
+            if let week {
+                Label("\(week.isImported ? "手动导入" : "本机缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))", systemImage: "internaldrive")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if rows.isEmpty && planner.storageIssue == nil {
+                Text(week == nil ? "没有本机个人日程。" : "当天没有安排。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else if !rows.isEmpty {
+                PocketCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(rows) { row in
+                            switch row {
+                            case .course(let course, _):
+                                Button { courseDetail = course } label: {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        if day == realToday, let time = timetable.time(for: course),
+                                           let start = time.startMinute, let end = time.endMinute,
+                                           CampusClock.minuteOfDay(now) >= start && CampusClock.minuteOfDay(now) < end {
+                                            courseStatus("上课中", color: .green)
+                                        } else if day == realToday && course.id == week?.nextCourse(at: now, time: timetable.time(for:))?.id {
+                                            courseStatus("下一节课", color: appearance.accent.color)
+                                        }
+                                        Text("课程").font(.caption).foregroundStyle(.secondary)
+                                        CourseRow(course: course, time: timetable.time(for: course))
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            case .item(let item, _):
+                                Button { plannerEditor = PlannerEditorState(item: item, day: day) } label: {
+                                    HStack {
+                                        VStack(alignment: .leading) {
+                                            Text("个人日程").font(.caption).foregroundStyle(.secondary)
+                                            Text(item.title).strikethrough(item.isCompleted)
+                                        }
+                                        Spacer()
+                                        if let date = item.scheduledAt { Text(CampusClock.clockLabel(date)).monospacedDigit() }
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                            }
+                        }
                     }
-                default:
-                    BusyPanel(title: timetable.session == .clearing ? "正在清除课表" : "正在读取今日课表")
                 }
             }
         }
     }
 
-    private func courseList(_ week: SchoolWeek, day: String, now: Date) -> some View {
-        let minute = CampusClock.minuteOfDay(now)
-        let next = week.nextCourse(at: now, time: timetable.time(for:))
-        return PocketCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("\(week.isImported ? "手动导入" : "本机缓存") · 第 \(week.selection.number) 周", systemImage: "internaldrive")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ForEach(week.courses(on: day)) { course in
-                    let time = timetable.time(for: course)
-                    Divider()
-                    Button {
-                        courseDetail = course
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            if let time, let start = time.startMinute, let end = time.endMinute,
-                               minute >= start && minute < end {
-                                courseStatus("上课中", color: .green)
-                            } else if course.id == next?.id {
-                                courseStatus("下一节课", color: appearance.accent.color)
-                            }
-                            CourseRow(course: course, time: time)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+    @ViewBuilder private func homeStatus(day: String) -> some View {
+        if timetable.session == .cleanupRequired {
+            StatePanel(title: "课表缓存清理失败", detail: "请打开设置重试清除校园课表缓存。本机日程仍可查看。", icon: "exclamationmark.circle", actionLabel: "打开设置") { openSettings() }
+        } else if timetable.session.isChanging {
+            BusyPanel(title: "正在切换课表会话")
+        } else if case .failed(let issue) = timetable.home, timetable.homeDay == day {
+            let outside = issue == .cacheMissing && timetable.index.value != nil && timetable.index.value?.activeWeek(on: day) == nil
+            StatePanel(title: outside ? "这一天不在已缓存学期内" : (issue == .cacheMissing ? "这一天的课表尚未同步" : "本机课表读取失败"), detail: issue == .cacheMissing ? "课程缓存不可用，本机日程仍可查看。" : issue.detail, icon: "calendar", actionLabel: "去课表") { navigate(.timetable) }
+        } else {
+            BusyPanel(title: "正在读取课表")
         }
     }
 
@@ -250,7 +311,7 @@ struct HomeView: View {
             .filter { !$0.isCompleted }
         let minutes = planner.focusedMinutes(on: day)
         return VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("个人日程", action: "管理") { showAgenda = true }
+            sectionHeading("个人日程", action: "管理") { agendaDay = HomeAgendaDay(day: day) }
             PocketCard {
                 VStack(alignment: .leading, spacing: 10) {
                     if items.isEmpty {
@@ -411,4 +472,39 @@ struct PlannerAgendaSheet: View {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
     }
+}
+
+// The home window follows the Shanghai calendar, independently of teaching weeks.
+enum HomeDateWindow {
+    static func days(containing day: String) -> [String] {
+        guard let date = CampusClock.date(day) else { return [] }
+        let weekday = CampusClock.calendar.component(.weekday, from: date)
+        let offset = (weekday + 5) % 7
+        guard let monday = CampusClock.calendar.date(byAdding: .day, value: -offset, to: date) else { return [] }
+        return (0..<7).compactMap { CampusClock.calendar.date(byAdding: .day, value: $0, to: monday).map(CampusClock.day) }
+    }
+}
+
+enum HomeAgendaRow: Identifiable {
+    case course(CourseMeeting, Int)
+    case item(PlannerItem, Int)
+    var id: String {
+        switch self {
+        case .course(let course, _): return "course-\(course.id)"
+        case .item(let item, _): return "item-\(item.id)"
+        }
+    }
+    var minute: Int {
+        switch self { case .course(_, let value), .item(_, let value): return value }
+    }
+    static func sorted(courses: [CourseMeeting], items: [PlannerItem], time: (CourseMeeting) -> BellTime?) -> [Self] {
+        let rows = courses.map { Self.course($0, time($0)?.startMinute ?? Int.max) }
+            + items.map { Self.item($0, $0.scheduledAt.map(CampusClock.minuteOfDay) ?? Int.max) }
+        return rows.sorted { ($0.minute, $0.id) < ($1.minute, $1.id) }
+    }
+}
+
+struct HomeAgendaDay: Identifiable {
+    let day: String
+    var id: String { day }
 }

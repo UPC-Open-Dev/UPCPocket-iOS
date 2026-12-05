@@ -31,8 +31,7 @@ struct TaskReminderPlan {
         })
         let obsolete = existing.keys.filter { !matching.contains($0) }
         var candidates = reminders.filter { !matching.contains(prefix + $0.id.uuidString) }
-        if let preferredID, obsolete.contains(prefix + preferredID.uuidString),
-           let index = candidates.firstIndex(where: { $0.id == preferredID }) {
+        if let preferredID, let index = candidates.firstIndex(where: { $0.id == preferredID }) {
             let preferred = candidates.remove(at: index)
             candidates.insert(preferred, at: 0)
         }
@@ -42,10 +41,33 @@ struct TaskReminderPlan {
 }
 
 @MainActor
+final class TaskReminderUpdateQueue {
+    private var lastUpdate: (id: UUID, task: Task<Set<UUID>, Never>)?
+
+    func enqueue(_ operation: @escaping @MainActor () async -> Set<UUID>) -> Task<Set<UUID>, Never> {
+        let previous = lastUpdate?.task
+        let update = Task {
+            _ = await previous?.value
+            return await operation()
+        }
+        lastUpdate = (UUID(), update)
+        return update
+    }
+
+    func settledSchedule() async -> Set<UUID> {
+        while let current = lastUpdate {
+            let result = await current.task.value
+            if lastUpdate?.id == current.id { return result }
+        }
+        return []
+    }
+}
+
+@MainActor
 enum TaskReminders {
     private static let center = UNUserNotificationCenter.current()
     private static let presenter = TaskReminderPresenter()
-    private static var lastUpdate: Task<Set<UUID>, Never>?
+    private static let updates = TaskReminderUpdateQueue()
     private static let prefix = "upcpocket.task.active."
 
     static func installPresenter() {
@@ -61,13 +83,13 @@ enum TaskReminders {
             guard !item.isCompleted, let date = item.reminderAt, date <= now else { return nil }
             return prefix + item.id.uuidString
         })
-        let previous = lastUpdate
-        let update = Task {
-            _ = await previous?.value
-            return await synchronize(reminders, deliveredToKeep: deliveredToKeep, requestPermission: requestPermission, preferredID: preferredID)
+        return updates.enqueue {
+            await synchronize(reminders, deliveredToKeep: deliveredToKeep, requestPermission: requestPermission, preferredID: preferredID)
         }
-        lastUpdate = update
-        return update
+    }
+
+    static func settledSchedule() async -> Set<UUID> {
+        await updates.settledSchedule()
     }
 
     private static func synchronize(

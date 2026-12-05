@@ -11,7 +11,7 @@ struct GradesAttempt: Identifiable {
     let id = UUID()
     let web: SchoolLogin
     let verify: @MainActor (String, [HTTPCookie]) async -> Result<Void, PocketIssue>
-    let sync: @MainActor () async -> Result<GradesReport, PocketIssue>
+    let sync: @MainActor (@escaping @Sendable () -> Bool) async -> Result<GradesReport, PocketIssue>
     let end: @MainActor () async -> Void
 }
 
@@ -44,9 +44,11 @@ struct GradesKitService: GradesService {
                     guard verified.value != nil else { return .failure(PocketIssue(sharedCode: verified.error?.name)) }
                     return .success(())
                 } catch { return .failure(.unexpected) }
-            }, sync: {
+            }, sync: { isCurrent in
                 do {
-                    let result = try await repo.syncTerms(login: login)
+                    let result = try await repo.syncTermsWhileCurrent(
+                        login: login, isCurrent: { KotlinBoolean(bool: isCurrent()) }
+                    )
                     guard let report = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
                     return .success(report)
                 } catch { return .failure(.unexpected) }
@@ -59,6 +61,11 @@ struct GradesKitService: GradesService {
 final class GradesModel {
     private let service: any GradesService
     private var generation = 0
+    private var accountRevision: Int?
+    private var accountState: (@MainActor () -> (revision: Int, changing: Bool))?
+    private var tokenProvider: (@MainActor () -> SchoolAccountAuthorizationToken?)?
+    private var accountToken: SchoolAccountAuthorizationToken?
+    private var attemptToken: SchoolAccountAuthorizationToken?
     private var activeAttempt: GradesAttempt?
     private var verified: (id: UUID, generation: Int)?
     private(set) var attempt: GradesAttempt?
@@ -67,15 +74,53 @@ final class GradesModel {
     private(set) var busy = false
     private(set) var filterGeneration = 0
 
+    // Presentation reads must not mutate state or end an attempt during View.body.
+    private var accountAllowsPresentation: Bool {
+        guard let accountState else { return true }
+        let state = accountState()
+        return !state.changing && state.revision == accountRevision && (accountToken?.isValid() ?? true)
+    }
+
+    var presentedAttempt: GradesAttempt? { accountAllowsPresentation ? attempt : nil }
+    var presentedReport: GradesReport? { accountAllowsPresentation ? report : nil }
+
     init(service: (any GradesService)? = nil) { self.service = service ?? GradesKitService() }
 
+    func bindAccountState(
+        _ state: @escaping @MainActor () -> (revision: Int, changing: Bool),
+        token: (@MainActor () -> SchoolAccountAuthorizationToken?)? = nil
+    ) {
+        accountState = state
+        tokenProvider = token
+        let current = state()
+        observeAccountRevision(current.revision)
+        if current.changing { clear() }
+    }
+
+    private func accountIsCurrent() -> Bool {
+        guard accountAllowsPresentation else {
+            clear()
+            return false
+        }
+        return true
+    }
+
+    func observeAccountRevision(_ revision: Int) {
+        if let previous = accountRevision, previous != revision { clear() }
+        accountRevision = revision
+    }
+
     func start() async {
-        guard !busy, attempt == nil else { return }
+        guard accountIsCurrent(), !busy, attempt == nil else { return }
         clear()
+        guard let token = tokenProvider?() ?? (tokenProvider == nil ? SchoolAccountAuthorizationToken() : nil),
+              token.isValid() else { return }
+        accountToken = token
+        attemptToken = SchoolAccountAuthorizationToken()
         let current = generation
         busy = true
         let result = await service.begin()
-        guard current == generation else {
+        guard current == generation, accountIsCurrent() else {
             if case .success(let stale) = result { await stale.end() }
             return
         }
@@ -87,11 +132,11 @@ final class GradesModel {
     }
 
     func complete(id: UUID, landing: String, cookies: [HTTPCookie]) async {
-        guard let activeAttempt, activeAttempt.id == id, attempt?.id == id, !busy else { return }
+        guard accountIsCurrent(), let activeAttempt, activeAttempt.id == id, attempt?.id == id, !busy else { return }
         let current = generation
         busy = true
         let result = await activeAttempt.verify(landing, cookies)
-        guard current == generation, self.activeAttempt?.id == id else { return }
+        guard current == generation, accountIsCurrent(), self.activeAttempt?.id == id else { return }
         switch result {
         case .success:
             verified = (id, current)
@@ -106,16 +151,18 @@ final class GradesModel {
     }
 
     func sheetDismissed(id: UUID) async {
-        guard let verified, verified.id == id, verified.generation == generation,
-              let activeAttempt, activeAttempt.id == id else { return }
+        guard accountIsCurrent(), let verified, verified.id == id, verified.generation == generation,
+              let activeAttempt, activeAttempt.id == id,
+              let accountToken, let attemptToken else { return }
+        guard accountToken.isValid(), attemptToken.isValid() else { clear(); return }
         self.verified = nil
         let current = generation
-        let result = await activeAttempt.sync()
-        guard current == generation, self.activeAttempt?.id == activeAttempt.id else { return }
+        let result = await activeAttempt.sync { accountToken.isValid() && attemptToken.isValid() }
+        guard current == generation, accountIsCurrent(), self.activeAttempt?.id == activeAttempt.id else { return }
         self.activeAttempt = nil
         busy = false
         await activeAttempt.end()
-        guard current == generation else { return }
+        guard current == generation, accountIsCurrent() else { return }
         switch result {
         case .success(let value): report = value; filterGeneration += 1
         case .failure(let error): issue = error
@@ -124,6 +171,9 @@ final class GradesModel {
 
     func clear() {
         generation += 1
+        attemptToken?.invalidate()
+        attemptToken = nil
+        accountToken = nil
         let old = activeAttempt
         activeAttempt = nil
         attempt = nil

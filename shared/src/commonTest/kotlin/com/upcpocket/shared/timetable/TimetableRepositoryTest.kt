@@ -106,6 +106,38 @@ class TimetableRepositoryTest {
     }
 
     @Test
+    fun cachedDateCoverageResolvesTermsAndRejectsAmbiguityWithoutNetworkOrWrites() = runTest {
+        var requests = 0
+        withSchoolMock(handler = { requests++; error("Unexpected network request") }) { http ->
+            val cache = TestTimetableCache()
+            val repo = TimetableRepository(http, cache, testClock)
+            val firstTerm = TimetableTerm("2026-2027", "1", "第一学期", "2026-09-06", 18)
+            val secondTerm = TimetableTerm("2026-2027", "2", "第二学期", "2026-09-06", 18)
+            val laterTerm = secondTerm.copy(startDate = "2027-02-01")
+            val first = TimetableWeek(firstTerm, 1, listOf("2026-09-06", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10", "2026-09-11", "2026-09-12"), emptyList(), 1)
+            val adjacent = first.copy(week = 2, dates = listOf("2026-09-13", "2026-09-14", "2026-09-15", "2026-09-16", "2026-09-17", "2026-09-18", "2026-09-19"))
+            val other = first.copy(term = secondTerm, fetchedAtEpochMillis = 2)
+            val index = TimetableIndex(listOf(firstTerm, secondTerm), null, null, 0)
+            suspend fun check(snapshot: TimetableSnapshot, expected: TimetableWeek?, error: PocketError? = null) {
+                cache.replace(snapshot)
+                val result = repo.cachedWeekForDate("2026-09-07")
+                assertEquals(expected, result.value)
+                assertEquals(error, result.error)
+                assertEquals(snapshot, cache.read())
+            }
+            check(TimetableSnapshot(index, listOf(first, adjacent)), first)
+            check(TimetableSnapshot(index, listOf(first, first.copy(week = 2))), null, PocketError.PROTOCOL)
+            check(TimetableSnapshot(index, listOf(first, other)), null, PocketError.PROTOCOL)
+            check(TimetableSnapshot(index.copy(currentTerm = firstTerm), listOf(first, other)), first)
+            check(TimetableSnapshot(index, listOf(first, other.copy(term = laterTerm))), first)
+            check(TimetableSnapshot(index, listOf(first.copy(fetchedAtEpochMillis = 2), first)), first.copy(fetchedAtEpochMillis = 2))
+            check(TimetableSnapshot(index, listOf(first, first.copy(dates = first.dates.reversed()))), null, PocketError.PROTOCOL)
+            assertEquals(PocketError.CACHE_MISSING, repo.cachedWeekForDate("2026-10-01").error)
+            assertEquals(0, requests)
+        }
+    }
+
+    @Test
     fun validEmptyWeekSurvivesProtocolFailureAndServerExpiry() = runTest {
         var weekResponse = TIMETABLE_WEEK_FIXTURE.replace(
             Regex("\\{\"c_2\":.*?\\]\\}", RegexOption.DOT_MATCHES_ALL),

@@ -40,6 +40,18 @@ struct SettingsView: View {
                 }
 
                 PocketCard {
+                    NavigationLink {
+                        SchoolAccountView(timetable: timetable)
+                    } label: {
+                        HStack {
+                            heading("学校账号", icon: "person.badge.key", color: appearance.accent.color)
+                            Spacer()
+                            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+
+                PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("课表会话", icon: "person.crop.circle", color: appearance.accent.color)
                         LabeledContent("状态", value: timetable.session.description)
@@ -59,7 +71,7 @@ struct SettingsView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("已同步的教学周保存在本机。退出登录后会清除这些课程。")
+                        Text("已同步的教学周保存在本机。退出登录后会清除这些课程，保存的学校账号不会删除。")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

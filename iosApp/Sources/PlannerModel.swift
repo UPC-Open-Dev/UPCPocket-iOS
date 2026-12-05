@@ -1,18 +1,64 @@
 import Foundation
 import Observation
 
+enum PlannerImportance: String, Codable, CaseIterable {
+    case high, normal, low
+    var title: String {
+        switch self {
+        case .high: "高"
+        case .normal: "普通"
+        case .low: "低"
+        }
+    }
+    fileprivate var rank: Int {
+        switch self {
+        case .high: 0
+        case .normal: 1
+        case .low: 2
+        }
+    }
+}
+
+enum PlannerTodoSortMode: String, Codable, CaseIterable {
+    case date, importance, manual
+    var title: String {
+        switch self {
+        case .date: "日期"
+        case .importance: "重要度"
+        case .manual: "手动"
+        }
+    }
+}
+
+enum PlannerTodoMove { case up, down }
+
+struct PlannerTodoDetails: Codable, Equatable {
+    var dueAt: Date? = nil
+    var importance: PlannerImportance = .normal
+}
+
 struct PlannerItem: Identifiable, Codable, Equatable {
     var id = UUID()
     var title: String
     var isCompleted = false
     var scheduledAt: Date?
     var reminderAt: Date?
+    var todo: PlannerTodoDetails? = nil
+    var createdAt: Date? = nil
+    var completedAt: Date? = nil
 }
 
 struct FocusRecord: Identifiable, Codable, Equatable {
     var id = UUID()
     var finishedAt: Date
     var minutes: Int
+    var tagName: String? = nil
+}
+
+struct FocusTag: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var archived = false
 }
 
 enum FocusPhase: String, Codable, CaseIterable {
@@ -25,12 +71,17 @@ struct FocusTimer: Codable, Equatable {
     var minutes: Int
     var deadline: Date?
     var pausedSeconds: TimeInterval?
+    var tagName: String? = nil
 }
 
 private struct PlannerSnapshot: Codable {
     var items: [PlannerItem] = []
     var records: [FocusRecord] = []
     var timer: FocusTimer?
+    var tags: [FocusTag]? = nil
+    var selectedTagID: UUID? = nil
+    var todoSortMode: PlannerTodoSortMode? = nil
+    var manualOrder: [UUID]? = nil
 }
 
 enum ReminderReopenResult {
@@ -43,6 +94,7 @@ enum ReminderReopenResult {
 struct ReminderReopenFailure: Identifiable {
     let id: UUID
     let title: String
+    let reminder: Date
 }
 
 @MainActor @Observable final class LocalPlanner {
@@ -51,6 +103,10 @@ struct ReminderReopenFailure: Identifiable {
     private(set) var allItems: [PlannerItem]
     private(set) var records: [FocusRecord]
     private(set) var timer: FocusTimer?
+    private(set) var tags: [FocusTag]
+    private(set) var selectedTagID: UUID?
+    private(set) var todoSortMode: PlannerTodoSortMode
+    private var manualOrder: [UUID]?
     private(set) var completedPhase: FocusPhase?
     private(set) var storageIssue: String?
     private var reminderAttempts: [UUID: UUID] = [:]
@@ -70,6 +126,10 @@ struct ReminderReopenFailure: Identifiable {
         allItems = snapshot.items
         records = snapshot.records
         timer = snapshot.timer
+        tags = snapshot.tags ?? ["听课", "自习", "背单词", "写代码"].map { FocusTag(name: $0) }
+        selectedTagID = snapshot.selectedTagID
+        todoSortMode = snapshot.todoSortMode ?? .date
+        manualOrder = snapshot.manualOrder
         reconcile(now: now)
     }
 
@@ -90,8 +150,81 @@ struct ReminderReopenFailure: Identifiable {
         records.filter { CampusClock.day($0.finishedAt) == day }.reduce(0) { $0 + $1.minutes }
     }
 
+    func todoItems(completed: Bool) -> [PlannerItem] {
+        let indexed = allItems.enumerated().filter { $0.element.isCompleted == completed }
+        if todoSortMode == .manual {
+            let order = manualOrder ?? []
+            let positions = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            return indexed.sorted { lhs, rhs in
+                let a = positions[lhs.element.id] ?? Int.max
+                let b = positions[rhs.element.id] ?? Int.max
+                return a == b ? lhs.offset < rhs.offset : a < b
+            }.map(\.element)
+        }
+        return orderedTodoItems(indexed, completed: completed, mode: todoSortMode)
+    }
+
+    private func orderedTodoItems(_ indexed: [(offset: Int, element: PlannerItem)], completed: Bool, mode: PlannerTodoSortMode) -> [PlannerItem] {
+        indexed.sorted { lhs, rhs in
+            let a = lhs.element, b = rhs.element
+            if mode == .importance {
+                let ar = (a.todo?.importance ?? .normal).rank, br = (b.todo?.importance ?? .normal).rank
+                if ar != br { return ar < br }
+            }
+            if !completed {
+                switch (a.todo?.dueAt, b.todo?.dueAt) {
+                case let (x?, y?): return x == y ? a.id.uuidString < b.id.uuidString : x < y
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+            }
+            let aTime = completed ? a.completedAt : a.createdAt
+            let bTime = completed ? b.completedAt : b.createdAt
+            switch (aTime, bTime) {
+            case let (x?, y?): return x == y ? a.id.uuidString < b.id.uuidString : x > y
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs.offset < rhs.offset
+            }
+        }.map(\.element)
+    }
+
     @discardableResult
-    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?, reminderAt: Date? = nil) -> UUID? {
+    func setTodoSortMode(_ mode: PlannerTodoSortMode) -> Bool {
+        guard storageIssue == nil else { return false }
+        if mode == .manual && manualOrder == nil {
+            let indexed = Array(allItems.enumerated())
+            manualOrder = orderedTodoItems(indexed.filter { !$0.element.isCompleted }, completed: false, mode: .date).map(\.id)
+                + orderedTodoItems(indexed.filter { $0.element.isCompleted }, completed: true, mode: .date).map(\.id)
+        }
+        todoSortMode = mode
+        persist()
+        return storageIssue == nil
+    }
+
+    @discardableResult
+    func moveTodoItem(_ id: UUID, direction: PlannerTodoMove, expectedNeighbor: UUID) -> Bool {
+        guard storageIssue == nil, todoSortMode == .manual,
+              let item = allItems.first(where: { $0.id == id }) else { return false }
+        let visible = todoItems(completed: item.isCompleted).map(\.id)
+        guard let index = visible.firstIndex(of: id) else { return false }
+        let target = index + (direction == .up ? -1 : 1)
+        guard visible.indices.contains(target), visible[target] == expectedNeighbor else { return false }
+        guard var order = manualOrder, let sourceRank = order.firstIndex(of: id),
+              let neighborRank = order.firstIndex(of: expectedNeighbor) else { return false }
+        order.swapAt(sourceRank, neighborRank)
+        manualOrder = order
+        persist()
+        return storageIssue == nil
+    }
+
+    private func removeManualItem(_ id: UUID) {
+        manualOrder?.removeAll { $0 == id }
+    }
+
+    @discardableResult
+    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?, reminderAt: Date? = nil, todo: PlannerTodoDetails? = nil, now: Date = .now) -> UUID? {
         guard storageIssue == nil else { return nil }
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
@@ -104,25 +237,32 @@ struct ReminderReopenFailure: Identifiable {
             allItems[index].title = clean
             allItems[index].scheduledAt = scheduledAt
             allItems[index].reminderAt = reminderAt
+            if let todo { allItems[index].todo = todo }
             savedID = id
         } else {
-            let item = PlannerItem(title: clean, scheduledAt: scheduledAt, reminderAt: reminderAt)
+            let item = PlannerItem(title: clean, scheduledAt: scheduledAt, reminderAt: reminderAt, todo: todo, createdAt: now)
             allItems.append(item)
+            manualOrder?.append(item.id)
             savedID = item.id
         }
         persist()
         return storageIssue == nil ? savedID : nil
     }
-    func toggleItem(_ id: UUID) {
-        guard storageIssue == nil, let index = allItems.firstIndex(where: { $0.id == id }) else { return }
+    @discardableResult
+    func toggleItem(_ id: UUID, expectedCompleted: Bool? = nil, now: Date = .now) -> PlannerItem? {
+        guard storageIssue == nil, let index = allItems.firstIndex(where: { $0.id == id }),
+              expectedCompleted == nil || allItems[index].isCompleted == expectedCompleted else { return nil }
         invalidateReminderResult(id)
         allItems[index].isCompleted.toggle()
+        allItems[index].completedAt = allItems[index].isCompleted ? now : nil
         persist()
+        return storageIssue == nil ? allItems[index] : nil
     }
     func deleteItem(_ id: UUID) {
         guard storageIssue == nil else { return }
         invalidateReminderResult(id)
         allItems.removeAll { $0.id == id }
+        removeManualItem(id)
         persist()
     }
     private func invalidateReminderResult(_ id: UUID) {
@@ -134,26 +274,102 @@ struct ReminderReopenFailure: Identifiable {
         reminderFailures.removeAll { $0.id == id }
     }
 
-    @discardableResult
-    func trackReopenedReminder(id: UUID, reminder: Date, update: Task<Set<UUID>, Never>) -> Task<Void, Never> {
+    func reminderRetryTime(for id: UUID, now: Date = .now) -> Date? {
+        guard reminderAttempts[id] == nil,
+              let failure = reminderFailures.first(where: { $0.id == id }),
+              let item = allItems.first(where: { $0.id == id }),
+              !item.isCompleted, item.reminderAt == failure.reminder,
+              Date(timeIntervalSince1970: floor(failure.reminder.timeIntervalSince1970)) > now else { return nil }
+        return failure.reminder
+    }
+
+    func beginReminderAttempt(for id: UUID) -> UUID {
         let attempt = UUID()
         reminderAttempts[id] = attempt
+        return attempt
+    }
+
+    func finishReminderAttempt(for id: UUID, attempt: UUID) -> Bool {
+        guard reminderAttempts[id] == attempt else { return false }
+        reminderAttempts[id] = nil
+        return true
+    }
+
+    func updateReminderFeedback(id: UUID, reminder: Date, scheduled: Set<UUID>) {
+        guard let current = allItems.first(where: { $0.id == id }),
+              !current.isCompleted, current.reminderAt == reminder else { return }
+        reminderFailures.removeAll { $0.id == id }
+        if !scheduled.contains(id) {
+            reminderFailures.append(ReminderReopenFailure(id: id, title: current.title, reminder: reminder))
+        }
+    }
+
+    @discardableResult
+    func trackReopenedReminder(id: UUID, reminder: Date, update: Task<Set<UUID>, Never>) -> Task<Void, Never> {
+        let attempt = beginReminderAttempt(for: id)
         return Task {
             let scheduled = await update.value
-            guard reminderAttempts[id] == attempt else { return }
-            reminderAttempts[id] = nil
-            let current = allItems.first { $0.id == id }
-            if ReminderReopenResult.shouldShowFailure(item: current, id: id, reminder: reminder, scheduled: scheduled),
-               let current {
-                reminderFailures.append(ReminderReopenFailure(id: id, title: current.title))
-            }
+            guard finishReminderAttempt(for: id, attempt: attempt) else { return }
+            updateReminderFeedback(id: id, reminder: reminder, scheduled: scheduled)
         }
+    }
+
+    var activeTags: [FocusTag] { tags.filter { !$0.archived } }
+    var selectedTagName: String? { activeTags.first { $0.id == selectedTagID }?.name }
+
+    @discardableResult
+    func createTag(_ name: String) -> Bool {
+        guard storageIssue == nil else { return false }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return false }
+        if let index = tags.firstIndex(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            tags[index].archived = false
+            selectedTagID = tags[index].id
+        } else {
+            let tag = FocusTag(name: clean)
+            tags.append(tag)
+            selectedTagID = tag.id
+        }
+        persist()
+        return storageIssue == nil
+    }
+
+    @discardableResult
+    func renameTag(_ id: UUID, name: String) -> Bool {
+        guard storageIssue == nil, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return false }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !tags.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) else { return false }
+        tags[index].name = clean
+        persist()
+        return storageIssue == nil
+    }
+
+    func archiveTag(_ id: UUID) {
+        guard storageIssue == nil, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return }
+        tags[index].archived = true
+        if selectedTagID == id { selectedTagID = nil }
+        persist()
+    }
+
+    func selectTag(_ id: UUID?) {
+        guard storageIssue == nil, id == nil || activeTags.contains(where: { $0.id == id }) else { return }
+        selectedTagID = id
+        persist()
+    }
+
+    @discardableResult
+    func addManualFocus(minutes: Int, daysBack: Int, now: Date = .now) -> Bool {
+        guard storageIssue == nil, (1...9999).contains(minutes), (0...2).contains(daysBack),
+              let date = CampusClock.calendar.date(byAdding: .day, value: -daysBack, to: now) else { return false }
+        records.append(FocusRecord(finishedAt: date, minutes: minutes, tagName: selectedTagName))
+        persist()
+        return storageIssue == nil
     }
 
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
         guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil
-        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil)
+        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: phase == .work ? selectedTagName : nil)
         persist()
     }
     func remaining(now: Date = .now) -> Int {
@@ -184,7 +400,7 @@ struct ReminderReopenFailure: Identifiable {
     func reconcile(now: Date = .now) {
         guard storageIssue == nil, let current = timer, let deadline = current.deadline, deadline <= now else { return }
         if current.phase == .work {
-            records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes))
+            records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes, tagName: current.tagName))
         }
         completedPhase = current.phase
         timer = nil
@@ -193,7 +409,7 @@ struct ReminderReopenFailure: Identifiable {
     private func persist() {
         guard storageIssue == nil else { return }
         do {
-            let data = try JSONEncoder().encode(PlannerSnapshot(items: allItems, records: records, timer: timer))
+            let data = try JSONEncoder().encode(PlannerSnapshot(items: allItems, records: records, timer: timer, tags: tags, selectedTagID: selectedTagID, todoSortMode: todoSortMode, manualOrder: manualOrder))
             defaults.set(data, forKey: key)
         } catch {
             storageIssue = "本机数据无法保存，请重新打开应用后重试。"

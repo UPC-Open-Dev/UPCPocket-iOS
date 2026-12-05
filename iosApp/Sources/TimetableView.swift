@@ -17,11 +17,15 @@ struct TimetableView: View {
     @State private var showAgenda = false
     @AppStorage("timetable.showImported") private var showImported = false
 
-    private var useImported: Bool { showImported && imported.hasImportedTimetable }
+    @AppStorage("timetable_display_mode") private var displayMode = "all"
+    private var useImported: Bool { showImported }
     private var shownIndex: SchoolIndex? { useImported ? imported.index : model.index.value }
     private var shownSelection: WeekSelection? { useImported ? imported.selection : model.selection }
     private var shownWeek: LoadPhase<SchoolWeek> {
-        guard useImported else { return model.week }
+        guard useImported else {
+            if model.session.isChanging { return .loading }
+            return model.week
+        }
         return imported.week.map { .ready($0) } ?? .failed(.cacheMissing)
     }
 
@@ -39,10 +43,15 @@ struct TimetableView: View {
                             StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
                         }
                         content(width: width, today: today, selectedDay: selectedDay)
+                        if displayMode != "courses" {
+                            PocketCard { PlannerAgenda(model: planner, day: selectedDay ?? today) }
+                        }
                     }
                 }
             }
         }
+        .onAppear { if displayMode != "courses" && displayMode != "all" { displayMode = "all" } }
+        .onChange(of: displayMode) { _, value in if value == "courses" { showAgenda = false } }
         .navigationTitle("课表")
         .timetableImport(imported) {
             showImported = true
@@ -50,11 +59,13 @@ struct TimetableView: View {
             courseDetail = nil
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showAgenda = true
-                } label: {
-                    Label("个人日程", systemImage: "checklist")
+            if displayMode != "courses" {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAgenda = true
+                    } label: {
+                        Label("个人日程", systemImage: "checklist")
+                    }
                 }
             }
         }
@@ -69,20 +80,26 @@ struct TimetableView: View {
                 CourseGroupView(courses: block.courses, time: model.time(for:))
             }
         }
+        .onChange(of: imported.revision) { _, _ in courseDetail = nil }
+        .onChange(of: model.cacheRevision) { _, _ in courseDetail = nil }
         .onChange(of: shownSelection) { _, _ in courseDetail = nil }
         .onChange(of: useImported) { _, _ in
             focusedDay = nil
             courseDetail = nil
         }
         .onChange(of: model.session) { _, session in
-            if session == .clearing || session == .cleanupRequired { courseDetail = nil }
+            if session.isChanging || session == .cleanupRequired { courseDetail = nil }
         }
     }
 
     private var controls: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                if imported.hasImportedTimetable {
+                Picker("显示范围", selection: $displayMode) {
+                    Text("全部").tag("all")
+                    Text("仅看课程").tag("courses")
+                }.pickerStyle(.segmented)
+                if imported.hasImportedTimetable || showImported {
                     Picker("课表来源", selection: $showImported) {
                         Text("校园课表").tag(false)
                         Text("导入课表").tag(true)
@@ -170,32 +187,39 @@ struct TimetableView: View {
 
     @ViewBuilder
     private func content(width: CGFloat, today: String, selectedDay: String?) -> some View {
-        switch shownWeek {
-        case .idle, .loading:
-            BusyPanel(title: model.isSyncing ? "正在同步所选周" : "正在读取课表")
-        case .failed(let issue):
-            issuePanel(issue)
-        case .ready(let week):
-            let choice = layoutChoice(width: width)
-            VStack(alignment: .leading, spacing: 12) {
-                cacheCaption(week)
-                Picker("课表视图", selection: choice) {
-                    Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
-                    Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
-                }
-                .pickerStyle(.segmented)
-                if !week.hasCourses {
-                    dayPicker(week.days, selectedDay: selectedDay)
-                    StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark")
-                } else if choice.wrappedValue == .grid {
-                    TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
-                                  time: model.time(for:), selectDay: { focusedDay = $0 }, showDetails: { courseDetail = $0 })
-                } else {
-                    dayPicker(week.days, selectedDay: selectedDay)
-                    dayList(week, selectedDay: selectedDay)
+        if useImported && !imported.hasRestored {
+            BusyPanel(title: "正在读取导入课表")
+        } else if useImported && !imported.hasImportedTimetable {
+            StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请重新导入或切换到校园课表。", icon: "tray")
+        } else {
+            switch shownWeek {
+            case .idle, .loading:
+                BusyPanel(title: model.isSyncing ? "正在同步所选周" : "正在读取课表")
+            case .failed(let issue):
+                issuePanel(issue)
+            case .ready(let week):
+                let choice = layoutChoice(width: width)
+                VStack(alignment: .leading, spacing: 12) {
+                    cacheCaption(week)
+                    Picker("课表视图", selection: choice) {
+                        Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
+                        Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                    }
+                    .pickerStyle(.segmented)
+                    if !week.hasCourses {
+                        dayPicker(week.days, selectedDay: selectedDay)
+                        StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark")
+                    } else if choice.wrappedValue == .grid {
+                        TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
+                                      time: model.time(for:), selectDay: { focusedDay = $0 }, showDetails: { courseDetail = $0 })
+                    } else {
+                        dayPicker(week.days, selectedDay: selectedDay)
+                        dayList(week, selectedDay: selectedDay)
+                    }
                 }
             }
         }
+
     }
 
     private func layoutChoice(width: CGFloat) -> Binding<TimetableLayout> {
@@ -282,7 +306,7 @@ struct TimetableView: View {
                 Button {
                     courseDetail = TimetableGridBlock(firstPeriod: course.firstPeriod, lastPeriod: course.lastPeriod, courses: [course])
                 } label: {
-                    PocketCard { CourseRow(course: course, time: model.time(for: course)) }
+                    PocketCard(usesGlass: false) { CourseRow(course: course, time: model.time(for: course)) }
                 }
                 .buttonStyle(.plain)
             }

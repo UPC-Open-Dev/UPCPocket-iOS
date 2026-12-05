@@ -2,6 +2,7 @@ import SwiftUI
 import UPCPocketKit
 
 struct GradesView: View {
+    @Environment(SchoolAccountModel.self) private var account
     let openOfficial: () -> Void
     @State private var model = GradesModel()
     @State private var termKey = ""
@@ -20,26 +21,35 @@ struct GradesView: View {
                 Text("成绩仅在本次授权期间保留，离开页面后清除。统计以已同步范围为准，具体口径请以学校为准。")
                     .font(.footnote).foregroundStyle(.secondary)
                 HStack {
-                    Button("教务同步") { Task { await model.start() } }.disabled(model.busy)
+                    Button("教务同步") {
+                        Task {
+                            guard !account.isChanging else { return }
+                            model.bindAccountState({ (account.revision, account.isChanging) }, token: { account.authorizationToken() })
+                            await model.start()
+                        }
+                    }.disabled(model.busy || account.isChanging)
                     Button("清除") { model.clear() }
                     Button("学校成绩网页", action: openOfficial)
                 }
                 if model.busy { ProgressView("正在同步成绩") }
                 if let issue = model.issue {
-                    StatePanel(title: issue.title, detail: issue.detail, icon: "exclamationmark.circle")
+                    StatePanel(title: issue.title, detail: gradesIssueDetail(issue), icon: "exclamationmark.circle")
                 }
-                if let report = model.report { results(report) }
+                if let report = model.presentedReport { results(report) }
                 else if !model.busy && model.issue == nil {
                     StatePanel(title: "暂无成绩", detail: "选择教务同步，在校方页面完成授权。", icon: "chart.bar")
                 }
             }
         }
         .navigationTitle("成绩与学分")
-        .sheet(item: Binding(get: { model.attempt }, set: { _ in })) { attempt in
+        .sheet(item: Binding(get: { model.presentedAttempt }, set: { _ in })) { attempt in
             GradesLoginView(attempt: attempt, model: model)
                 .interactiveDismissDisabled()
                 .onDisappear { Task { await model.sheetDismissed(id: attempt.id) } }
         }
+        .onAppear { model.bindAccountState({ (account.revision, account.isChanging) }, token: { account.authorizationToken() }) }
+        .onChange(of: account.revision) { _, revision in model.observeAccountRevision(revision) }
+        .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
         .onDisappear { model.clear() }
         .onChange(of: model.filterGeneration) { _, _ in
             termKey = ""; nature = ""; bandKey = ""; includedOnly = false; showEmptyTerms = false
@@ -119,7 +129,7 @@ private struct GradesLoginView: View {
         NavigationStack {
             VStack {
                 if let issue {
-                    StatePanel(title: issue.title, detail: issue.detail, icon: "exclamationmark.circle", actionLabel: "重新加载登录页") {
+                    StatePanel(title: issue.title, detail: gradesIssueDetail(issue), icon: "exclamationmark.circle", actionLabel: "重新加载登录页") {
                         self.issue = nil; pageID = UUID()
                     }
                 }
@@ -128,7 +138,7 @@ private struct GradesLoginView: View {
                 }.id(pageID)
                     .allowsHitTesting(!model.busy)
                     .accessibilityHidden(model.busy)
-                    .overlay { if model.busy { ZStack { Color(uiColor: .systemBackground); ProgressView("正在验证成绩授权") } } }
+                    .overlay { if model.busy { VerificationOverlay(title: "正在验证成绩授权") } }
             }
             .navigationTitle("成绩授权")
             .navigationBarTitleDisplayMode(.inline)
@@ -140,4 +150,8 @@ private struct GradesLoginView: View {
 private struct GradeRow: Identifiable {
     let value: GradesCourse
     var id: String { "\(value.term.year)|\(value.term.term)|\(value.ordinal)" }
+}
+
+private func gradesIssueDetail(_ issue: PocketIssue) -> String {
+    issue == .authRequired ? "请重新进行成绩授权，或打开学校成绩网页。" : issue.detail
 }

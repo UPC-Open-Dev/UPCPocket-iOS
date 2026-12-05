@@ -150,4 +150,46 @@ final class PlannerTests: XCTestCase {
         model.toggleItem(model.allItems[1].id)
         XCTAssertEqual(model.overdueItems(before: "2025-09-02").map(\.title), ["应保留"])
     }
+    func testFocusTagsSnapshotsAndManualDaysPersist() throws {
+        let store = defaults()
+        let now = ISO8601DateFormatter().date(from: "2025-09-01T16:30:00Z")!
+        let model = LocalPlanner(defaults: store, now: now)
+        XCTAssertTrue(model.createTag("  高数  "))
+        let id = try XCTUnwrap(model.selectedTagID)
+        model.start(phase: .work, minutes: 1, now: now)
+        XCTAssertTrue(model.renameTag(id, name: "数学"))
+        XCTAssertTrue(model.addManualFocus(minutes: 25, daysBack: 1, now: now))
+        model.archiveTag(id)
+        XCTAssertNil(model.selectedTagID)
+        XCTAssertTrue(model.addManualFocus(minutes: 10, daysBack: 2, now: now))
+        XCTAssertFalse(model.addManualFocus(minutes: 0, daysBack: 0, now: now))
+        XCTAssertFalse(model.addManualFocus(minutes: 10000, daysBack: 0, now: now))
+        XCTAssertFalse(model.addManualFocus(minutes: 1, daysBack: 3, now: now))
+        let restored = LocalPlanner(defaults: store, now: now.addingTimeInterval(60))
+        XCTAssertEqual(restored.records.map(\.tagName), ["数学", nil, "高数"])
+        XCTAssertEqual(restored.focusedMinutes(on: "2025-09-01"), 25)
+        XCTAssertEqual(restored.focusedMinutes(on: "2025-08-31"), 10)
+        XCTAssertEqual(restored.focusedMinutes(on: "2025-09-02"), 1)
+        restored.reconcile(now: now.addingTimeInterval(120))
+        XCTAssertEqual(LocalPlanner(defaults: store, now: now.addingTimeInterval(120)).records.count, 3)
+    }
+
+    func testLegacyPausedTimerAndRecordsRestore() throws {
+        let store = defaults()
+        let legacy = """
+        {"items":[],"records":[{"id":"11111111-1111-1111-1111-111111111111","finishedAt":0,"minutes":5}],"timer":{"phase":"work","minutes":1,"pausedSeconds":30}}
+        """
+        store.set(Data(legacy.utf8), forKey: "localPlanner.v1")
+        let now = Date(timeIntervalSinceReferenceDate: 100)
+        let model = LocalPlanner(defaults: store, now: now)
+        XCTAssertNil(model.storageIssue)
+        XCTAssertEqual(model.records.count, 1)
+        XCTAssertEqual(model.remaining(now: now), 30)
+        model.resume(now: now)
+        let restored = LocalPlanner(defaults: store, now: now.addingTimeInterval(30))
+        XCTAssertEqual(restored.records.count, 2)
+        XCTAssertNil(restored.records.last?.tagName)
+        XCTAssertEqual(LocalPlanner(defaults: store, now: now.addingTimeInterval(60)).records.count, 2)
+    }
+
 }
