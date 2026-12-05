@@ -20,6 +20,7 @@ struct EStationView: View {
                         .onSubmit { model.search(query) }
                     Button("搜索") { model.search(query) }
                 }
+                NavigationLink("待处理与在办") { EStationPersonalView(openOfficial: openOfficial) }
                 HStack {
                     Button("刷新目录") { Task { await model.load() } }.disabled(model.loading)
                     Button("打开学校 e站通") { openOfficial(model.officialURL) }
