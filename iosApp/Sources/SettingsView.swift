@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(SchoolAccountModel.self) private var account
     let timetable: TimetableModel
     let classrooms: ClassroomModel
     @State private var confirmSignOut = false
@@ -56,7 +57,7 @@ struct SettingsView: View {
                         heading("课表会话", icon: "person.crop.circle", color: appearance.accent.color)
                         LabeledContent("状态", value: timetable.session.description)
                         if timetable.session == .signedOut {
-                            Button("校园登录") { Task { await timetable.beginLogin() } }
+                            Button("校园登录") { Task { await timetable.beginLogin(account: account, useSavedCredentials: false) } }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(!timetable.allowsWeekActions)
                         }

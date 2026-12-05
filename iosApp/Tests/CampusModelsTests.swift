@@ -301,6 +301,201 @@ final class CampusModelsTests: XCTestCase {
         if case .failed(.cacheMissing) = model.week {} else { XCTFail("Expected cleared cache") }
     }
 
+    func testSavedCredentialSyncAndInteractiveFallback() async throws {
+        let vault = SyntheticTimetableVault()
+        vault.record = SchoolAccountRecord(
+            credential: SchoolAccountCredential(username: "fixture", password: "fixture"), version: "v1"
+        )
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        service.savedResult = .success(index)
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        XCTAssertEqual(service.savedCount, 0)
+        await model.synchronize(account: account)
+        XCTAssertEqual(service.savedCount, 1)
+        XCTAssertEqual(service.syncCount, 1)
+        XCTAssertEqual(model.session, .signedIn)
+        await model.synchronize(account: account)
+        XCTAssertEqual(service.savedCount, 1)
+        XCTAssertEqual(service.syncCount, 2)
+
+        let fallback = FakeTimetable(index: index, today: week(), selected: week())
+        fallback.savedResult = .failure(.authRequired)
+        let interactive = TimetableModel(service: fallback, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await interactive.restore()
+        await interactive.synchronize(account: account)
+        XCTAssertEqual(interactive.session, .awaiting)
+        XCTAssertEqual(fallback.loginCount, 1)
+        XCTAssertEqual(fallback.cancelCount, 0)
+        let attempt = try XCTUnwrap(interactive.login)
+        await interactive.completeLogin(id: attempt.id, landing: "https://example.test/landing", cookies: [])
+        XCTAssertEqual(interactive.session, .signedIn)
+        XCTAssertEqual(fallback.syncCount, 1)
+    }
+
+    func testMissingOrUnreadableCredentialUsesWebAndNetworkFailureKeepsCache() async {
+        let vault = SyntheticTimetableVault()
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        service.savedResult = .success(index)
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        await model.synchronize(account: account)
+        XCTAssertEqual(model.session, .awaiting)
+        XCTAssertEqual(service.savedCount, 0)
+        await model.cancelLogin()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "fixture", password: "fixture"), version: "v1")
+        account.restore()
+        vault.failRead = true
+        await model.synchronize(account: account)
+        XCTAssertEqual(model.session, .awaiting)
+        XCTAssertEqual(service.savedCount, 0)
+        await model.cancelLogin()
+        vault.failRead = false
+        account.restore()
+        service.savedResult = .failure(.network)
+        await model.synchronize(account: account)
+        XCTAssertEqual(model.session, .signedOut)
+        XCTAssertEqual(model.notice, .network)
+        XCTAssertNotNil(model.week.value)
+        await model.beginLogin(thenSync: true)
+        XCTAssertEqual(model.session, .awaiting)
+        await model.cancelLogin()
+        service.savedResult = .success(index)
+        service.syncResult = .failure(.network)
+        await model.synchronize(account: account)
+        XCTAssertNil(model.week.value, "新授权后不得显示旧账号同周课程")
+        if case .failed(.network) = model.week {} else { XCTFail("应显示新会话的同步失败") }
+    }
+
+    func testNewAuthorizationWithdrawsOldIdentityEvenForSameWeek() async throws {
+        let oldCourse = CourseMeeting(id: "old", name: "旧账号合成课程", day: "2025-09-01",
+                                      firstPeriod: 1, lastPeriod: 2, location: nil, teacher: nil, weeks: "")
+        let oldWeek = week(courses: [oldCourse])
+        let vault = SyntheticTimetableVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "new", password: "fixture"), version: "v2")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        for saved in [false, true] {
+            let service = FakeTimetable(index: index, today: oldWeek, selected: oldWeek)
+            service.syncResult = .failure(.network)
+            if saved { service.savedResult = .success(index) }
+            let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+            await model.restore()
+            await model.loadHome(on: "2025-09-01")
+            XCTAssertEqual(model.week.value?.courses.first?.id, "old")
+            XCTAssertEqual(model.today.value?.courses.first?.id, "old")
+            XCTAssertEqual(model.home.value?.courses.first?.id, "old")
+            if saved {
+                await model.synchronize(account: account)
+            } else {
+                await model.beginLogin(thenSync: true)
+                let attempt = try XCTUnwrap(model.login)
+                await model.completeLogin(id: attempt.id, landing: "https://example.test/landing", cookies: [])
+            }
+            XCTAssertNil(model.week.value)
+            XCTAssertNil(model.today.value)
+            XCTAssertNil(model.home.value)
+            if case .failed(.network) = model.week {} else { XCTFail("新会话周同步失败应可见") }
+        }
+    }
+
+    func testInvalidatedFallbackTokenDoesNotSendManualCompletion() async throws {
+        let vault = SyntheticTimetableVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "fixture", password: "fixture"), version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        service.savedResult = .failure(.authRequired)
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        await model.synchronize(account: account)
+        let attempt = try XCTUnwrap(model.login)
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "other", password: "fixture"), version: "v2")
+        account.restore()
+        await model.completeLogin(id: attempt.id, landing: "https://example.test/landing", cookies: [])
+        XCTAssertEqual(service.webCompleteCount, 0)
+        XCTAssertEqual(service.syncCount, 0)
+        XCTAssertNil(model.login)
+        XCTAssertEqual(model.session, .signedOut)
+    }
+
+    func testSavedAuthenticationSingleFlightAndInvalidatedToken() async throws {
+        let vault = SyntheticTimetableVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "fixture", password: "fixture"), version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.onSaved = { authorized in
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return authorized() ? .success(self.index) : .failure(.superseded)
+        }
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        let pending = Task { await model.synchronize(account: account) }
+        for await _ in entered.stream {}
+        await model.synchronize(account: account)
+        XCTAssertEqual(service.savedCount, 1)
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "other", password: "fixture"), version: "v2")
+        account.restore()
+        release.continuation.finish()
+        await pending.value
+        XCTAssertEqual(model.session, .signedOut)
+        XCTAssertEqual(service.syncCount, 0)
+        XCTAssertNil(model.login)
+        XCTAssertNotNil(model.week.value)
+    }
+
+    func testDirectWebAuthorizationAndJumpDuringVerification() async throws {
+        let vault = SyntheticTimetableVault()
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.onWeb = { token in
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return token.performIfValid {} ? .success(self.index) : .failure(.superseded)
+        }
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false)
+        let attempt = try XCTUnwrap(model.login)
+        let pending = Task { await model.completeLogin(id: attempt.id, landing: "https://example.test/landing", cookies: []) }
+        for await _ in entered.stream {}
+        model.setLoginJump(day: "2025-09-08", token: try XCTUnwrap(account.authorizationToken()))
+        release.continuation.finish()
+        await pending.value
+        XCTAssertEqual(service.lastSynced?.number, 2)
+        XCTAssertEqual(model.selection?.number, 2)
+
+        await model.signOut()
+        await model.beginLogin(account: account, useSavedCredentials: false)
+        let next = try XCTUnwrap(model.login)
+        let entered2 = AsyncStream<Void>.makeStream()
+        let release2 = AsyncStream<Void>.makeStream()
+        service.onWeb = { token in
+            entered2.continuation.finish()
+            for await _ in release2.stream {}
+            return token.performIfValid {} ? .success(self.index) : .failure(.superseded)
+        }
+        let stale = Task { await model.completeLogin(id: next.id, landing: "https://example.test/landing", cookies: []) }
+        for await _ in entered2.stream {}
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "other", password: "fixture"), version: "v2")
+        account.restore()
+        release2.continuation.finish()
+        await stale.value
+        XCTAssertEqual(model.session, .signedOut)
+        XCTAssertEqual(service.syncCount, 1)
+    }
+
     func testCancellingLoginDuringCacheRestoreStillSelectsAWeek() async {
         let cached = week()
         let service = FakeTimetable(index: index, today: cached, selected: cached)
@@ -354,8 +549,15 @@ private final class FakeTimetable: TimetableService {
     var nextTodayRead: (() async -> Result<SchoolWeek, PocketIssue>)?
     var selected: Result<SchoolWeek, PocketIssue>
     var loginCount = 0
+    var savedCount = 0
+    var webCompleteCount = 0
+    var savedResult: Result<SchoolIndex, PocketIssue>?
+    var onSaved: ((@escaping @Sendable () -> Bool) async -> Result<SchoolIndex, PocketIssue>)?
+    var onWeb: ((SchoolAccountAuthorizationToken) async -> Result<SchoolIndex, PocketIssue>)?
     var cancelCount = 0
     var syncCount = 0
+    var lastSynced: WeekSelection?
+    var syncResult: Result<SchoolWeek, PocketIssue>?
     var signOutCount = 0
     var signOutResult: Result<Void, PocketIssue> = .success(())
     init(index: SchoolIndex, today: SchoolWeek, selected: SchoolWeek) {
@@ -373,10 +575,23 @@ private final class FakeTimetable: TimetableService {
         }
         return today
     }
-    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { syncCount += 1; return today }
+    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { syncCount += 1; lastSynced = selection; return syncResult ?? today }
     func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
         loginCount += 1
-        return .success(SchoolLogin(url: URL(string: "https://example.test")!, allowsNavigation: { _ in true }, isLandingPage: { $0 == "https://example.test/landing" }, complete: { _, _ in .success(self.info) }, cancel: { self.cancelCount += 1 }))
+        var attempt = SchoolLogin(url: URL(string: "https://example.test")!, allowsNavigation: { _ in true }, isLandingPage: { $0 == "https://example.test/landing" }, complete: { _, _ in self.webCompleteCount += 1; return .success(self.info) }, cancel: { self.cancelCount += 1 })
+        attempt.completeAuthorized = { _, _, token in
+            self.webCompleteCount += 1
+            if let onWeb = self.onWeb { return await onWeb(token) }
+            return token.performIfValid {} ? .success(self.info) : .failure(.superseded)
+        }
+        if savedResult != nil || onSaved != nil {
+            attempt.completeSaved = { _, token in
+                self.savedCount += 1
+                if let onSaved = self.onSaved { return await onSaved { token.isValid() } }
+                return self.savedResult ?? .failure(.unexpected)
+            }
+        }
+        return .success(attempt)
     }
     func signOut() async -> Result<Void, PocketIssue> { signOutCount += 1; return signOutResult }
     func time(for period: Int) -> BellTime? { nil }
@@ -400,4 +615,15 @@ private final class FakeClassrooms: ClassroomService {
         await withCheckedContinuation { started = $0 }
     }
     func finish(_ result: ClassroomAvailability) { pending?.resume(returning: .success(result)); pending = nil }
+}
+
+@MainActor private final class SyntheticTimetableVault: SchoolAccountVault {
+    var record: SchoolAccountRecord?
+    var failRead = false
+    func read() throws -> SchoolAccountRecord? {
+        if failRead { throw SchoolAccountError.unavailable }
+        return record
+    }
+    func write(_ record: SchoolAccountRecord) throws { self.record = record }
+    func delete() throws { record = nil }
 }

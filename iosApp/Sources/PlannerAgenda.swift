@@ -4,37 +4,68 @@ import SwiftUI
 struct PlannerAgenda: View {
     let model: LocalPlanner
     let day: String
+    private let openTodos: (() -> Void)?
     @State private var editor: PlannerEditorState?
-    @State private var showTodos = false
+    @State private var showTodos: Bool
+    @State private var selectedDay: String
     @State private var completedExpanded = false
     @State private var listIssue: String?
 
+    init(model: LocalPlanner, day: String, initialTodos: Bool = false, openTodos: (() -> Void)? = nil) {
+        self.model = model
+        self.day = day
+        self.openTodos = openTodos
+        _selectedDay = State(initialValue: day)
+        _showTodos = State(initialValue: initialTodos)
+    }
+
+    private var weekDays: [String] {
+        guard let date = CampusClock.date(selectedDay) else { return [] }
+        let weekday = CampusClock.calendar.component(.weekday, from: date)
+        guard let first = CampusClock.addingDays(1 - weekday, to: selectedDay) else { return [] }
+        return (0..<7).compactMap { CampusClock.addingDays($0, to: first) }
+    }
+
     var body: some View {
-        let scheduled = model.items(on: day)
-        let overdue = day == CampusClock.day(.now) ? model.overdueItems(before: day) : []
+        let scheduled = model.items(on: selectedDay)
+        let overdue = selectedDay == CampusClock.day(.now) ? model.overdueItems(before: selectedDay) : []
         let unscheduled = model.unscheduledItems
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("个人日程与待办").font(.headline)
+                Text("日程待办").font(.headline)
                 Spacer()
-                Button { editor = PlannerEditorState(day: day, newTodo: showTodos) } label: { Label("添加", systemImage: "plus") }
+                Button(showTodos ? "当天安排" : "全部待办") {
+                    if let openTodos { openTodos() }
+                    else { showTodos.toggle() }
+                }
+                .buttonStyle(.bordered)
+                CampusIconButton(icon: "plus", label: "添加") {
+                    editor = PlannerEditorState(day: selectedDay, newTodo: showTodos)
+                }
             }
-            Picker("查看", selection: $showTodos) {
-                Text("当天安排").tag(false)
-                Text("全部待办").tag(true)
-            }.pickerStyle(.segmented)
+            if !showTodos {
+                HStack {
+                    CampusIconButton(icon: "chevron.left", label: "上一周") { moveWeek(-7) }
+                    Spacer()
+                    Text(CampusClock.longDate(selectedDay)).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    CampusIconButton(icon: "chevron.right", label: "下一周") { moveWeek(7) }
+                }
+                CampusWeekStrip(days: weekDays, selection: selectedDay,
+                                marked: Set(weekDays.filter { !model.items(on: $0).isEmpty })) { selectedDay = $0 }
+            }
             if showTodos {
                 todoList
             } else {
                 if let issue = model.storageIssue ?? listIssue {
                     Text(issue).foregroundStyle(.red)
                 }
-                if scheduled.isEmpty && overdue.isEmpty && unscheduled.isEmpty {
-                    Text("暂无日程或待办，点添加创建。")
+                Text("日程").font(.subheadline.weight(.semibold))
+                if scheduled.isEmpty {
+                    Text("这天没有日程。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 if !scheduled.isEmpty {
-                    Text("当天").font(.subheadline.weight(.semibold))
                     ForEach(scheduled) { row($0) }
                 }
                 if !overdue.isEmpty {
@@ -44,14 +75,26 @@ struct PlannerAgenda: View {
                 if !unscheduled.isEmpty {
                     Text("未排期").font(.subheadline.weight(.semibold))
                     ForEach(unscheduled) { row($0) }
+                } else if overdue.isEmpty {
+                    HStack {
+                        Text("暂无待办").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("添加一条") { editor = PlannerEditorState(day: selectedDay, newTodo: true) }
+                            .buttonStyle(.bordered)
+                    }.font(.subheadline)
                 }
             }
         }
+        .onChange(of: day) { _, value in selectedDay = value }
         .sheet(item: $editor) { state in
             PlannerEditor(model: model, state: state)
                 .environment(\.calendar, CampusClock.calendar)
                 .environment(\.timeZone, CampusClock.timeZone)
         }
+    }
+
+    private func moveWeek(_ days: Int) {
+        if let date = CampusClock.addingDays(days, to: selectedDay) { selectedDay = date }
     }
 
     private var todoList: some View {
@@ -144,7 +187,7 @@ struct PlannerAgenda: View {
                     Text(importance.title).font(.caption).foregroundStyle(.secondary)
                 }
                 if let date = item.scheduledAt {
-                    let dateLabel = CampusClock.day(date) == day ? "" : CampusClock.shortDate(CampusClock.day(date)) + " "
+                    let dateLabel = CampusClock.day(date) == selectedDay ? "" : CampusClock.shortDate(CampusClock.day(date)) + " "
                     Text(dateLabel + CampusClock.clockLabel(date)).font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -153,7 +196,7 @@ struct PlannerAgenda: View {
                     .accessibilityLabel("提醒 \(CampusClock.shortDate(CampusClock.day(reminder))) \(CampusClock.clockLabel(reminder))")
             }
             Spacer()
-            Button("编辑") { editor = PlannerEditorState(item: item, day: day) }
+            Button("编辑") { editor = PlannerEditorState(item: item, day: selectedDay) }
                 .accessibilityLabel("编辑\(item.title)")
             Button(role: .destructive) {
                 model.deleteItem(item.id)

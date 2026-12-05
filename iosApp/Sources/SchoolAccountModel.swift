@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Security
+import UPCPocketKit
 
 struct SchoolAccountCredential: Codable {
     let username: String
@@ -66,8 +67,21 @@ enum SchoolAccountError: Error {
 
 /// Contains no credentials; safe to query from a KMP worker thread.
 final class SchoolAccountAuthorizationToken: @unchecked Sendable {
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     private var valid = true
+    private var timetableGate: TimetableAuthorization?
+
+    func timetableAuthorization() -> TimetableAuthorization? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard valid else { return nil }
+        if let timetableGate { return timetableGate }
+        let gate = TimetableAuthorization(withAuthorization: { [weak self] action in
+            KotlinBoolean(bool: self?.performIfValid { _ = action() } ?? false)
+        })
+        timetableGate = gate
+        return gate
+    }
 
     func isValid() -> Bool {
         lock.lock()
@@ -75,10 +89,22 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         return valid
     }
 
+    func performIfValid(_ action: () -> Void) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard valid else { return false }
+        action()
+        return true
+    }
+
     func invalidate() {
         lock.lock()
+        defer { lock.unlock() }
+        guard valid else { return }
         valid = false
-        lock.unlock()
+        // Keep revocation inside the boundary observed by other threads. The
+        // recursive lock permits synchronous cancellation callbacks to re-enter.
+        timetableGate?.revoke()
     }
 }
 

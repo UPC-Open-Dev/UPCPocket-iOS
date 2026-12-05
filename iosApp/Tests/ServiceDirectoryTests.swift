@@ -8,7 +8,10 @@ final class ServiceDirectoryTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let directory = ServiceDirectory(defaults: defaults)
-        XCTAssertEqual(directory.filtered(category: .all, query: "  智慧树  ").map(\.id), ["zhidao", "weizhen"])
+        XCTAssertEqual(directory.filtered(category: .all, query: "  智慧树  ").map(\.id), ["learning-platforms"])
+        XCTAssertEqual(directory.learningPlatforms.map { $0.map(\.id) },
+                       [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"], ["cloud", "vpn"]])
+        XCTAssertTrue(directory.filtered(category: .official, query: "智慧树").isEmpty)
         XCTAssertTrue(directory.filtered(category: .life, query: "教室").isEmpty)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { $0.id == "classrooms" })
         XCTAssertTrue(directory.filtered(category: .all, query: "不存在的服务").isEmpty)

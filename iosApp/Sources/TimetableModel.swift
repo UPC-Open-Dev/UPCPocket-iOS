@@ -49,6 +49,8 @@ final class TimetableModel {
     @ObservationIgnored private var weekReadID = UUID()
     @ObservationIgnored private var todayReadID = UUID()
     @ObservationIgnored private var syncAfterLogin = false
+    @ObservationIgnored private var loginAuthorization: SchoolAccountAuthorizationToken?
+    @ObservationIgnored private var loginJump: (day: String, session: UUID, token: SchoolAccountAuthorizationToken)?
 
     private static let pendingCleanupKey = "timetable.pendingCleanup"
 
@@ -61,6 +63,15 @@ final class TimetableModel {
     var allowsWeekActions: Bool {
         !session.isChanging && session != .cleanupRequired && !isSyncing && !index.isLoading
     }
+
+    var sessionGeneration: UUID { sessionID }
+
+    func setLoginJump(day: String, token: SchoolAccountAuthorizationToken) {
+        guard session == .opening || session == .awaiting || session == .verifying else { return }
+        loginJump = (day, sessionID, token)
+    }
+
+    func clearLoginJump() { loginJump = nil }
 
     func restore() async {
         guard case .idle = index, !session.isChanging else { return }
@@ -182,13 +193,14 @@ final class TimetableModel {
         today = LoadPhase(result)
     }
 
-    func synchronize() async {
+    func synchronize(account: SchoolAccountModel? = nil, authorization: SchoolAccountAuthorizationToken? = nil) async {
         guard allowsWeekActions else { return }
         guard session == .signedIn else {
-            await beginLogin(thenSync: true)
+            await beginLogin(thenSync: true, account: account)
             return
         }
-        guard let selection, index.value?.contains(selection) == true else { return }
+        guard authorization?.isValid() != false,
+              let selection, index.value?.contains(selection) == true else { return }
         let currentSession = sessionID
         weekReadID = UUID()
         isSyncing = true
@@ -198,6 +210,10 @@ final class TimetableModel {
         let result = await service.syncWeek(selection)
         guard currentSession == sessionID else { return }
         isSyncing = false
+        guard authorization?.isValid() != false else {
+            session = .signedOut
+            return
+        }
         switch result {
         case .success(let savedWeek):
             invalidateHome()
@@ -213,8 +229,21 @@ final class TimetableModel {
         }
     }
 
-    func beginLogin(thenSync: Bool = false) async {
+    func beginLogin(thenSync: Bool = false, account: SchoolAccountModel? = nil,
+                    useSavedCredentials: Bool = true) async {
         guard allowsWeekActions, session == .signedOut else { return }
+        var token = account?.authorizationToken()
+        if account != nil && token == nil { return }
+        var credential: SchoolAccountCredential?
+        if useSavedCredentials, let account, account.hasSavedAccount {
+            credential = try? account.credentialForLogin()
+            if token?.isValid() == false {
+                // A failed or changed vault read cannot authorize automatic login.
+                credential = nil
+                token = account.authorizationToken()
+                guard token != nil else { return }
+            }
+        }
         let attemptSession = UUID()
         sessionID = attemptSession
         invalidateHome()
@@ -227,6 +256,41 @@ final class TimetableModel {
                 await attempt.cancel()
                 return
             }
+            guard token?.isValid() != false else {
+                await attempt.cancel()
+                if attemptSession == sessionID { session = .signedOut; await resumeCacheReads() }
+                return
+            }
+            if let token, let credential, let completeSaved = attempt.completeSaved {
+                loginAuthorization = token
+                session = .verifying
+                let result = await completeSaved(credential, token)
+                guard attemptSession == sessionID, token.isValid() else {
+                    await attempt.cancel()
+                    if attemptSession == sessionID {
+                        loginAuthorization = nil
+                        session = .signedOut
+                        await resumeCacheReads()
+                    }
+                    return
+                }
+                switch result {
+                case .success(let info):
+                    await acceptLogin(info, sessionID: attemptSession)
+                case .failure(.authRequired):
+                    login = attempt
+                    session = .awaiting
+                case .failure(let issue):
+                    loginAuthorization = nil
+                    await attempt.cancel()
+                    guard attemptSession == sessionID else { return }
+                    session = .signedOut
+                    await resumeCacheReads()
+                    if attemptSession == sessionID { notice = issue }
+                }
+                return
+            }
+            loginAuthorization = token
             login = attempt
             session = .awaiting
         case .failure(let issue):
@@ -241,29 +305,40 @@ final class TimetableModel {
         guard session == .awaiting, let attempt = login, attempt.id == id,
               attempt.isLandingPage(landing) else { return }
         let currentSession = sessionID
+        guard loginAuthorization?.isValid() != false else {
+            loginAuthorization = nil
+            login = nil
+            session = .cancelling
+            await attempt.cancel()
+            guard currentSession == sessionID else { return }
+            session = .signedOut
+            await resumeCacheReads()
+            return
+        }
         session = .verifying
-        let result = await attempt.complete(landing, cookies)
+        let result: Result<SchoolIndex, PocketIssue>
+        if let token = loginAuthorization, let complete = attempt.completeAuthorized {
+            result = await complete(landing, cookies, token)
+        } else {
+            result = await attempt.complete(landing, cookies)
+        }
         guard currentSession == sessionID else { return }
+        guard loginAuthorization?.isValid() != false else {
+            loginAuthorization = nil
+            login = nil
+            await attempt.cancel()
+            guard currentSession == sessionID else { return }
+            session = .signedOut
+            await resumeCacheReads()
+            return
+        }
         switch result {
         case .success(let info):
-            let day = CampusClock.day(now())
-            let requested = selection.flatMap { info.contains($0) ? $0 : nil }
-            index = .ready(info)
-            selection = syncAfterLogin ? (requested ?? info.suggestedWeek(on: day)) : info.suggestedWeek(on: day)
-            week = .failed(.cacheMissing)
-            today = .failed(.cacheMissing)
-            todayDay = nil
-            session = .signedIn
-            invalidateHome()
-            login = nil
-            if syncAfterLogin {
-                await synchronize()
-            } else {
-                await loadToday(on: day)
-            }
+            await acceptLogin(info, sessionID: currentSession)
         case .failure(let issue):
             await attempt.cancel()
             guard currentSession == sessionID else { return }
+            loginAuthorization = nil
             session = .signedOut
             login = nil
             await resumeCacheReads()
@@ -271,9 +346,33 @@ final class TimetableModel {
         }
     }
 
+    private func acceptLogin(_ info: SchoolIndex, sessionID currentSession: UUID) async {
+        guard currentSession == sessionID, loginAuthorization?.isValid() != false else { return }
+        let day = CampusClock.day(now())
+        let jump = loginJump
+        loginJump = nil
+        let jumpWeek = jump?.session == currentSession && jump?.token.isValid() == true
+            ? jump.flatMap { info.activeWeek(on: $0.day) } : nil
+        let requested = jumpWeek
+            ?? selection.flatMap { info.contains($0) ? $0 : nil }
+        index = .ready(info)
+        selection = (syncAfterLogin || jumpWeek != nil) ? (requested ?? info.suggestedWeek(on: day)) : info.suggestedWeek(on: day)
+        week = .failed(.cacheMissing)
+        today = .failed(.cacheMissing)
+        todayDay = nil
+        session = .signedIn
+        invalidateHome()
+        login = nil
+        let authorization = loginAuthorization
+        loginAuthorization = nil
+        if syncAfterLogin { await synchronize(authorization: authorization) }
+        else { await loadToday(on: day) }
+    }
+
     func cancelLogin() async {
         guard session == .awaiting, let attempt = login else { return }
         session = .cancelling
+        loginAuthorization = nil
         login = nil
         await attempt.cancel()
         session = .signedOut
@@ -291,6 +390,8 @@ final class TimetableModel {
     func clearSessionAndCache(commit: () throws -> Void) async throws {
         guard !session.isChanging else { throw AccountChangeError.busy }
         sessionID = UUID()
+        loginJump = nil
+        loginAuthorization = nil
         invalidateHome()
         session = .clearing
         index = .idle

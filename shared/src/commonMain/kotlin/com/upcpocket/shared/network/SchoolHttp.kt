@@ -13,9 +13,11 @@ import io.ktor.client.request.header
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.Parameters
+import io.ktor.http.Url
 import io.ktor.utils.io.readRemaining
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
@@ -38,10 +40,10 @@ internal class SchoolHttp(private val client: HttpClient) {
         endpoint: SchoolEndpoint,
         form: Parameters? = null,
         cookieHeader: String? = null,
-    ): SchoolResponse = try {
+    ): SchoolResponse = schoolTransport {
         client.prepareRequest("$APP_ORIGIN${endpoint.path}") {
             method = if (form == null) HttpMethod.Get else HttpMethod.Post
-            header(HttpHeaders.Accept, "application/json")
+            header(HttpHeaders.Accept, if (endpoint.requiresSession) "application/json, text/plain, */*" else "application/json")
             header(HttpHeaders.CacheControl, "no-store")
             if (endpoint.requiresSession) {
                 header("X-Requested-With", "XMLHttpRequest")
@@ -59,15 +61,48 @@ internal class SchoolHttp(private val client: HttpClient) {
                 fail(PocketError.AUTH_REQUIRED)
             }
             if (status != 200) fail(PocketError.UPSTREAM)
-            if ((response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) > MAX_RESPONSE_BYTES) {
-                fail(PocketError.RESPONSE_TOO_LARGE)
-            }
-            val bytes = response.bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).use { it.readByteArray() }
-            if (bytes.size > MAX_RESPONSE_BYTES) fail(PocketError.RESPONSE_TOO_LARGE)
-            val body = decode(bytes)
+            val body = response.readDocument()
             if (endpoint.requiresSession && looksLikeLogin(body)) fail(PocketError.AUTH_REQUIRED)
             SchoolResponse(parseObject(body), response.headers.getAll(HttpHeaders.SetCookie).orEmpty())
         }
+    }
+
+    /** A single verified CAS or timetable callback request. Redirects are processed by the caller. */
+    suspend fun requestTimetableLogin(
+        url: Url,
+        cookie: String?,
+        form: Parameters? = null,
+        formPage: Url? = null,
+    ): TimetableLoginResponse = schoolTransport {
+        val casLogin = url.isTimetableCasLogin()
+        if ((!casLogin && !url.isTimetableCallbackDestination()) ||
+            (form != null && (!casLogin || formPage?.isTimetableCasLogin() != true))
+        ) fail(PocketError.PROTOCOL)
+
+        client.prepareRequest(url) {
+            method = if (form == null) HttpMethod.Get else HttpMethod.Post
+            header(HttpHeaders.Accept, "text/html, application/xhtml+xml")
+            header(HttpHeaders.CacheControl, "no-store")
+            if (cookie != null) header(HttpHeaders.Cookie, cookie)
+            if (form != null) {
+                header(HttpHeaders.Origin, "https://$CAS_HOST")
+                header(HttpHeaders.Referrer, formPage.toString())
+                setBody(FormDataContent(form))
+            }
+        }.execute { response ->
+            val status = response.status.value
+            val body = if (casLogin && form == null && status == 200) response.readDocument() else ""
+            TimetableLoginResponse(
+                status,
+                response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
+                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(),
+                body,
+            )
+        }
+    }
+
+    private suspend fun <T> schoolTransport(block: suspend () -> T): T = try {
+        block()
     } catch (_: HttpRequestTimeoutException) {
         fail(PocketError.TIMEOUT)
     } catch (_: ConnectTimeoutException) {
@@ -76,6 +111,15 @@ internal class SchoolHttp(private val client: HttpClient) {
         fail(PocketError.TIMEOUT)
     } catch (_: IOException) {
         fail(PocketError.NETWORK)
+    }
+
+    private suspend fun HttpResponse.readDocument(): String {
+        if ((headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) > MAX_RESPONSE_BYTES) {
+            fail(PocketError.RESPONSE_TOO_LARGE)
+        }
+        val bytes = bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).use { it.readByteArray() }
+        if (bytes.size > MAX_RESPONSE_BYTES) fail(PocketError.RESPONSE_TOO_LARGE)
+        return decode(bytes)
     }
 
     private fun decode(bytes: ByteArray): String = try {
@@ -103,3 +147,12 @@ internal class SchoolHttp(private val client: HttpClient) {
 }
 
 internal class SchoolResponse(val document: JsonObject, val setCookies: List<String>)
+
+internal class TimetableLoginResponse(
+    val status: Int,
+    val location: String?,
+    val setCookies: List<String>,
+    val body: String,
+)
+
+internal val casFormStatuses = setOf(200, 401, 403)

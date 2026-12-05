@@ -53,3 +53,47 @@ internal fun Url.isTimetableLoginNavigation(): Boolean = when (host.lowercase())
     }
     else -> false
 }
+
+// Credential-bearing requests have a narrower boundary than interactive WebKit navigation.
+internal fun Url.isTimetableCasLogin(): Boolean =
+    isSecureTimetableUrl() && host.equals(CAS_HOST, ignoreCase = true) && encodedPath == "/cas/login" &&
+        parameters.hasOnlySingleValues(casQuery) &&
+        parameters["service"] in setOf(TIMETABLE_SERVICE, ENCODED_TIMETABLE_SERVICE) &&
+        parameters["from"].let { it == null || it == "wap" } &&
+        parameters["noAutoRedirect"].let { it == null || it == "1" }
+
+internal fun Url.isTimetableCasCallback(): Boolean =
+    isSecureTimetableUrl() && host.equals(APP_HOST, ignoreCase = true) && encodedPath == TIMETABLE_CALLBACK &&
+        parameters.hasOnlySingleValues(callbackQuery) &&
+        parameters["ticket"]?.let { ticket ->
+            ticket.startsWith("ST-") && ticket.length in 8..4096 && ticket.all { it in '!'..'~' }
+        } == true &&
+        parameters["redirect"].let { it == null || it == "$APP_ORIGIN$TIMETABLE_PAGE" } &&
+        parameters["from"].let { it == null || it == "wap" }
+
+internal fun Url.isTimetableCallbackDestination(): Boolean =
+    isTimetableCasCallback() ||
+        (isSecureTimetableUrl() && host.equals(APP_HOST, ignoreCase = true) && parameters.isEmpty() &&
+            (encodedPath == TIMETABLE_PAGE || encodedPath == SchoolEndpoint.TIMETABLE_INDEX.path))
+
+internal fun resolveTimetableAuthUrl(base: Url, raw: String): Url? {
+    if ('#' in raw || raw.startsWith("//")) return null
+    val origin = "https://${base.host}"
+    val absolute = when {
+        raw.startsWith("https://", ignoreCase = true) -> raw
+        raw.startsWith('/') -> origin + raw
+        raw.startsWith('?') -> origin + base.encodedPath + raw
+        raw == "login" || raw.startsWith("login?") -> origin + base.encodedPath.substringBeforeLast('/') + "/" + raw
+        else -> return null
+    }
+    return parseLoginUrl(absolute)
+}
+
+private fun Url.isSecureTimetableUrl(): Boolean =
+    protocol == URLProtocol.HTTPS && port == 443 && user == null && password == null && fragment.isEmpty()
+
+private fun io.ktor.http.Parameters.hasOnlySingleValues(allowed: Set<String>): Boolean =
+    names().all { it in allowed && getAll(it)?.size == 1 }
+
+private val casQuery = setOf("service", "from", "noAutoRedirect")
+private val callbackQuery = setOf("ticket", "redirect", "from")

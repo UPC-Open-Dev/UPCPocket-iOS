@@ -1,7 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum TimetableImportAction: Equatable { case file, paste }
+
 private struct TimetableImportControls: ViewModifier {
+    @Binding var requested: TimetableImportAction?
     let store: ImportedTimetableStore
     let didImport: () -> Void
 
@@ -13,13 +16,16 @@ private struct TimetableImportControls: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("导入课表", systemImage: "square.and.arrow.down") {
-                        Button("选择 V3 JSON 文件") { showingFiles = true }
-                        Button("粘贴 V3 JSON") { showingPaste = true }
-                    }
-                    .disabled(processing)
+            .onChange(of: requested) { _, action in
+                guard let action else { return }
+                requested = nil
+                guard !processing else {
+                    failure = "正在校验课表，请完成后重试。"
+                    return
+                }
+                switch action {
+                case .file: showingFiles = true
+                case .paste: showingPaste = true
                 }
             }
             .fileImporter(isPresented: $showingFiles, allowedContentTypes: [.json]) { result in
@@ -74,8 +80,9 @@ private struct TimetableImportControls: ViewModifier {
 }
 
 extension View {
-    func timetableImport(_ store: ImportedTimetableStore, didImport: @escaping () -> Void) -> some View {
-        modifier(TimetableImportControls(store: store, didImport: didImport))
+    func timetableImport(_ store: ImportedTimetableStore, requested: Binding<TimetableImportAction?>,
+                         didImport: @escaping () -> Void) -> some View {
+        modifier(TimetableImportControls(requested: requested, store: store, didImport: didImport))
     }
 }
 private struct PasteTimetableView: View {

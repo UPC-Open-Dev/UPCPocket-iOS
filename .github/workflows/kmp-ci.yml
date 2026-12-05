@@ -66,6 +66,8 @@ jobs:
             --tests com.upcpocket.shared.grades.GradesTest \
             --tests com.upcpocket.shared.classroom.FreeClassroomRepositoryTest \
             --tests com.upcpocket.shared.timetable.TimetableRepositoryTest \
+            --tests com.upcpocket.shared.timetable.TimetableSavedLoginTest \
+            --tests com.upcpocket.shared.timetable.TimetablePasswordFormTest \
             --tests com.upcpocket.shared.campusmap.CampusMapTest \
             --tests com.upcpocket.shared.directory.CampusDirectoryTest \
             --tests com.upcpocket.shared.estation.EStationRepositoryTest \

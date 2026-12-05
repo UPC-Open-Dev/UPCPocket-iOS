@@ -4,6 +4,29 @@ import XCTest
 @MainActor final class SchoolAccountTests: XCTestCase {
     private func defaults() -> UserDefaults { UserDefaults(suiteName: "SchoolAccountTests.\(UUID())")! }
 
+    func testTimetableGateIsSharedAndInvalidationPreventsReuse() throws {
+        let token = SchoolAccountAuthorizationToken()
+        let gate = try XCTUnwrap(token.timetableAuthorization())
+        XCTAssertTrue(gate === token.timetableAuthorization())
+        var performed = false
+        XCTAssertTrue(token.performIfValid { performed = true })
+        XCTAssertTrue(performed)
+        XCTAssertTrue(token.performIfValid { XCTAssertTrue(token.isValid()) })
+        token.invalidate()
+        XCTAssertNil(token.timetableAuthorization())
+        XCTAssertFalse(token.performIfValid { XCTFail("Invalid token ran an action") })
+        token.invalidate()
+    }
+
+    func testTimetableGateDoesNotRetainToken() throws {
+        var token: SchoolAccountAuthorizationToken? = SchoolAccountAuthorizationToken()
+        weak var weakToken = token
+        let gate = try XCTUnwrap(token?.timetableAuthorization())
+        token = nil
+        XCTAssertNil(weakToken)
+        withExtendedLifetime(gate) {}
+    }
+
     func testSaveRestoreChangeAndDelete() async throws {
         let vault = MemoryAccountVault()
         let service = AccountTimetableService()

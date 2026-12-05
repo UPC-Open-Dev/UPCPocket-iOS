@@ -369,7 +369,7 @@ struct ReminderReopenFailure: Identifiable {
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
         guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil
-        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: phase == .work ? selectedTagName : nil)
+        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: selectedTagName)
         persist()
     }
     func remaining(now: Date = .now) -> Int {
@@ -391,6 +391,44 @@ struct ReminderReopenFailure: Identifiable {
         timer = current
         persist()
     }
+    func extendFocus(now: Date = .now) {
+        reconcile(now: now)
+        guard storageIssue == nil, var current = timer, current.minutes <= Int.max / 60 - 5 else { return }
+        current.minutes += 5
+        if let deadline = current.deadline { current.deadline = deadline.addingTimeInterval(300) }
+        if let paused = current.pausedSeconds { current.pausedSeconds = paused + 300 }
+        timer = current
+        persist()
+    }
+
+    func stopFocus(now: Date = .now) {
+        reconcile(now: now)
+        guard storageIssue == nil, let current = timer else { return }
+        recordInterruptedFocus(current, now: now)
+        timer = nil
+        completedPhase = nil
+        persist()
+    }
+
+    func skipFocus(workMinutes: Int, restMinutes: Int, now: Date = .now) {
+        reconcile(now: now)
+        guard storageIssue == nil, let current = timer else { return }
+        let next: FocusPhase = current.phase == .work ? .rest : .work
+        let minutes = next == .work ? workMinutes : restMinutes
+        guard (1...180).contains(minutes) else { return }
+        recordInterruptedFocus(current, now: now)
+        timer = FocusTimer(phase: next, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: current.tagName)
+        completedPhase = nil
+        persist()
+    }
+
+    private func recordInterruptedFocus(_ current: FocusTimer, now: Date) {
+        guard current.phase == .work else { return }
+        let remaining = max(0, current.pausedSeconds ?? current.deadline?.timeIntervalSince(now) ?? 0)
+        let minutes = max(0, current.minutes - Int(ceil(remaining / 60)))
+        if minutes > 0 { records.append(FocusRecord(finishedAt: now, minutes: minutes, tagName: current.tagName)) }
+    }
+
     func cancel(now: Date = .now) {
         reconcile(now: now)
         guard storageIssue == nil, timer != nil else { return }
@@ -405,6 +443,9 @@ struct ReminderReopenFailure: Identifiable {
         completedPhase = current.phase
         timer = nil
         persist()
+        if storageIssue == nil {
+            defaults.set((current.phase == .work ? FocusPhase.rest : .work).rawValue, forKey: "focus.nextPhase")
+        }
     }
     private func persist() {
         guard storageIssue == nil else { return }

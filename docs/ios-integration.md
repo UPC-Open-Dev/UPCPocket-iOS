@@ -43,6 +43,7 @@ flowchart LR
     UI[SwiftUI / @MainActor] --> Kit[UPCPocketKit]
     UI --> Web[独立 WKWebView]
     Web --> CAS[校方 CAS]
+    Kit -->|普通密码表单| CAS
     Web -->|课表业务 Cookie| Kit
     Kit -->|Darwin HTTP| App[校方课表和空闲教室]
     Kit --> Cache[iOS Caches 课表快照]
@@ -56,10 +57,13 @@ flowchart LR
 
 ## 课表登录
 
-1. 由用户发起 `UpcPocket.shared.timetable.beginLogin()`。保留返回的 `TimetableLogin`，每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
-2. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。用户在「填入已保存账号」上点按后，宿主才读取钥匙串，将账号和密码填入与本次业务匹配的校方 CAS 主文档。未匹配的页面可手动输入。用户在校方页确认提交，并完成验证码或二次验证。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
-3. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeLogin(login:landingUrl:cookies:)` 传入精确属于 `app.upc.edu.cn` 的项。每次尝试只开启一个交接请求。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
-4. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。网页交接前关闭时调用 `cancelLogin(login:)`，已有课表缓存可再次读取。交接开始后等待验证结果，失败时结束尝试并提供重试。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
+1. 校园课表需要授权时，用户点同步会调用 `UpcPocket.shared.timetable.beginLogin()`。有已保存账号时读取一次凭据，用同一 `TimetableLogin` 调用 `completeSavedLogin(login:username:password:authorization:)`。共享层校验 CAS HTTPS 地址、表单、课表回调和业务 Cookie，普通密码表单只提交一次。校方要求交互或页面结构有疑义时，`AUTH_REQUIRED` 保留该尝试并转到校方网页。无凭据或无法读取时直接打开网页，其他失败保留仍合法的旧缓存并提供「使用校方网页登录」。新会话确认索引后替换原快照，宿主撤下旧课程并同步所选周。
+2. 网页流程为每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
+3. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。用户在「填入已保存账号」上点按后，宿主才读取钥匙串，将账号和密码填入与本次业务匹配的校方 CAS 主文档。未匹配的页面可手动输入。用户在校方页确认提交，并完成验证码或二次验证。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
+4. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeAuthorizedLogin(login:landingUrl:cookies:authorization:)` 传入精确属于 `app.upc.edu.cn` 的项和本次授权对象。每次尝试只开启一个交接请求。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
+5. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。网页交接前关闭时调用 `cancelLogin(login:)`，已有课表缓存可再次读取。交接开始后等待验证结果，失败时结束尝试并提供重试。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
+
+同一次课表尝试的密码表单和网页交接复用同一个 `TimetableAuthorization`。宿主用同一把锁保护账号令牌的失效和授权回调。回调在令牌有效时同步登记请求或执行缓存替换，锁在回调返回时释放。账号令牌失效时调用 `revoke()` 取消已登记请求。退出课表、取消授权和替换尝试会取消对应请求。已在途的响应在处理和提交前复核授权。
 
 接入片段使用 Swift async 导入。导航代理应先持有 `TimetableLogin`，再调用 `webView.load`。
 
@@ -69,7 +73,7 @@ import WebKit
 
 @MainActor
 func completeTimetableLogin(
-    attempt: TimetableLogin, webView: WKWebView
+    attempt: TimetableLogin, webView: WKWebView, authorization: TimetableAuthorization
 ) async throws -> PocketResult<TimetableIndex>? {
     guard let landing = webView.url?.absoluteString,
           attempt.isLandingPage(url: landing) else { return nil }
@@ -87,8 +91,8 @@ func completeTimetableLogin(
             } ?? Int64.max
         )
     }
-    return try await UpcPocket.shared.timetable.completeLogin(
-        login: attempt, landingUrl: landing, cookies: cookies
+    return try await UpcPocket.shared.timetable.completeAuthorizedLogin(
+        login: attempt, landingUrl: landing, cookies: cookies, authorization: authorization
     )
 }
 ```
@@ -165,7 +169,7 @@ XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `
 
 ## 持久化与验收
 
-iOS 将课表索引和成功周以版本化 JSON 原子写入应用的 `Library/Caches/UPCPocketKit`。缓存可能由系统清理。Cookie 只存在进程内，密码只在官方页面输入。结束进程后可离线读取已缓存课表。原版课表接口缺少用户标识，每次新会话成功时用新索引替换旧快照。JVM 默认使用内存缓存，磁盘缓存测试复用 iOS 使用的共享文件实现。 [Apple 文件目录约定](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
+iOS 将课表索引和成功周以版本化 JSON 原子写入应用的 `Library/Caches/UPCPocketKit`。缓存可能由系统清理。Cookie 只存在进程内。用户可以在校方页面输入密码，或将学校账号保存在本机钥匙串，由课表同步按需使用。结束进程后可离线读取已缓存课表。原版课表接口缺少用户标识，每次新会话成功时用新索引替换旧快照。JVM 默认使用内存缓存，磁盘缓存测试复用 iOS 使用的共享文件实现。 [Apple 文件目录约定](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
 
 SwiftUI 使用本机持久化保存置顶服务、外观、视图偏好、个人日程和专注记录。`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质和配色。番茄钟保存截止时间或暂停余量，前台恢复时核对是否完成，以截止时间记录专注归属日。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [外观设置](../iosApp/Sources/AppearanceModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
 

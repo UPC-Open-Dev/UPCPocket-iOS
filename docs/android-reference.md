@@ -14,7 +14,7 @@
 
 | Android 功能 | iOS 现状与待接入事项 | 可复用的接口、实现或数据 |
 | --- | --- | --- |
-| 学校账号与业务会话 | 设置支持在本机钥匙串保存账号，课表可在校方页按需填入。课表会话用临时 WebKit 交接，KMP 管理业务 Cookie 与离线校园课表。 | Android 的账号代次和业务会话隔离可作参考。新增个人业务接入各自授权，按业务响应核验数据归属。 [Android 账号设计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/adr/002-account-generation-and-business-sessions.md) · [iOS 学校账号](ios-integration.md#学校账号) |
+| 学校账号与业务会话 | 钥匙串保存学校账号。用户主动同步课表时可用已保存账号完成普通 CAS 授权，校方交互在临时 WebKit 中完成。KMP 管理本次课表会话与离线快照。 | Android 的账号代次和业务会话隔离可作参考。新增个人业务接入各自授权，按业务响应核验数据归属。 [Android 账号设计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/adr/002-account-generation-and-business-sessions.md) · [iOS 学校账号](ios-integration.md#学校账号) |
 | 移动课表 | 已支持学期索引、选周同步、周网格和日列表。首页按上海时间选本周日期，查看已缓存或导入的课程与本机日程。课表页可保存「全部 / 仅看课程」偏好。 | 直接用 `UpcPocket.shared.timetable` 的 `cachedIndex()`、`cachedWeek()`、`cachedWeekForDate()` 和 `syncWeek()`。选日与显示切换均在本机完成。 [KMP 契约](ios-integration.md#仓库与状态) · [Android 课表实现](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt) |
 | 空闲教室 | 已接入两校区原生筛选和查询。所选节次全部空闲的房间以校方的 `js` 为准。 | 直接用 `UpcPocket.shared.classrooms.query()`。沿用现有公开查询协议与校验。 [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/classroom/FreeClassrooms.kt) |
 | 成绩与学分 | 原生页支持独立授权、按学期读取、会话内筛选及学分和成绩汇总。保留学校成绩网页。持久化成绩快照和培养方案的个人进度待接入。 | 沿用 Android 移动成绩的查询、解析和统计规则。成绩页的校方授权和课表会话各自独立。 [iOS 成绩接入](ios-integration.md#成绩与学分) · [Android 成绩服务](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) |
@@ -45,7 +45,7 @@ Android 仓库的 `backend/` 有账号绑定、凭据更新、设备列表、撤
 
 ## 导航与界面
 
-- 首页、课表、服务、专注沿用 Android 的一级组织。窄窗采用悬浮胶囊，宽窗使用 iPad 侧栏。首页采用校区日夜头图、玻璃卡片及彩色图标。从选定的课表来源读取本周各日课程，与本机当天日程按时间排列。 [Android 导航](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [iOS 首页](../iosApp/Sources/HomeView.swift)
+- 首页、课表、服务、专注沿用 Android 的一级组织，iPhone 和 iPad 通过悬浮底栏切换。首页使用校区日夜头图、周日期条、校园账户卡片和常用服务。从选定的课表来源读取本周各日课程，与本机当天日程按时间排列。 [Android 导航](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [iOS 首页](../iosApp/Sources/HomeView.swift)
 - 周网格以校方周日期和节次排列。相同课程名经过稳定哈希获得同一色调；有重叠的课程合为可点开的一组，保留每门课程详情。 [Android 配色](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableCourseColors.kt) · [iOS 网格](../iosApp/Sources/TimetableGrid.swift)
 - 服务目录统一处理分类、搜索和置顶。常用校方与学习平台地址参考 Android 目录，网页使用系统提供的内置浏览界面。 [官方网页](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/official/OfficialWebLinks.kt) · [学习平台](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)
 - 外观设置支持跟随系统、浅色和深色，以及卡片材质和主题配色。SwiftUI 通过环境将设置传给各页面，开启系统减弱透明度时采用实色背景。 [Android 设计系统](https://github.com/dlam12138/UPCPocket/tree/ac232ff3d7308f30d180b3cc60e80db6108bad4d/core/designsystem)
@@ -58,7 +58,7 @@ Android 仓库的 `backend/` 有账号绑定、凭据更新、设备列表、撤
 
 | 操作 | 学校接口 | 主要输入与返回 |
 | --- | --- | --- |
-| 课表登录 | `cas.upc.edu.cn/cas/login` → `app.upc.edu.cn/a_upc/api/cas/login` → `/site/weekschedule/index` | `service` 绑定课表回调。校方处理密码、验证码和二次验证。KMP 仅采纳业务域 Cookie，以学期索引读取确认会话可用。 |
+| 课表登录 | `cas.upc.edu.cn/cas/login` → `app.upc.edu.cn/a_upc/api/cas/login` → `/site/weekschedule/index` | `service` 绑定课表回调。仅在确认普通密码表单时尝试一次已保存账号。需要交互时由本人在校方页面完成。KMP 仅采纳业务域 Cookie，以学期索引读取确认会话可用。 |
 | 学期索引 | `GET /timetable/wap/default/get-index` | `d.termInfo` 提供学年标识、学期、开学日和周数，`d.params` 提供学校报告的学期与周次。 |
 | 指定周课表 | `POST /timetable/wap/default/get-datatmp` | 表单字段 `year`、`term`、`week`、`type=2`。返回 `d.weekdays` 和 `d.classes`，分别决定日期和课程项目。课程节次取自 `lessArr`，非连续节次拆开展示。 |
 | 空闲教室 | `POST /freeclass/wap/default/search-all` | 表单字段 `xq`、`date`、`lh`，每一节提交一个 `jc[]`。返回 `d.listLh`、`d.all`、`d.js`。 |
