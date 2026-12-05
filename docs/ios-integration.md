@@ -120,6 +120,14 @@ func completeTimetableLogin(
 
 XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载该资源，KMP 负责解析、校验和筛选，跨字段词匹配委托 Core；公开入口和场馆指引通过窄桥读取 Core 固定字符串，URL 构造和打开行为仍由 Swift 处理。资料只收录学校公开的办公电话、办事地点和官网来源，离线可用。空闲教室、校园通讯录和地图使用原生页面，官网条目通过系统内置浏览页交接。 [SwiftUI 通讯录](../iosApp/Sources/DirectoryView.swift) · [KMP 目录](../shared/src/commonMain/kotlin/com/upcpocket/shared/directory/CampusDirectory.kt) · [资料许可](../iosApp/Sources/DirectoryLicense.txt)
 
+## e站通公开目录与指南
+
+从「服务 → 校务与成长 → e站通」可按事项名称和部门搜索、翻页和查看公开办事指南。指南按校方提供的信息展示说明、所需材料、办理时间地点和收费。实际办理使用系统浏览页打开固定校方门户。 [学校 e站通](https://service.upc.edu.cn/) · [Android 公开协议](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalHttp.kt#L89-L144)
+
+- `UpcPocket.shared.eStation.loadCatalog()` 返回 `PocketResult<EStationCatalog>`。页内搜索使用快照的 `search(keyword:page:)`，按名称和部门匹配，每页 20 项。搜索和翻页读取当前内存目录。空目录与请求失败各有结果，刷新失败时可继续浏览上次成功加载的目录。
+- `eStation.loadGuide(catalog:rowKey:)` 按所选快照行读取指南。共享层校验返回的事项编号，并将重号或名称不一致标作可能歧义。指南里的外部主机只供参考，办理按钮使用 `eStation.officialPortalUrl`。
+- 目录和指南均使用匿名 HTTPS 请求，数据只保留在当次页面。需要校方授权或交互时，用户可在学校网页继续。Swift 在请求过期后丢弃对应结果。 [原生页面](../iosApp/Sources/EStationView.swift) · [共享协议测试](../shared/src/commonTest/kotlin/com/upcpocket/shared/estation/EStationRepositoryTest.kt)
+
 ## 宿舍电量
 
 唐岛湾使用校方原始入口。本人按网页提示在微信完成授权，房间选择和读数查询由校方页面处理。可通过系统分享菜单将校方链接发到微信打开。KMP 的 `PowerRepository` 在 `Library/Application Support/UPCPocketKit` 保存最新一条手工记录，读数为非负十进制字符串，最多三位小数。保存时校验楼号和房号，读写失败返回 `STORAGE`。估算只使用本人输入的金额和单价。古镇口入口继续由独立校方页面处理。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt)
