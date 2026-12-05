@@ -36,6 +36,14 @@ class TimetablePasswordFormTest {
         assertEquals("登录", assertNotNull(parseTimetablePasswordForm(form.replace("<input type=\"submit\" name=\"submit\" value=\"登录\">", ""), page)).submit)
     }
 
+    @Test fun attributeReferencesAreDecodedOnlyOnce() = runTest {
+        for ((raw, expected) in listOf("e1&amp;lt;s1" to "e1&lt;s1", "e1&amp;amp;s1" to "e1&amp;s1", "e1&amp;s1" to "e1&s1")) {
+            val parsed = assertNotNull(parseTimetablePasswordForm(form.replace("value=\"e1s1\"", "value=\"$raw\""), page))
+            assertEquals(expected, parsed.execution)
+        }
+        assertNull(parseTimetablePasswordForm(form.replace("value=\"e1s1\"", "value=\"e1&#60;s1\""), page))
+    }
+
     @Test fun equivalentTimetableServiceEncodingsKeepFixedBoundary() = runTest {
         for (raw in listOf(TIMETABLE_LOGIN_URL, TIMETABLE_LOGIN_URL.replace("%", "%25"))) {
             val url = assertNotNull(parseLoginUrl(raw))
@@ -126,7 +134,29 @@ class TimetablePasswordFormTest {
             "<a href='clientredirect?client=second'>second</a></div>"
         val cssPaths = listOf("/cas/css/bootstrap.min.css", "/cas/css/index.css", "/cas/css/slideCaptcha.css", "/cas/css/verify.css")
         val css = cssPaths.joinToString("") { "<link rel='stylesheet' href='$it'>" }
-        val html = css + "<meta http-equiv='X-UA-Compatible' content='IE=edge,chrome=1'><iframe id='loginIframe'></iframe>" + scripts + pageForm + hints
+        val html = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>CAS Login</title>" + css + "<meta http-equiv='X-UA-Compatible' content='IE=edge,chrome=1'>" + scripts + "</head><body><iframe id='loginIframe'></iframe>" + pageForm + hints + "</body></html>"
+        // Exercise the known-profile path on Native with text much longer than a worker stack.
+        val longText = "说明".repeat(20_000)
+        assertNotNull(parse(html.replace("说明</div>", longText + "</div>")))
+        assertNotNull(parse(html.replace("<div id='captchaDiv'></div>", longText + "<div id='captchaDiv'></div>")))
+        assertNull(parse(html.replace("说明</div>", longText + "<input name='captcha'></div>")))
+        val disguised = """<section title="<div id='language' style='display:none'>" hidden data-x="</div>">""" + pageForm + "</section>"
+        assertNull(parse(html.replace(pageForm, disguised)))
+        assertNull(parse(html.replace(pageForm, "<section title='broken>" + pageForm + "</section>")))
+        for (tag in listOf("xmp", "plaintext", "noembed", "noframes", "textarea", "title", "style")) {
+            assertNull(parse(html + "<$tag><div id='language' style='display:none'>账号已被冻结</div></$tag>"), tag)
+            assertNull(parse("<$tag>" + html), tag)
+        }
+        assertNull(parse(html.replace("<iframe id='loginIframe'></iframe>", "<iframe id='loginIframe'><div id='language' style='display:none'>账号已被冻结</div></iframe>")))
+        assertNotNull(parse("<!-- <xmp> -->" + html))
+        for (ambiguous in listOf(
+            "<!--><p>账号已被冻结</p><!-- -->", "<!---><p>账号已被冻结</p><!-- -->",
+            "<!-- a --!><p>账号已被冻结</p><!-- -->", "<!-- a <!-- nested -->",
+            "<p>&#x8d26;&#x53f7;&#x5df2;&#x51bb;&#x7ed3;</p>",
+            "<p>&#36134;&#21495;&#24050;&#20923;&#32467;</p>", "<p>&#x8d26</p>", "<p>&copy</p>",
+            "<p aria-hidden='&#116;rue'>提示</p>", "<title>CAS <b>Login</b></title>",
+            "<title>CAS &amp; Login</title>", "<title>unterminated",
+        )) assertNull(parse(html + ambiguous), ambiguous)
         val parsed = assertNotNull(parse(html))
         assertEquals(cssPaths + listOf("/cas/js/jquery.min.js", "/cas/js/bootstrap.min.js", "/cas/js/crypto-js.js", "/cas/js/ase.js", "/cas/js/verify.js", "/cas/cas/js/init.js?t=1234567890123"), parsed.assetPaths)
         // Real hashing must reject our invented inline bodies, never confuse fixtures with the published scripts.

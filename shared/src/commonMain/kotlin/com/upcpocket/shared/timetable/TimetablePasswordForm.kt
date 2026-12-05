@@ -11,7 +11,7 @@ internal suspend fun parseTimetablePasswordForm(html: String, page: Url, service
     parseTimetablePasswordFormWithDigest(html, page, service, ::sha256Text)
 
 internal suspend fun parseTimetablePasswordFormWithDigest(html: String, page: Url, service: CasService = CasService.TIMETABLE, digest: suspend (String) -> String): TimetablePasswordForm? {
-    if (html.length > 256 * 1024 || html.count { it == '<' } > 1024 ||
+    if ('\u0000' in html || html.length > 256 * 1024 || html.count { it == '<' } > 1024 ||
         scriptOpen.findAll(html).take(17).count() > 16 || divOpen.findAll(html).take(257).count() > 256 ||
         !service.isLogin(page)) return null
     // Comments and inert content cannot contribute a live form. Malformed delimiters fail closed.
@@ -122,10 +122,36 @@ private fun removeHtmlComments(html: String): String? {
         if (!inTag && html.startsWith("<!--", offset)) {
             val end = html.indexOf("-->", offset + 4)
             if (end < 0) return null
+            val body = html.substring(offset + 4, end)
+            // HTML has abrupt and nested comment endings that differ from a
+            // search for the next "-->". Accept only unambiguous comments.
+            if (body.startsWith('>') || body.startsWith("->") || body.endsWith('-') ||
+                body.contains("--")) return null
             offset = end + 3
             continue
         }
         if (!inTag && html.startsWith("-->", offset)) return null
+        // These elements change how the browser tokenizes following markup. Never
+        // treat their contents as live forms or removable hidden hints.
+        if (!inTag && unsupportedRawTextOpen.matchAt(html, offset) != null) return null
+        if (!inTag && titleOpen.matchAt(html, offset) != null) {
+            // RCDATA is safe only when it cannot conceal markup or references.
+            if (!html.regionMatches(offset, "<title>", 0, 7, ignoreCase = true)) return null
+            val end = html.indexOf("</title>", offset + 7, ignoreCase = true)
+            if (end < 0 || end - offset > 1024) return null
+            val body = html.substring(offset + 7, end)
+            if ('<' in body || '&' in body) return null
+            out.append(html, offset, end + 8)
+            offset = end + 8
+            continue
+        }
+        if (!inTag && iframeOpen.matchAt(html, offset) != null) {
+            val iframe = simpleIframe.find(html, offset)?.takeIf { it.range.first == offset } ?: return null
+            if (iframe.groupValues[2].isNotBlank()) return null
+            out.append(iframe.value)
+            offset = iframe.range.last + 1
+            continue
+        }
         if (!inTag && html.regionMatches(offset, "<script", 0, 7, ignoreCase = true) &&
             scriptOpen.matchAt(html, offset) != null) {
             val script = scriptParts.find(html, offset)?.takeIf { it.range.first == offset } ?: return null
@@ -133,12 +159,23 @@ private fun removeHtmlComments(html: String): String? {
             offset = script.range.last + 1
             continue
         }
+        if (html[offset] == '&') {
+            // Browsers decode numeric and named references in text and attribute
+            // values, including many without semicolons. Preserve only &amp; in
+            // attributes, whose decoded ampersand cannot introduce markup.
+            if (!inTag || quote == null || !html.startsWith("&amp;", offset)) return null
+            out.append("&amp;")
+            offset += 5
+            continue
+        }
         val char = html[offset++]
         out.append(char)
         if (inTag) {
             if (quote != null) {
+                if (char == '<' || char == '>') return null
                 if (char == quote) quote = null
             } else when (char) {
+                '<' -> return null
                 '\'', '"' -> quote = char
                 '>' -> inTag = false
             }
@@ -177,7 +214,7 @@ private suspend fun matchesKnownScripts(scripts: List<MatchResult>, digest: susp
 // controls, links, active markup or unexpected nested elements.
 private fun removeKnownHiddenHints(html: String): String? {
     var result = html
-    val captcha = captchaContainer.findAll(result).toList()
+    val captcha = (findDivs(result, allowSimpleChild = true) ?: return null).filter { captchaOpen.matches(it.open) }
     if (captcha.size > 1) return null
     if (captcha.size == 1) {
         val item = captcha.single()
@@ -194,7 +231,7 @@ private fun removeKnownHiddenHints(html: String): String? {
                 !hiddenStyle.matches(a["style"] ?: "")) return null
             body = body.replaceRange(label.range, "")
         }
-        val children = simpleDiv.findAll(body).toList()
+        val children = findDivs(body) ?: return null
         if (children.size > 1) return null
         if (children.size == 1) {
             val child = children.single()
@@ -211,7 +248,7 @@ private fun removeKnownHiddenHints(html: String): String? {
     }
     val known = mapOf("targetSystemDescription" to "service", "language" to "", "pac4jUrls" to "")
     val seen = mutableSetOf<String>()
-    for (match in simpleDiv.findAll(result).toList().asReversed()) {
+    for (match in (findDivs(result) ?: return null).asReversed()) {
         val attrs = attributes(match.groupValues[1]) ?: continue
         val id = attrs["id"] ?: continue
         val expectedClass = known[id] ?: continue
@@ -244,8 +281,53 @@ private fun removeEmptyLoginIframe(html: String): String? {
     return html.replaceRange(item.range, "")
 }
 
-private val captchaContainer = Regex("<div\\b([^>]*\\bid\\s*=\\s*['\"]captchaParent['\"][^>]*)>((?:(?!</?div\\b)[\\s\\S]|<div\\b[^>]*>[^<]*</div\\s*>)*?)</div\\s*>", RegexOption.IGNORE_CASE)
-private val simpleDiv = Regex("<div\\b([^>]*)>((?:(?!</?div\\b)[\\s\\S])*)</div\\s*>", RegexOption.IGNORE_CASE)
+// Scan div boundaries iteratively: Native's regex repetition over each character
+// can exhaust the worker stack on an otherwise permitted long login response.
+private data class DivMatch(val range: IntRange, val open: String, val groupValues: List<String>)
+
+private fun findDivs(html: String, allowSimpleChild: Boolean = false): List<DivMatch>? {
+    data class OpenDiv(val start: Int, val end: Int, val text: String, val attrs: String, var children: Int = 0, var simpleChildren: Boolean = true)
+    val stack = mutableListOf<OpenDiv>()
+    val matches = mutableListOf<DivMatch>()
+    var offset = 0
+    while (offset < html.length) {
+        val start = html.indexOf('<', offset)
+        if (start < 0) break
+        var end = start + 1
+        var quote: Char? = null
+        while (end < html.length) {
+            val c = html[end]
+            if (c == '<' || (quote != null && c == '>')) return null
+            if (quote != null) {
+                if (c == quote) quote = null
+            } else if (c == '\'' || c == '"') quote = c
+            else if (c == '>') break
+            end++
+        }
+        if (end == html.length || quote != null) return null
+        val tag = divTag.matchEntire(html.substring(start, end + 1))
+        offset = end + 1
+        if (tag == null) continue
+        if (tag.value.startsWith("</")) {
+            val current = stack.removeLastOrNull() ?: return null
+            val body = html.substring(current.end, start)
+            val eligible = current.children == 0 || (allowSimpleChild && current.children == 1 && current.simpleChildren)
+            if (eligible) matches += DivMatch(current.start..end, current.text, listOf("", current.attrs, body))
+            if (stack.isNotEmpty()) {
+                val parent = stack.last()
+                parent.children++
+                if (current.children != 0 || body.contains('<')) parent.simpleChildren = false
+            }
+        } else {
+            stack += OpenDiv(start, end + 1, tag.value, tag.groupValues[1])
+        }
+    }
+    if (stack.isNotEmpty()) return null
+    return matches.sortedBy { it.range.first }
+}
+
+private val divTag = Regex("<div\\b([^>]*)>|</div\\s*>", RegexOption.IGNORE_CASE)
+private val captchaOpen = Regex("<div\\b[^>]*\\bid\\s*=\\s*['\"]captchaParent['\"][^>]*>", RegexOption.IGNORE_CASE)
 private val simpleSpan = Regex("<span\\b([^>]*)>([^<]*)</span\\s*>", RegexOption.IGNORE_CASE)
 private val simpleLabel = Regex("<label\\s*>([^<]*)</label\\s*>", RegexOption.IGNORE_CASE)
 private val simpleLink = Regex("<a\\b([^>]*)>([^<]*)</a\\s*>", RegexOption.IGNORE_CASE)
@@ -345,12 +427,23 @@ private fun attributes(raw: String): Map<String, String>? {
 }
 
 private fun decodeAttribute(value: String): String? {
-    val decoded = value.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
-        .replace("&lt;", "<").replace("&gt;", ">")
-    // A remaining ampersand may be a URL separator, but entity-like text is ambiguous.
-    if (Regex("&(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);").containsMatchIn(decoded)) return null
-    return decoded
+    val decoded = StringBuilder(value.length)
+    var offset = 0
+    while (offset < value.length) {
+        if (value[offset] != '&') {
+            decoded.append(value[offset++])
+            continue
+        }
+        // Consume only the original reference; decoded characters must never be
+        // scanned again as a new reference (HTML decodes attributes once).
+        val entity = attributeEntities.firstOrNull { value.startsWith(it.first, offset) } ?: return null
+        decoded.append(entity.second)
+        offset += entity.first.length
+    }
+    return decoded.toString()
 }
+
+private val attributeEntities = listOf("&amp;" to '&', "&quot;" to '"', "&#39;" to '\'', "&lt;" to '<', "&gt;" to '>')
 
 private val meta = Regex("<meta\\b([^>]*)>", RegexOption.IGNORE_CASE)
 private val metaOpen = Regex("<meta\\b", RegexOption.IGNORE_CASE)
@@ -378,6 +471,9 @@ private fun hasHiddenClass(html: String): Boolean {
 }
 private val challenge = Regex("(?:身份认证|身份验证|认证|验证).{0,16}(?:拒绝|失败|未通过|不成功)|(?:拒绝|失败|未通过).{0,16}(?:身份认证|身份验证|认证|验证)|authentication.{0,16}(?:denied|failed|rejected)|(?:账号|账户|帐号).{0,16}(?:冻结|停用|禁用|锁定)|(?:冻结|停用|禁用|锁定).{0,16}(?:账号|账户|帐号)|account.{0,16}(?:frozen|disabled|locked)|扫码|二维码|qr.?login|qr.?code|\\bqr\\b|登录.{0,12}(?:拒绝|锁定|失败|限制)|(?:拒绝|锁定|限制).{0,12}登录|captcha|verifycode|verification|sms.?token|second.?factor|otp|\\bmfa\\b|two.?factor|multi.?factor|2fa|slider|slide.?verif|滑块|滑动验证|验证码|二次验证|双因子|双重认证|多因素|短信验证", RegexOption.IGNORE_CASE)
 
+private val unsupportedRawTextOpen = Regex("<(?:xmp|plaintext|noembed|noframes|textarea|style)\\b", RegexOption.IGNORE_CASE)
+private val titleOpen = Regex("<title\\b", RegexOption.IGNORE_CASE)
+private val iframeOpen = Regex("<iframe\\b", RegexOption.IGNORE_CASE)
 private val scriptOpen = Regex("<script\\b", RegexOption.IGNORE_CASE)
 private val divOpen = Regex("<div\\b", RegexOption.IGNORE_CASE)
 private val inertBlocks = listOf(

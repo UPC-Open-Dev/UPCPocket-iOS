@@ -104,6 +104,35 @@ class TimetableSavedLoginTest {
     }
 
     @Test
+    fun encodedExecutionIsSubmittedWithExactlyOneHtmlDecode() = runTest {
+        for ((raw, expected) in listOf("e1&amp;lt;s1" to "e1&lt;s1", "e1&amp;amp;s1" to "e1&amp;s1", "e1&amp;s1" to "e1&s1")) {
+            var calls = 0
+            withSchoolMock(handler = { request ->
+                when (++calls) {
+                    1 -> {
+                        assertEquals(HttpMethod.Get, request.method)
+                        respond(passwordForm.replace("value=\"s1fixture\"", "value=\"$raw\""))
+                    }
+                    2 -> {
+                        assertEquals(HttpMethod.Post, request.method)
+                        val body = request.body as OutgoingContent.ByteArrayContent
+                        val fields = parseQueryString(body.bytes().decodeToString(), decode = true)
+                        assertEquals(expected, fields["execution"])
+                        assertEquals("fixture-password", fields["password"])
+                        respond("", HttpStatusCode.Forbidden)
+                    }
+                    else -> error("Unexpected request")
+                }
+            }) { http ->
+                val repository = TimetableRepository(http, TestTimetableCache(), testClock)
+                val gate = TimetableAuthorization { action -> action(); true }
+                assertEquals(PocketError.AUTH_REQUIRED, repository.completeSavedLogin(repository.beginLogin(), "fixture-user", "fixture-password", gate).error)
+                assertEquals(2, calls)
+            }
+        }
+    }
+
+    @Test
     fun challengeNeverSubmitsPasswordAndKeepsWebAttempt() = runTest {
         var calls = 0
         withSchoolMock(handler = { request ->
@@ -199,20 +228,47 @@ class TimetableSavedLoginTest {
             "<script src='/cas/cas/js/init.js?t=1234567890123'></script>"
         val css = listOf("bootstrap.min.css", "index.css", "slideCaptcha.css", "verify.css")
             .joinToString("") { "<link rel='stylesheet' href='/cas/css/$it'>" }
-        val profile = css + scripts + """<form id="loginForm" method="post">
+        val profile = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>CAS Login</title>" + css + scripts + "</head><body>" + """<form id="loginForm" method="post">
             <input name="username"><input type="password" name="password">
             <div style="display:none"><input name="type" value="username_password">
             <input name="execution" value="e1s1"><input name="_eventId" value="submit"></div>
-            <input type="submit" name="submit" value="登录"></form>"""
+            <input type="submit" name="submit" value="登录"></form></body></html>"""
         val hashes = mapOf(
             "one" to "85ef7f072c0164b12d22d9adf015566c75ea96abdb662ce9b0182287610eb00f",
             "two" to "f1a4620aacfceca5a2bb69177bfc61486c88409c3fd3a9cabeacbadd5dcdaea0",
             "three" to "c63106059261ba016be645a24bca50f4c8b10586117157741ba99c89a232b9c8",
         )
+        var positiveCalls = 0
+        withSchoolMock(handler = { request ->
+            when (++positiveCalls) {
+                1 -> { assertEquals(HttpMethod.Get, request.method); respond(profile) }
+                2 -> { assertEquals(HttpMethod.Post, request.method); respond("", HttpStatusCode.Forbidden) }
+                else -> error("Unexpected request")
+            }
+        }) { http ->
+            try {
+                http.authenticateTimetable(
+                    TimetableLogin(), "fixture-user", "fixture-password", { 0 }, {}, { action -> action() },
+                    parseForm = { html, page -> parseTimetablePasswordFormWithDigest(html, page) { hashes[it] ?: "unknown" } },
+                    verifyAssets = { _, _ -> true },
+                )
+                error("Forbidden response must fail")
+            } catch (failure: PocketFailure) { assertEquals(PocketError.AUTH_REQUIRED, failure.error) }
+            assertEquals(2, positiveCalls)
+        }
         for (markup in listOf(
+            profile + "<!--><p>账号已被冻结</p><!-- -->",
+            profile + "<!-- a --!><p>账号已被冻结</p><!-- -->",
+            profile + "<p>&#x8d26;&#x53f7;&#x5df2;&#x51bb;&#x7ed3;</p>",
+            profile + "<p>&#36134;&#21495;&#24050;&#20923;&#32467;</p>",
+            profile + "<p aria-hidden='&#116;rue'>提示</p>",
             profile + "<textarea form='loginForm' name='proof' required='required'></textarea>",
             profile + "<button form='loginForm' formaction='https://fixture.invalid/'>continue</button>",
             "<dialog>" + profile + "</dialog>", "<details>" + profile + "</details>",
+            profile.replace("<form id=", """<section title="<div id='language' style='display:none'>" hidden data-x="</div>"><form id=""").replace("</form>", "</form></section>"),
+            profile + "<xmp><div id='language' style='display:none'>账号已被冻结</div></xmp>",
+            "<plaintext>" + profile,
+            profile + "<iframe id='loginIframe'><div id='language' style='display:none'>账号已被冻结</div></iframe>",
             "<div class='d-none'>" + profile + "</div>", profile + "<div>账号已被冻结</div>",
             profile + "<div class='error'>身份认证被拒绝，请勿重试</div>",
         )) {
