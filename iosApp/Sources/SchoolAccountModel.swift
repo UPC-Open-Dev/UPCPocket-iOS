@@ -70,6 +70,41 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private var valid = true
     private var timetableGate: TimetableAuthorization?
+    private var readTasks: [UUID: () -> Void] = [:]
+
+    @MainActor
+    func authorizedRead<T>(_ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        let (id, task) = try registerRead(operation)
+        defer { unregisterRead(id) }
+        return try await withTaskCancellationHandler {
+            let value = try await task.value
+            try Task.checkCancellation()
+            guard isValid() else { throw CancellationError() }
+            return value
+        } onCancel: { task.cancel() }
+    }
+
+    @MainActor
+    private func registerRead<T>(_ operation: @escaping @MainActor () async throws -> T) throws -> (UUID, Task<T, Error>) {
+        lock.lock()
+        defer { lock.unlock() }
+        try Task.checkCancellation()
+        guard valid else { throw CancellationError() }
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            try Task.checkCancellation()
+            guard self?.isValid() == true else { throw CancellationError() }
+            return try await operation()
+        }
+        readTasks[id] = { task.cancel() }
+        return (id, task)
+    }
+
+    private func unregisterRead(_ id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        readTasks.removeValue(forKey: id)
+    }
 
     func timetableAuthorization() -> TimetableAuthorization? {
         lock.lock()
@@ -102,6 +137,9 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         defer { lock.unlock() }
         guard valid else { return }
         valid = false
+        let pendingReads = Array(readTasks.values)
+        readTasks.removeAll()
+        pendingReads.forEach { $0() }
         // Keep revocation inside the boundary observed by other threads. The
         // recursive lock permits synchronous cancellation callbacks to re-enter.
         timetableGate?.revoke()

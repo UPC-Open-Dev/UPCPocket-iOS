@@ -150,6 +150,10 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 从 e站通打开「待处理与在办」，点「同步个人办件」。普通登录使用已保存的学校账号。校方需要交互时由临时网页接续验证，再读取当前所选分类。宿主为本页创建独立 `EStationPersonalRepository`，验证 e站通回跳及 `/site/message/count`，并用通过探针的业务会话分页读取本人待处理和在办记录。记录按当次校方会话归属，只保存在本页内存。本人实际办事和提交通过校方门户。 [iOS 个人办件实现](../shared/src/commonMain/kotlin/com/upcpocket/shared/estation/EStationPersonal.kt) · [Android 个人办件认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthenticator.kt) · [iOS 复用来源](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/22)
 
+## 唐岛湾图书馆查询
+
+普通构建从「图书馆座位预约 → 唐岛湾图书馆」查看馆舍、日期和房间。用户点「同步图书馆」后，`TangdaowanLoginRepository` 使用已保存的学校账号，核验图书馆 CAS 回跳并取得本次应用令牌。校方要求交互时，非持久网页接续登录。Swift 交换业务令牌，核对服务器返回的登录名和当前学校账号后读取馆舍与房间。离页或账号失效时取消查询并清空本次会话。预约请从「打开官方预约网页」进入。 [Android 唐岛湾认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcLibraryAuthenticator.kt) · [iOS 只读查询](../iosApp/Sources/Library/LibraryReadOnlyModel.swift)
+
 ## 宿舍电量
 
 唐岛湾使用校方原始入口。本人按网页提示在微信完成授权，房间选择和读数查询由校方页面处理。可通过系统分享菜单将校方链接发到微信打开。KMP 的 `PowerRepository` 在 `Library/Application Support/UPCPocketKit` 保存最新一条手工记录，读数为非负十进制字符串，最多三位小数。保存时校验楼号和房号，读写失败返回 `STORAGE`。估算只使用本人输入的金额和单价。古镇口入口继续由独立校方页面处理。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt)

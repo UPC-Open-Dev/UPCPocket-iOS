@@ -1,5 +1,6 @@
 package com.upcpocket.shared
 
+import com.upcpocket.shared.library.TangdaowanLoginRepository
 import com.upcpocket.shared.grades.GradesHttp
 import com.upcpocket.shared.grades.GradesRepository
 import com.upcpocket.shared.classroom.FreeClassroomRepository
@@ -26,6 +27,8 @@ object UpcPocket {
     val classrooms: FreeClassroomRepository by lazy { FreeClassroomRepository(http, Clock.System) }
 
     fun createGradesRepository(): GradesRepository = GradesRepository(gradesHttp, Clock.System)
+
+    fun createTangdaowanLoginRepository(): TangdaowanLoginRepository = TangdaowanLoginRepository(http, Clock.System)
 
     val power: PowerRepository by lazy { platformPowerRepository() }
 

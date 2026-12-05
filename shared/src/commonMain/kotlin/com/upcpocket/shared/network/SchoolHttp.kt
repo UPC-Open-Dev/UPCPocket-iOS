@@ -123,6 +123,24 @@ internal class SchoolHttp(private val client: HttpClient) {
         }
     }
 
+    /** A fixed Tangdaowan bootstrap or validated same-origin handoff GET. */
+    suspend fun requestTangdaowanHop(url: Url, cookie: String?): TimetableLoginResponse = schoolTransport {
+        val service = CasService.TANGDAOWAN
+        val entry = parseLoginUrl("https://libspace.upc.edu.cn/remote/static/sso/login?redirectUrl=https%3A%2F%2Flibspace.upc.edu.cn%2Flibseat%2F%23%2Flogin")
+        val seat = parseLoginUrl(url.toString()) != null && url.host.equals(service.host, true) &&
+            (url.encodedPath == "/libseat" || url.encodedPath.startsWith("/libseat/")) && url.parameters.isEmpty()
+        if (url.fragment.isNotEmpty() || (url != entry && !service.isCallback(url) && !seat)) fail(PocketError.PROTOCOL)
+        client.prepareRequest(url) {
+            method = HttpMethod.Get
+            header(HttpHeaders.Accept, "text/html, application/xhtml+xml")
+            header(HttpHeaders.CacheControl, "no-store")
+            if (cookie != null) header(HttpHeaders.Cookie, cookie)
+        }.execute { response ->
+            TimetableLoginResponse(response.status.value, response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
+                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), "")
+        }
+    }
+
     /** Anonymous, non-redirecting read of one prevalidated CAS asset. */
     suspend fun requestTimetableAsset(path: String): String = schoolTransport {
         if (!com.upcpocket.shared.timetable.isTimetableAssetPath(path)) fail(PocketError.AUTH_REQUIRED)

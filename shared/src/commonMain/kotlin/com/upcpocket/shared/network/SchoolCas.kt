@@ -12,7 +12,8 @@ import io.ktor.http.parseServerSetCookieHeader
 internal enum class CasService(val loginUrl: String, val host: String, val callback: String, val landing: String, val paths: List<String>) {
     TIMETABLE(TIMETABLE_LOGIN_URL, APP_HOST, "/a_upc/api/cas/login", "/site/weekschedule/index", listOf("/timetable/wap/default/get-index", "/timetable/wap/default/get-datatmp")),
     GRADES("https://$CAS_HOST/cas/login?service=$APP_ORIGIN/a_upc/api/cas/login?redirect=https%3A%2F%2Fapp.upc.edu.cn%2Fsite%2Fscore%2Findex&from=wap&noAutoRedirect=1", APP_HOST, "/a_upc/api/cas/login", "/site/score/index", listOf("/score/wap/default/get-index", "/score/wap/default/get-data")),
-    ESTATION_PERSONAL("https://$CAS_HOST/cas/login?service=https%3A%2F%2Fservice.upc.edu.cn%2Fsite%2Flogin%2Fcas-login%3Fredirect_url%3Dhttps%253A%252F%252Fservice.upc.edu.cn%252Fv2%252Fsite%252Findex&from=wap&noAutoRedirect=1", "service.upc.edu.cn", "/site/login/cas-login", "/v2/site/index", listOf("/site/message/count", "/site/my-task/todo", "/site/process/inst-list"));
+    ESTATION_PERSONAL("https://$CAS_HOST/cas/login?service=https%3A%2F%2Fservice.upc.edu.cn%2Fsite%2Flogin%2Fcas-login%3Fredirect_url%3Dhttps%253A%252F%252Fservice.upc.edu.cn%252Fv2%252Fsite%252Findex&from=wap&noAutoRedirect=1", "service.upc.edu.cn", "/site/login/cas-login", "/v2/site/index", listOf("/site/message/count", "/site/my-task/todo", "/site/process/inst-list")),
+    TANGDAOWAN("https://$CAS_HOST/cas/login?service=https%3A%2F%2Flibspace.upc.edu.cn%2Fremote%2Fstatic%2FcasAuth%2FgetServiceByVerifyTicket%2FcasLogin", "libspace.upc.edu.cn", "/remote/static/casAuth/getServiceByVerifyTicket/casLogin", "/libseat/", listOf("/remote/static/sso/login", "/libseat"));
 
     fun isLogin(url: Url): Boolean {
         if (this == TIMETABLE) return url.isTimetableCasLogin()
@@ -34,6 +35,11 @@ internal enum class CasService(val loginUrl: String, val host: String, val callb
     fun isCallback(url: Url): Boolean {
         if (parseLoginUrl(url.toString()) == null || url.fragment.isNotEmpty() || !url.host.equals(host, true) || url.encodedPath != callback) return false
         val p = url.parameters
+        if (this == TANGDAOWAN) {
+            val ticket = p["ticket"] ?: return false
+            return p.names() == setOf("ticket") && p.getAll("ticket")?.size == 1 &&
+                ticket.startsWith("ST-") && ticket.length in 8..4096 && ticket.all { it in '!'..'~' }
+        }
         val key = if (this == ESTATION_PERSONAL) "redirect_url" else "redirect"
         val allowed = if (this == ESTATION_PERSONAL) setOf("ticket", key) else setOf("ticket", key, "from")
         val ticket = p["ticket"] ?: return false
@@ -72,10 +78,10 @@ private fun updateCookies(old: List<CasCookie>, headers: List<String>, host: Str
     return result.values.toList()
 }
 
-internal suspend fun SchoolHttp.authenticateSavedCas(service: CasService, username: String, password: String, now: () -> Long,
-    checkAttempt: suspend () -> Unit, startRequest: suspend (suspend () -> TimetableLoginResponse) -> TimetableLoginResponse): CasBusinessCookies {
+internal suspend fun SchoolHttp.submitSavedCas(service: CasService, entry: Url, username: String, password: String, now: () -> Long,
+    checkAttempt: suspend () -> Unit, startRequest: suspend (suspend () -> TimetableLoginResponse) -> TimetableLoginResponse): Url {
     if (username.isBlank() || username.length > 254 || password.isEmpty() || password.length > 1024 || (username + password).any { it <= '\u001f' || it == '\u007f' }) fail(PocketError.INVALID_INPUT)
-    val entry = parseLoginUrl(service.loginUrl)?.takeIf(service::isLogin) ?: fail(PocketError.PROTOCOL)
+    if (!service.isLogin(entry)) fail(PocketError.PROTOCOL)
     checkAttempt()
     val page = startRequest { requestSavedCas(service, entry, null) }
     checkAttempt()
@@ -95,8 +101,16 @@ internal suspend fun SchoolHttp.authenticateSavedCas(service: CasService, userna
     checkAttempt()
     if (submitted.status in casFormStatuses || submitted.status in setOf(307, 308)) fail(PocketError.AUTH_REQUIRED)
     if (submitted.status !in setOf(301, 302, 303)) fail(PocketError.UPSTREAM)
-    var next = submitted.location?.let { resolveTimetableAuthUrl(form.action, it) } ?: fail(PocketError.PROTOCOL)
-    if (!service.isCallback(next)) fail(if (service.isInteractive(next)) PocketError.AUTH_REQUIRED else PocketError.PROTOCOL)
+    val callback = submitted.location?.let { resolveTimetableAuthUrl(form.action, it) } ?: fail(PocketError.PROTOCOL)
+    if (!service.isCallback(callback)) fail(if (service.isInteractive(callback)) PocketError.AUTH_REQUIRED else PocketError.PROTOCOL)
+    return callback
+
+}
+
+internal suspend fun SchoolHttp.authenticateSavedCas(service: CasService, username: String, password: String, now: () -> Long,
+    checkAttempt: suspend () -> Unit, startRequest: suspend (suspend () -> TimetableLoginResponse) -> TimetableLoginResponse): CasBusinessCookies {
+    val entry = parseLoginUrl(service.loginUrl)?.takeIf(service::isLogin) ?: fail(PocketError.PROTOCOL)
+    var next = submitSavedCas(service, entry, username, password, now, checkAttempt, startRequest)
     var cookies = CasBusinessCookies(service, emptyList())
     val limit = if (service == CasService.ESTATION_PERSONAL) 5 else 8
     val visited = mutableSetOf<String>()
