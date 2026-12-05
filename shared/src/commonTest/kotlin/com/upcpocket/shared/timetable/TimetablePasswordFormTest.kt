@@ -1,6 +1,9 @@
 package com.upcpocket.shared.timetable
 
 import com.upcpocket.shared.network.TIMETABLE_LOGIN_URL
+import com.upcpocket.shared.network.CasService
+import com.upcpocket.shared.network.isTimetableCasLogin
+import com.upcpocket.shared.network.parseLoginUrl
 import io.ktor.http.Url
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -31,6 +34,20 @@ class TimetablePasswordFormTest {
         assertEquals(emptyList(), parsed.assetPaths)
         assertEquals("登录", parsed.submit)
         assertEquals("登录", assertNotNull(parseTimetablePasswordForm(form.replace("<input type=\"submit\" name=\"submit\" value=\"登录\">", ""), page)).submit)
+    }
+
+    @Test fun equivalentTimetableServiceEncodingsKeepFixedBoundary() = runTest {
+        for (raw in listOf(TIMETABLE_LOGIN_URL, TIMETABLE_LOGIN_URL.replace("%", "%25"))) {
+            val url = assertNotNull(parseLoginUrl(raw))
+            assertEquals(true, url.isTimetableCasLogin())
+            assertEquals(true, CasService.TIMETABLE.isLogin(url))
+            assertNotNull(parseTimetablePasswordForm(form, url))
+            assertEquals(false, CasService.GRADES.isLogin(url))
+            assertEquals(false, CasService.ESTATION_PERSONAL.isLogin(url))
+        }
+        val foreign = assertNotNull(parseLoginUrl(CasService.GRADES.loginUrl))
+        assertEquals(false, CasService.TIMETABLE.isLogin(foreign))
+        assertNull(parseTimetablePasswordForm(form, foreign))
     }
 
     @Test fun ignoresInactiveExamplesAndOrdinaryScripts() = runTest {
@@ -123,6 +140,12 @@ class TimetablePasswordFormTest {
             "<div class='container d-md-none'>" + html + "</div>",
             "<div class='invisible'>" + html + "</div>",
             html + "<div>账号已被冻结</div>",
+            html + "<div class='error'>身份认证被拒绝，请勿重试</div>",
+            html + "<div class='errors'>错误</div>",
+            html + "<div class='alert-danger'>错误</div>",
+            html + "<div class='invalid-feedback'>错误</div>",
+            html + "<div role='alert'>错误</div>",
+            html + "<div>身份认证未通过</div>",
             html + "<div>账户已停用</div>",
             html.replace("fixture-two", "unknown"),
             html.replace("fixture-one", "<!--\nglobalThis.syntheticVerificationTriggered=1;\n-->\nfixture-one"),
@@ -184,6 +207,9 @@ class TimetablePasswordFormTest {
             "<dialog>" + form + "</dialog>", "<details>" + form + "</details>",
             "<div class='d-none'>" + form + "</div>", "<div class='hidden'>" + form + "</div>",
             "<div inert='inert'>" + form + "</div>", form + "<div>账号已被冻结</div>",
+            form + "<div class='error'>身份认证被拒绝，请勿重试</div>",
+            form + "<div class='alert-danger'>错误</div>", form + "<div role='alert'>错误</div>",
+            form + "<div>身份认证未通过</div>",
             form + "<div>账户已锁定</div>", form + "<div>账号已停用</div>",
             form + "<p>请完成滑块验证</p>",
             form + "<script>document.forms[0].onsubmit = function(){return false}</script>",

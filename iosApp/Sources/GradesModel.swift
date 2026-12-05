@@ -13,6 +13,9 @@ struct GradesAttempt: Identifiable {
     let verify: @MainActor (String, [HTTPCookie]) async -> Result<Void, PocketIssue>
     let sync: @MainActor (@escaping @Sendable () -> Bool) async -> Result<GradesReport, PocketIssue>
     let end: @MainActor () async -> Void
+    var saved: (@MainActor (SchoolAccountCredential, SchoolAccountAuthorizationToken) async -> Result<Void, PocketIssue>)? = nil
+    var verifyAuthorized: (@MainActor (String, [HTTPCookie], SchoolAccountAuthorizationToken) async -> Result<Void, PocketIssue>)? = nil
+    var cancelRequests: @MainActor () -> Void = {}
 }
 
 @MainActor
@@ -29,8 +32,8 @@ struct GradesKitService: GradesService {
             let web = SchoolLogin(url: url, allowsNavigation: { login.allowsNavigation(url: $0) },
                                   isLandingPage: { login.isLandingPage(url: $0) },
                                   complete: { _, _ in .failure(.unexpected) }, cancel: end)
-            return .success(GradesAttempt(web: web, verify: { landing, cookies in
-                let scoped = cookies.compactMap { cookie -> GradesWebCookie? in
+            func scopedCookies(_ cookies: [HTTPCookie]) -> [GradesWebCookie] {
+                cookies.compactMap { cookie -> GradesWebCookie? in
                     let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
                     guard domain.lowercased() == "app.upc.edu.cn", cookie.path.hasPrefix("/"),
                           cookie.expiresDate.map({ $0 > Date() }) ?? true else { return nil }
@@ -39,6 +42,9 @@ struct GradesKitService: GradesService {
                         Int64($0.timeIntervalSince1970 * 1000)
                     } ?? Int64.max)
                 }
+            }
+            return .success(GradesAttempt(web: web, verify: { landing, cookies in
+                let scoped = scopedCookies(cookies)
                 do {
                     let verified = try await repo.completeLogin(login: login, landingUrl: landing, cookies: scoped)
                     guard verified.value != nil else { return .failure(PocketIssue(sharedCode: verified.error?.name)) }
@@ -52,7 +58,23 @@ struct GradesKitService: GradesService {
                     guard let report = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
                     return .success(report)
                 } catch { return .failure(.unexpected) }
-            }, end: end))
+            }, end: end, saved: { credential, token in
+                guard let authorization = token.timetableAuthorization() else { return .failure(.superseded) }
+                do {
+                    let result = try await repo.completeSavedLogin(login: login, username: credential.username,
+                                                                   password: credential.password, authorization: authorization)
+                    guard result.value != nil else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
+                    return .success(())
+                } catch { return .failure(.unexpected) }
+            }, verifyAuthorized: { landing, cookies, token in
+                guard let authorization = token.timetableAuthorization() else { return .failure(.superseded) }
+                do {
+                    let result = try await repo.completeAuthorizedLogin(login: login, landingUrl: landing,
+                                                                        cookies: scopedCookies(cookies), authorization: authorization)
+                    guard result.value != nil else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
+                    return .success(())
+                } catch { return .failure(.unexpected) }
+            }, cancelRequests: { login.cancelRequests() }))
         } catch { return .failure(.unexpected) }
     }
 }
@@ -64,6 +86,7 @@ final class GradesModel {
     private var accountRevision: Int?
     private var accountState: (@MainActor () -> (revision: Int, changing: Bool))?
     private var tokenProvider: (@MainActor () -> SchoolAccountAuthorizationToken?)?
+    private var credentialProvider: (@MainActor () throws -> SchoolAccountCredential?)?
     private var accountToken: SchoolAccountAuthorizationToken?
     private var attemptToken: SchoolAccountAuthorizationToken?
     private var activeAttempt: GradesAttempt?
@@ -88,10 +111,12 @@ final class GradesModel {
 
     func bindAccountState(
         _ state: @escaping @MainActor () -> (revision: Int, changing: Bool),
-        token: (@MainActor () -> SchoolAccountAuthorizationToken?)? = nil
+        token: (@MainActor () -> SchoolAccountAuthorizationToken?)? = nil,
+        credential: (@MainActor () throws -> SchoolAccountCredential?)? = nil
     ) {
         accountState = state
         tokenProvider = token
+        credentialProvider = credential
         let current = state()
         observeAccountRevision(current.revision)
         if current.changing { clear() }
@@ -119,15 +144,35 @@ final class GradesModel {
         attemptToken = SchoolAccountAuthorizationToken()
         let current = generation
         busy = true
+        let credential: SchoolAccountCredential?
+        do { credential = try credentialProvider?() }
+        catch {
+            guard current == generation, accountIsCurrent(), token.isValid() else { clear(); return }
+            credential = nil
+        }
+        guard current == generation, accountIsCurrent(), token.isValid() else { clear(); return }
         let result = await service.begin()
         guard current == generation, accountIsCurrent() else {
-            if case .success(let stale) = result { await stale.end() }
+            if case .success(let stale) = result { stale.cancelRequests(); await stale.end() }
             return
         }
-        busy = false
         switch result {
-        case .success(let value): activeAttempt = value; attempt = value
-        case .failure(let error): issue = error
+        case .success(let value):
+            activeAttempt = value
+            if let credential, let saved = value.saved {
+                let outcome = await saved(credential, token)
+                guard current == generation, accountIsCurrent(), self.activeAttempt?.id == value.id, token.isValid() else { return }
+                switch outcome {
+                case .success:
+                    verified = (value.id, current)
+                    await sheetDismissed(id: value.id)
+                case .failure(.authRequired): busy = false; attempt = value
+                case .failure(let error):
+                    issue = error; busy = false; self.activeAttempt = nil
+                    value.cancelRequests(); await value.end()
+                }
+            } else { busy = false; attempt = value }
+        case .failure(let error): busy = false; issue = error
         }
     }
 
@@ -135,7 +180,10 @@ final class GradesModel {
         guard accountIsCurrent(), let activeAttempt, activeAttempt.id == id, attempt?.id == id, !busy else { return }
         let current = generation
         busy = true
-        let result = await activeAttempt.verify(landing, cookies)
+        let result: Result<Void, PocketIssue>
+        if let token = accountToken, let verifyAuthorized = activeAttempt.verifyAuthorized {
+            result = await verifyAuthorized(landing, cookies, token)
+        } else { result = await activeAttempt.verify(landing, cookies) }
         guard current == generation, accountIsCurrent(), self.activeAttempt?.id == id else { return }
         switch result {
         case .success:
@@ -146,7 +194,7 @@ final class GradesModel {
             attempt = nil
             self.activeAttempt = nil
             busy = false
-            await activeAttempt.end()
+            activeAttempt.cancelRequests(); await activeAttempt.end()
         }
     }
 
@@ -175,6 +223,7 @@ final class GradesModel {
         attemptToken = nil
         accountToken = nil
         let old = activeAttempt
+        old?.cancelRequests()
         activeAttempt = nil
         attempt = nil
         verified = nil

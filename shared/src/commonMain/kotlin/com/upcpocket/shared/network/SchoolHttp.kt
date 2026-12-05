@@ -101,6 +101,28 @@ internal class SchoolHttp(private val client: HttpClient) {
         }
     }
 
+    /** Credential requests and callbacks are independently constrained to the fixed service. */
+    suspend fun requestSavedCas(service: CasService, url: Url, cookie: String?, form: Parameters? = null, formPage: Url? = null): TimetableLoginResponse = schoolTransport {
+        val cas = service.isLogin(url)
+        if ((!cas && !service.isCallback(url) && !service.isLanding(url)) ||
+            (form != null && (!cas || formPage == null || !service.isLogin(formPage)))) fail(PocketError.PROTOCOL)
+        client.prepareRequest(url) {
+            method = if (form == null) HttpMethod.Get else HttpMethod.Post
+            header(HttpHeaders.Accept, "text/html, application/xhtml+xml")
+            header(HttpHeaders.CacheControl, "no-store")
+            if (cookie != null) header(HttpHeaders.Cookie, cookie)
+            if (form != null) {
+                header(HttpHeaders.Origin, "https://$CAS_HOST")
+                header(HttpHeaders.Referrer, formPage.toString())
+                setBody(FormDataContent(form))
+            }
+        }.execute { response ->
+            val status = response.status.value
+            val body = if (cas && form == null && status == 200) response.readDocument() else ""
+            TimetableLoginResponse(status, response.headers.getAll(HttpHeaders.Location)?.singleOrNull(), response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), body)
+        }
+    }
+
     /** Anonymous, non-redirecting read of one prevalidated CAS asset. */
     suspend fun requestTimetableAsset(path: String): String = schoolTransport {
         if (!com.upcpocket.shared.timetable.isTimetableAssetPath(path)) fail(PocketError.AUTH_REQUIRED)

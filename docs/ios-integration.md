@@ -120,9 +120,9 @@ func completeTimetableLogin(
 
 ## 成绩与学分
 
-在「服务 → 学习与空间 → 成绩与学分」点「教务同步」开始授权。成绩使用独立的非持久 WebKit 会话，用户可手动登录，或主动填入本机保存的学校账号，再由本人在校方页面提交并完成验证。宿主通过 `UpcPocket.shared.createGradesRepository()` 创建本轮仓库，将当前成绩授权页获得的业务 Cookie 交给它。共享层校验落地页、Cookie 作用域和成绩学期索引。成绩页也保留「学校成绩网页」入口。 [Android 成绩来源](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/upc/%E5%AE%98%E6%96%B9%E5%85%A5%E5%8F%A3.md#211-成绩与学分学校来源)
+在「服务 → 学习与空间 → 成绩与学分」点「教务同步」开始授权。普通登录使用已保存的学校账号，直接校验成绩学期索引并逐学期读取。需要校方交互时，同一授权尝试进入临时网页登录，完成后接续成绩读取。成绩页提供「学校成绩网页」入口。 [Android 成绩认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcGradesAuthenticator.kt)
 
-`beginLogin()` 创建一次授权尝试。 `completeLogin(login:landingUrl:cookies:)` 验证该尝试并请求一次学期索引。 `syncTerms(login:)` 逐学期读取已验证索引，分别报告成功、失败和未请求。成功空学期仍保留学期状态。某学期授权失效后停止后续请求，已经取得的学期保留在本轮报告内。 `end(login:)` 撤销对应尝试。Swift 宿主还检查界面代次，丢弃已经离开的流程所返回的结果。
+宿主用 `UpcPocket.shared.createGradesRepository()` 和 `beginLogin()` 创建本轮尝试。`completeSavedLogin` 接收本次账号凭据及授权对象。网页登录由 `completeAuthorizedLogin` 在同一授权尝试下接收成绩业务 Cookie。索引校验成功后，`syncTermsWhileCurrent` 逐学期报告成功、失败和未请求。成功空学期仍保留学期状态。某学期授权失效后停止后续请求，已经取得的学期保留在本轮报告内。离页时先取消本尝试的请求，再调用 `end(login:)`，迟到结果由界面代次丢弃。
 
 课程和统计只保存在本次成绩流程的内存中。成绩页面退出、重新授权、清除或学校账号变更时撤下旧结果；相同账号记录的普通恢复不清除结果。账号记录不证明成绩归属。学期、课程性质和分段筛选可在本机执行。统计使用已取得且可核实的成绩，保留待核原因。跨进程离线快照及培养方案的个人进度依赖可核验的账号归属。 [Android 成绩统计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/grades/src/main/kotlin/com/upcpocket/app/grades/ui/GradesStatistics.kt)
 
@@ -145,6 +145,10 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 - `UpcPocket.shared.eStation.loadCatalog()` 返回 `PocketResult<EStationCatalog>`。页内搜索使用快照的 `search(keyword:page:)`，按名称和部门匹配，每页 20 项。搜索和翻页读取当前内存目录。空目录与请求失败各有结果，刷新失败时可继续浏览上次成功加载的目录。
 - `eStation.loadGuide(catalog:rowKey:)` 按所选快照行读取指南。共享层校验返回的事项编号，并将重号或名称不一致标作可能歧义。指南里的外部主机只供参考，办理按钮使用 `eStation.officialPortalUrl`。
 - 目录和指南均使用匿名 HTTPS 请求，数据只保留在当次页面。需要校方授权或交互时，用户可在学校网页继续。Swift 在请求过期后丢弃对应结果。 [原生页面](../iosApp/Sources/EStationView.swift) · [共享协议测试](../shared/src/commonTest/kotlin/com/upcpocket/shared/estation/EStationRepositoryTest.kt)
+
+### e站通个人办件
+
+从 e站通打开「待处理与在办」，点「同步个人办件」。普通登录使用已保存的学校账号。校方需要交互时由临时网页接续验证，再读取当前所选分类。宿主为本页创建独立 `EStationPersonalRepository`，验证 e站通回跳及 `/site/message/count`，并用通过探针的业务会话分页读取本人待处理和在办记录。记录按当次校方会话归属，只保存在本页内存。本人实际办事和提交通过校方门户。 [iOS 个人办件实现](../shared/src/commonMain/kotlin/com/upcpocket/shared/estation/EStationPersonal.kt) · [Android 个人办件认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthenticator.kt) · [iOS 复用来源](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/22)
 
 ## 宿舍电量
 

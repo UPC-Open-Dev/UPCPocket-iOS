@@ -151,6 +151,8 @@ class TimetableSavedLoginTest {
             "<div class='d-none'>" + passwordForm + "</div>",
             "<div class='invisible'>" + passwordForm + "</div>",
             passwordForm + "<div>账号已被冻结</div>",
+            passwordForm + "<div class='error'>身份认证被拒绝，请勿重试</div>",
+            passwordForm + "<div>身份验证未通过</div>",
             passwordForm + "<div>账户已停用</div>",
         )) {
             var calls = 0
@@ -212,6 +214,7 @@ class TimetableSavedLoginTest {
             profile + "<button form='loginForm' formaction='https://fixture.invalid/'>continue</button>",
             "<dialog>" + profile + "</dialog>", "<details>" + profile + "</details>",
             "<div class='d-none'>" + profile + "</div>", profile + "<div>账号已被冻结</div>",
+            profile + "<div class='error'>身份认证被拒绝，请勿重试</div>",
         )) {
             var calls = 0
             withSchoolMock(handler = { request ->

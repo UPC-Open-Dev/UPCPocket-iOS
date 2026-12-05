@@ -24,7 +24,7 @@ struct GradesView: View {
                     Button("教务同步") {
                         Task {
                             guard !account.isChanging else { return }
-                            model.bindAccountState({ (account.revision, account.isChanging) }, token: { account.authorizationToken() })
+                            bindAccount()
                             await model.start()
                         }
                     }.disabled(model.busy || account.isChanging)
@@ -37,7 +37,7 @@ struct GradesView: View {
                 }
                 if let report = model.presentedReport { results(report) }
                 else if !model.busy && model.issue == nil {
-                    StatePanel(title: "暂无成绩", detail: "选择教务同步，在校方页面完成授权。", icon: "chart.bar")
+                    StatePanel(title: "暂无成绩", detail: "选择教务同步；需要交互时在校方页面完成授权。", icon: "chart.bar")
                 }
             }
         }
@@ -47,13 +47,19 @@ struct GradesView: View {
                 .interactiveDismissDisabled()
                 .onDisappear { Task { await model.sheetDismissed(id: attempt.id) } }
         }
-        .onAppear { model.bindAccountState({ (account.revision, account.isChanging) }, token: { account.authorizationToken() }) }
+        .onAppear { bindAccount() }
         .onChange(of: account.revision) { _, revision in model.observeAccountRevision(revision) }
         .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
         .onDisappear { model.clear() }
         .onChange(of: model.filterGeneration) { _, _ in
             termKey = ""; nature = ""; bandKey = ""; includedOnly = false; showEmptyTerms = false
         }
+    }
+
+    private func bindAccount() {
+        model.bindAccountState({ (account.revision, account.isChanging) },
+                               token: { account.authorizationToken() },
+                               credential: { account.hasSavedAccount ? try account.credentialForLogin() : nil })
     }
 
     @ViewBuilder private func results(_ report: GradesReport) -> some View {

@@ -64,13 +64,16 @@ jobs:
         run: |
           ./gradlew :shared:iosSimulatorArm64Test \
             --tests com.upcpocket.shared.grades.GradesTest \
+            --tests com.upcpocket.shared.grades.GradesSavedLoginTest \
             --tests com.upcpocket.shared.classroom.FreeClassroomRepositoryTest \
             --tests com.upcpocket.shared.timetable.TimetableRepositoryTest \
             --tests com.upcpocket.shared.timetable.TimetableSavedLoginTest \
             --tests com.upcpocket.shared.timetable.TimetablePasswordFormTest \
+            --tests com.upcpocket.shared.timetable.TimetableCasAssetsTest \
             --tests com.upcpocket.shared.campusmap.CampusMapTest \
             --tests com.upcpocket.shared.directory.CampusDirectoryTest \
             --tests com.upcpocket.shared.estation.EStationRepositoryTest \
+            --tests com.upcpocket.shared.estation.EStationPersonalTest \
             :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
       - name: Verify the slices and Swift import
         run: |

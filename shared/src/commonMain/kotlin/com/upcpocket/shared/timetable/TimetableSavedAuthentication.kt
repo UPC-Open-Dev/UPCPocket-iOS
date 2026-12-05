@@ -19,7 +19,7 @@ internal suspend fun SchoolHttp.authenticateTimetable(
     now: () -> Long,
     checkAttempt: suspend () -> Unit,
     startRequest: suspend (suspend () -> com.upcpocket.shared.network.TimetableLoginResponse) -> com.upcpocket.shared.network.TimetableLoginResponse,
-    parseForm: suspend (String, io.ktor.http.Url) -> TimetablePasswordForm? = ::parseTimetablePasswordForm,
+    parseForm: suspend (String, io.ktor.http.Url) -> TimetablePasswordForm? = { body, url -> parseTimetablePasswordForm(body, url) },
     verifyAssets: suspend (List<String>, suspend (String) -> String) -> Boolean = { paths, fetch ->
         verifyTimetableCasAssets(paths, fetch)
     },

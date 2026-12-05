@@ -1,19 +1,19 @@
 package com.upcpocket.shared.timetable
 
-import com.upcpocket.shared.network.isTimetableCasLogin
+import com.upcpocket.shared.network.CasService
 import com.upcpocket.shared.network.resolveTimetableAuthUrl
 import io.ktor.http.Url
 
 internal class TimetablePasswordForm(val action: Url, val execution: String, val submit: String, val assetPaths: List<String> = emptyList())
 
 /** Accept only a single, unambiguous ordinary password form. Everything else requires WebKit. */
-internal suspend fun parseTimetablePasswordForm(html: String, page: Url): TimetablePasswordForm? =
-    parseTimetablePasswordFormWithDigest(html, page, ::sha256Text)
+internal suspend fun parseTimetablePasswordForm(html: String, page: Url, service: CasService = CasService.TIMETABLE): TimetablePasswordForm? =
+    parseTimetablePasswordFormWithDigest(html, page, service, ::sha256Text)
 
-internal suspend fun parseTimetablePasswordFormWithDigest(html: String, page: Url, digest: suspend (String) -> String): TimetablePasswordForm? {
+internal suspend fun parseTimetablePasswordFormWithDigest(html: String, page: Url, service: CasService = CasService.TIMETABLE, digest: suspend (String) -> String): TimetablePasswordForm? {
     if (html.length > 256 * 1024 || html.count { it == '<' } > 1024 ||
         scriptOpen.findAll(html).take(17).count() > 16 || divOpen.findAll(html).take(257).count() > 256 ||
-        !page.isTimetableCasLogin()) return null
+        !service.isLogin(page)) return null
     // Comments and inert content cannot contribute a live form. Malformed delimiters fail closed.
     var visible = removeHtmlComments(html) ?: return null
     var knownProfile = false
@@ -68,7 +68,7 @@ internal suspend fun parseTimetablePasswordFormWithDigest(html: String, page: Ur
         baseTag.containsMatchIn(visible) || activeEmbed.containsMatchIn(visible) ||
         eventHandler.containsMatchIn(visible) || hiddenStructure.containsMatchIn(visible) ||
         unsupportedControl.containsMatchIn(visible) || associatedControl.containsMatchIn(visible) ||
-        builtInHidden.containsMatchIn(visible) || hasHiddenClass(visible)) return null
+        builtInHidden.containsMatchIn(visible) || errorRole.containsMatchIn(visible) || hasHiddenClass(visible)) return null
     // Only well-formed metadata without http-equiv is known not to navigate.
     val metadata = meta.findAll(visible).toList()
     if (metaOpen.findAll(visible).count() != metadata.size) return null
@@ -89,7 +89,7 @@ internal suspend fun parseTimetablePasswordFormWithDigest(html: String, page: Ur
     if (knownProfile && (attrs["id"] != "loginForm" || "action" in attrs)) return null
     if (!attrs["method"].equals("post", ignoreCase = true)) return null
     val action = resolveTimetableAuthUrl(page, attrs["action"] ?: page.toString()) ?: return null
-    if (!action.isTimetableCasLogin()) return null
+    if (!service.isLogin(action)) return null
     val body = match.groupValues[2]
     val fields = mutableMapOf<String, Pair<String, String>>()
     val inputs = input.findAll(body).toList()
@@ -365,7 +365,8 @@ private val associatedControl = Regex("<[^>]*\\s(?:form|formaction|formmethod|fo
 private val builtInHidden = Regex("<(?:dialog|details)\\b", RegexOption.IGNORE_CASE)
 private val classAttribute = Regex("<[^>]*?\\sclass\\s*=\\s*(['\"])(.*?)\\1", RegexOption.IGNORE_CASE)
 private val classAttributeStart = Regex("<[^>]*?\\sclass\\s*=", RegexOption.IGNORE_CASE)
-private val hiddenClass = Regex("(?:hidden|hide|invisible|collapse|collapsed|sr-only|sr-only-focusable|visually-hidden|d-none|d-(?:sm|md|lg|xl|xxl)-none)", RegexOption.IGNORE_CASE)
+private val hiddenClass = Regex("(?:hidden|hide|invisible|collapse|collapsed|sr-only|sr-only-focusable|visually-hidden|d-none|d-(?:sm|md|lg|xl|xxl)-none|error|errors|alert-danger|invalid-feedback)", RegexOption.IGNORE_CASE)
+private val errorRole = Regex("<[^>]*\\srole\\s*=\\s*(?:['\"]\\s*alert\\s*['\"]|alert(?=\\s|/?>))", RegexOption.IGNORE_CASE)
 
 private fun hasHiddenClass(html: String): Boolean {
     val attrs = classAttribute.findAll(html).toList()
@@ -375,7 +376,7 @@ private fun hasHiddenClass(html: String): Boolean {
         '&' in value || value.split(Regex("\\s+")).any { hiddenClass.matches(it) }
     }
 }
-private val challenge = Regex("(?:账号|账户|帐号).{0,16}(?:冻结|停用|禁用|锁定)|(?:冻结|停用|禁用|锁定).{0,16}(?:账号|账户|帐号)|account.{0,16}(?:frozen|disabled|locked)|扫码|二维码|qr.?login|qr.?code|\\bqr\\b|登录.{0,12}(?:拒绝|锁定|失败|限制)|(?:拒绝|锁定|限制).{0,12}登录|captcha|verifycode|verification|sms.?token|second.?factor|otp|\\bmfa\\b|two.?factor|multi.?factor|2fa|slider|slide.?verif|滑块|滑动验证|验证码|二次验证|双因子|双重认证|多因素|短信验证", RegexOption.IGNORE_CASE)
+private val challenge = Regex("(?:身份认证|身份验证|认证|验证).{0,16}(?:拒绝|失败|未通过|不成功)|(?:拒绝|失败|未通过).{0,16}(?:身份认证|身份验证|认证|验证)|authentication.{0,16}(?:denied|failed|rejected)|(?:账号|账户|帐号).{0,16}(?:冻结|停用|禁用|锁定)|(?:冻结|停用|禁用|锁定).{0,16}(?:账号|账户|帐号)|account.{0,16}(?:frozen|disabled|locked)|扫码|二维码|qr.?login|qr.?code|\\bqr\\b|登录.{0,12}(?:拒绝|锁定|失败|限制)|(?:拒绝|锁定|限制).{0,12}登录|captcha|verifycode|verification|sms.?token|second.?factor|otp|\\bmfa\\b|two.?factor|multi.?factor|2fa|slider|slide.?verif|滑块|滑动验证|验证码|二次验证|双因子|双重认证|多因素|短信验证", RegexOption.IGNORE_CASE)
 
 private val scriptOpen = Regex("<script\\b", RegexOption.IGNORE_CASE)
 private val divOpen = Regex("<div\\b", RegexOption.IGNORE_CASE)
