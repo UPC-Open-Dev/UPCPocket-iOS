@@ -5,6 +5,7 @@ import SafariServices
 
 enum CampusServiceRoute {
     case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
+    case eStation
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -77,6 +78,7 @@ final class ServiceDirectory {
         web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, CampusGuideBridge.shared.academicSystem),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
+        CampusService(id: "estation", title: "e站通", subtitle: "公开办事事项与指南", icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
         web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, CampusGuideBridge.shared.guzhenkouPower),

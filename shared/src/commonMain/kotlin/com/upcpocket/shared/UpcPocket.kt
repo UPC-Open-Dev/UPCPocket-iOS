@@ -1,6 +1,8 @@
 package com.upcpocket.shared
 
 import com.upcpocket.shared.classroom.FreeClassroomRepository
+import com.upcpocket.shared.estation.EStationHttp
+import com.upcpocket.shared.estation.EStationRepository
 import com.upcpocket.shared.network.SchoolHttp
 import com.upcpocket.shared.network.platformHttpClient
 import com.upcpocket.shared.power.PowerRepository
@@ -20,4 +22,6 @@ object UpcPocket {
     val classrooms: FreeClassroomRepository by lazy { FreeClassroomRepository(http, Clock.System) }
 
     val power: PowerRepository by lazy { platformPowerRepository() }
+
+    val eStation: EStationRepository by lazy { EStationRepository(EStationHttp(platformHttpClient())) }
 }
