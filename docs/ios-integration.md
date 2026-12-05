@@ -48,10 +48,16 @@ flowchart LR
     Kit --> Cache[iOS Caches 课表快照]
 ```
 
+## 学校账号
+
+「设置 → 学校账号」可以保存一套账号和密码。Swift 宿主用单条、禁止同步的 Keychain 项保存账密，设备解锁时可读。保存只操作本机，「已保存」表示已写入钥匙串。需要校方认证时，由业务页面开启自己的登录尝试。 [Apple 钥匙串访问级别](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly)
+
+首次保存、改密、换号和删除先关闭课表会话并清除校园课表缓存。课表索引没有可核对的学号，手机端无法证明已有缓存属于将要保存的账号。清理失败时保留原账号，隐藏旧缓存，并可在设置或下次启动时重试清理。单独退出课表会话后仍可使用已保存账号。导入课表及本机日程继续可用。 [账号状态](../iosApp/Sources/SchoolAccountModel.swift)
+
 ## 课表登录
 
 1. 由用户发起 `UpcPocket.shared.timetable.beginLogin()`。保留返回的 `TimetableLogin`，每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
-2. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。密码和验证步骤均留在校方页面。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
+2. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。用户在「填入已保存账号」上点按后，宿主才读取钥匙串，将账号和密码填入与本次业务匹配的校方 CAS 主文档。未匹配的页面可手动输入。用户在校方页确认提交，并完成验证码或二次验证。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
 3. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeLogin(login:landingUrl:cookies:)` 传入精确属于 `app.upc.edu.cn` 的项。每次尝试只开启一个交接请求。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
 4. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。网页交接前关闭时调用 `cancelLogin(login:)`，已有课表缓存可再次读取。交接开始后等待验证结果，失败时结束尝试并提供重试。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
 

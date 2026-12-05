@@ -1,0 +1,198 @@
+import XCTest
+@testable import UPCPocket
+
+@MainActor final class SchoolAccountTests: XCTestCase {
+    private func defaults() -> UserDefaults { UserDefaults(suiteName: "SchoolAccountTests.\(UUID())")! }
+
+    func testSaveRestoreChangeAndDelete() async throws {
+        let vault = MemoryAccountVault()
+        let service = AccountTimetableService()
+        let timetable = TimetableModel(service: service, defaults: defaults())
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        try await account.save(username: "  synthetic-user  ", password: " synthetic-secret ", confirmation: " synthetic-secret ", timetable: timetable)
+        let reopened = SchoolAccountModel(vault: vault)
+        reopened.restore()
+        XCTAssertTrue(reopened.hasSavedAccount)
+        XCTAssertEqual(try reopened.credentialForLogin()?.username, "synthetic-user")
+        XCTAssertEqual(try reopened.credentialForLogin()?.password, " synthetic-secret ")
+        try await reopened.save(username: "synthetic-other", password: "changed-secret", confirmation: "changed-secret", timetable: timetable)
+        XCTAssertEqual(try reopened.credentialForLogin()?.username, "synthetic-other")
+        try await reopened.save(username: "synthetic-other", password: "new-secret", confirmation: "new-secret", timetable: timetable)
+        XCTAssertEqual(try reopened.credentialForLogin()?.password, "new-secret")
+        try await reopened.delete(timetable: timetable)
+        XCTAssertNil(try reopened.credentialForLogin())
+        XCTAssertEqual(service.signOutCount, 4)
+    }
+
+    func testRevisionStaysStableForRepeatedRestoreAndDetectsExternalChanges() async throws {
+        let vault = MemoryAccountVault()
+        let account = SchoolAccountModel(vault: vault)
+        let timetable = TimetableModel(service: AccountTimetableService(), defaults: defaults())
+        account.restore()
+        try await account.save(username: "synthetic-user", password: "secret", confirmation: "secret", timetable: timetable)
+        let savedRevision = account.revision
+        account.restore(); account.restore()
+        XCTAssertEqual(account.revision, savedRevision)
+        XCTAssertEqual(account.maskedUsername, "s***r")
+        try vault.write(SchoolAccountRecord(credential: SchoolAccountCredential(username: "external", password: "secret"), version: UUID().uuidString))
+        account.restore()
+        XCTAssertGreaterThan(account.revision, savedRevision)
+        let externalRevision = account.revision
+        vault.failRead = true
+        account.restore()
+        XCTAssertGreaterThan(account.revision, externalRevision)
+        let failedRevision = account.revision
+        account.restore()
+        XCTAssertEqual(account.revision, failedRevision)
+        vault.failRead = false
+        vault.value = nil
+        account.restore()
+        XCTAssertFalse(account.hasSavedAccount)
+        XCTAssertNil(try account.credentialForLogin())
+    }
+
+    func testCorruptAccountRequiresConfirmationAndCleanupBeforeDeletion() async throws {
+        let vault = MemoryAccountVault()
+        let service = AccountTimetableService()
+        let account = SchoolAccountModel(vault: vault)
+        let timetable = TimetableModel(service: service, defaults: defaults())
+        vault.corrupted = true
+        account.restore()
+        XCTAssertEqual(account.status, .corrupted)
+        service.signOutResult = .failure(.storage)
+        do { try await account.clearCorrupted(timetable: timetable); XCTFail() } catch {}
+        XCTAssertTrue(vault.corrupted)
+        service.signOutResult = .success(())
+        try await account.clearCorrupted(timetable: timetable)
+        XCTAssertFalse(vault.corrupted)
+        XCTAssertEqual(account.status, .missing)
+        XCTAssertEqual(service.signOutCount, 2)
+        vault.failRead = true
+        account.restore()
+        do { try await account.clearCorrupted(timetable: timetable); XCTFail() } catch {}
+        XCTAssertEqual(service.signOutCount, 2)
+    }
+
+    func testMismatchAndReadFailureDoNotClearOrWrite() async throws {
+        let vault = MemoryAccountVault()
+        let service = AccountTimetableService()
+        let model = SchoolAccountModel(vault: vault)
+        let timetable = TimetableModel(service: service, defaults: defaults())
+        model.restore()
+        do { try await model.save(username: "synthetic", password: "one", confirmation: "two", timetable: timetable); XCTFail() } catch {}
+        XCTAssertEqual(service.signOutCount, 0)
+        vault.failRead = true
+        model.restore()
+        XCTAssertThrowsError(try model.credentialForLogin())
+        do { try await model.save(username: "synthetic", password: "one", confirmation: "one", timetable: timetable); XCTFail() } catch {}
+        XCTAssertEqual(service.signOutCount, 0)
+        XCTAssertEqual(vault.writeCount, 0)
+    }
+
+    func testCleanupFailureAndPendingCleanupRestart() async throws {
+        let vault = MemoryAccountVault()
+        let service = AccountTimetableService()
+        let sharedDefaults = defaults()
+        let timetable = TimetableModel(service: service, defaults: sharedDefaults)
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        service.signOutResult = .failure(.storage)
+        do { try await account.save(username: "synthetic", password: "secret", confirmation: "secret", timetable: timetable); XCTFail() } catch {}
+        XCTAssertEqual(vault.writeCount, 0)
+        XCTAssertEqual(timetable.session, .cleanupRequired)
+        service.signOutResult = .success(())
+        let restarted = TimetableModel(service: service, defaults: sharedDefaults)
+        await restarted.restore()
+        XCTAssertEqual(service.signOutCount, 2)
+        XCTAssertEqual(restarted.session, .signedOut)
+        XCTAssertFalse(account.hasSavedAccount)
+    }
+
+    func testLateCachedWeekCannotReturnAfterAccountChange() async throws {
+        let service = AccountTimetableService()
+        let term = TermID(year: "synthetic", term: "1")
+        let selection = WeekSelection(term: term, number: 1)
+        let week = SchoolWeek(selection: selection, days: ["2025-09-01", "2025-09-02", "2025-09-03", "2025-09-04", "2025-09-05", "2025-09-06", "2025-09-07"], courses: [], fetchedAt: .now)
+        service.indexResult = .success(SchoolIndex(terms: [SchoolTerm(id: term, label: "test", startDate: "2025-09-01", totalWeeks: 1)], currentTerm: term, reportedWeek: 1))
+        service.weekResult = .success(week)
+        let timetable = TimetableModel(service: service, defaults: defaults(), now: { CampusClock.date("2025-09-01")! })
+        await timetable.restore()
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.onWeek = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return .success(week)
+        }
+        let old = Task { await timetable.loadToday(on: "2025-09-01", force: true) }
+        for await _ in entered.stream {}
+        let account = SchoolAccountModel(vault: MemoryAccountVault())
+        account.restore()
+        try await account.save(username: "synthetic", password: "secret", confirmation: "secret", timetable: timetable)
+        release.continuation.finish()
+        await old.value
+        XCTAssertNil(timetable.today.value)
+        XCTAssertNil(timetable.week.value)
+    }
+
+    func testWriteFailureAndConcurrentAuthenticationAreBlocked() async throws {
+        let vault = MemoryAccountVault()
+        let service = AccountTimetableService()
+        let timetable = TimetableModel(service: service, defaults: defaults())
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.onSignOut = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return .success(())
+        }
+        vault.failWrite = true
+        let changing = Task { try await account.save(username: "synthetic", password: "secret", confirmation: "secret", timetable: timetable) }
+        for await _ in entered.stream {}
+        XCTAssertThrowsError(try account.credentialForLogin())
+        await timetable.beginLogin()
+        XCTAssertEqual(service.loginCount, 0)
+        release.continuation.finish()
+        do { try await changing.value; XCTFail() } catch {}
+        XCTAssertFalse(account.hasSavedAccount)
+        XCTAssertEqual(timetable.session, .signedOut)
+    }
+}
+
+@MainActor private final class MemoryAccountVault: SchoolAccountVault {
+    var value: SchoolAccountRecord?
+    var corrupted = false
+    var failRead = false
+    var failWrite = false
+    var writeCount = 0
+    func read() throws -> SchoolAccountRecord? { if failRead { throw SchoolAccountError.unavailable }; if corrupted { throw SchoolAccountError.corrupted }; return value }
+    func write(_ record: SchoolAccountRecord) throws {
+        if failWrite { throw SchoolAccountError.unavailable }
+        writeCount += 1; value = record
+    }
+    func delete() throws { value = nil; corrupted = false }
+}
+
+@MainActor private final class AccountTimetableService: TimetableService {
+    var signOutResult: Result<Void, PocketIssue> = .success(())
+    var indexResult: Result<SchoolIndex, PocketIssue> = .failure(.cacheMissing)
+    var weekResult: Result<SchoolWeek, PocketIssue> = .failure(.cacheMissing)
+    var onWeek: (() async -> Result<SchoolWeek, PocketIssue>)?
+    var onSignOut: (() async -> Result<Void, PocketIssue>)?
+    var signOutCount = 0
+    var loginCount = 0
+    func cachedIndex() async -> Result<SchoolIndex, PocketIssue> { indexResult }
+    func cachedWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { weekResult }
+    func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> { if let onWeek { return await onWeek() }; return weekResult }
+    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { .failure(.cacheMissing) }
+    func beginLogin() async -> Result<SchoolLogin, PocketIssue> { loginCount += 1; return .failure(.authRequired) }
+    func signOut() async -> Result<Void, PocketIssue> {
+        signOutCount += 1
+        if let onSignOut { return await onSignOut() }
+        return signOutResult
+    }
+    func time(for period: Int) -> BellTime? { nil }
+}

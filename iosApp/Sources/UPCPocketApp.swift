@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct UPCPocketApp: App {
     @State private var timetable = TimetableModel(service: SchoolKitService())
+    @State private var schoolAccount = SchoolAccountModel()
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
@@ -19,6 +20,7 @@ struct UPCPocketApp: App {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
                            power: power, library: library, imported: imported)
                 .environment(\.appearance, appearance)
+                .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
         }
     }
@@ -63,6 +65,7 @@ private enum CampusPage: Hashable {
 
 struct CampusRootView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(SchoolAccountModel.self) private var schoolAccount
     let timetable: TimetableModel
     let classrooms: ClassroomModel
     let services: ServiceDirectory
@@ -103,7 +106,7 @@ struct CampusRootView: View {
         }
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.accent.color)
-        .task { await timetable.restore() }
+        .task { schoolAccount.restore(); await timetable.restore() }
         .task {
             imported.restore()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
@@ -118,6 +121,7 @@ struct CampusRootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
+            schoolAccount.restore()
             planner.reconcile()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             Task { await timetable.loadToday(on: CampusClock.day(.now)) }

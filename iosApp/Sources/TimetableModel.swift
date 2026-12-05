@@ -218,8 +218,16 @@ final class TimetableModel {
         await resumeCacheReads()
     }
 
+    enum AccountChangeError: Error { case busy, cleanup(PocketIssue) }
+
     func signOut() async {
-        guard !session.isChanging else { return }
+        try? await clearSessionAndCache(commit: {})
+    }
+
+    // The synchronous commit runs before clearing is released, so another window
+    // cannot start a timetable login between cleanup and the Keychain mutation.
+    func clearSessionAndCache(commit: () throws -> Void) async throws {
+        guard !session.isChanging else { throw AccountChangeError.busy }
         sessionID = UUID()
         session = .clearing
         index = .idle
@@ -233,15 +241,17 @@ final class TimetableModel {
         switch await service.signOut() {
         case .success:
             defaults.removeObject(forKey: Self.pendingCleanupKey)
-            session = .signedOut
             index = .failed(.cacheMissing)
             week = .failed(.cacheMissing)
             today = .failed(.cacheMissing)
+            defer { session = .signedOut }
+            try commit()
         case .failure(let issue):
             session = .cleanupRequired
             index = .failed(issue)
             week = .failed(issue)
             today = .failed(issue)
+            throw AccountChangeError.cleanup(issue)
         }
     }
 
