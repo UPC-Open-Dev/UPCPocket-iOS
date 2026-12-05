@@ -92,11 +92,12 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
     // same item do not invalidate account-bound results.
     private(set) var revision = 0
     @ObservationIgnored private var identity: Identity = .unknown
-    @ObservationIgnored private var authorization = SchoolAccountAuthorizationToken()
+    private var authorization = SchoolAccountAuthorizationToken()
     private let vault: any SchoolAccountVault
 
     init(vault: (any SchoolAccountVault)? = nil) { self.vault = vault ?? KeychainSchoolAccountVault() }
     var hasSavedAccount: Bool { if case .saved = status { return true }; return false }
+    var authorizationIdentity: ObjectIdentifier { ObjectIdentifier(authorization) }
 
     func authorizationToken() -> SchoolAccountAuthorizationToken? {
         isChanging ? nil : authorization

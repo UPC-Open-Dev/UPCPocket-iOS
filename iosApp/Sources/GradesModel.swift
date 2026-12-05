@@ -94,7 +94,7 @@ final class GradesModel {
         tokenProvider = token
         let current = state()
         observeAccountRevision(current.revision)
-        if current.changing { clear() }
+        if current.changing || accountToken?.isValid() == false { clear() }
     }
 
     private func accountIsCurrent() -> Bool {

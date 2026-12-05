@@ -69,6 +69,7 @@ jobs:
             --tests com.upcpocket.shared.campusmap.CampusMapTest \
             --tests com.upcpocket.shared.directory.CampusDirectoryTest \
             --tests com.upcpocket.shared.estation.EStationRepositoryTest \
+            --tests com.upcpocket.shared.estation.EStationPersonalTest \
             :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
       - name: Verify the slices and Swift import
         run: |
@@ -87,6 +88,7 @@ jobs:
           let classrooms: FreeClassroomRepository = UpcPocket.shared.classrooms
           let power: PowerRepository = UpcPocket.shared.power
           let eStation: EStationRepository = UpcPocket.shared.eStation
+          let personal: EStationPersonalRepository = UpcPocket.shared.createEStationPersonalRepository()
           let directory: CampusDirectory? = CampusDirectory.companion.parse(raw: "")
           let map: PocketResult<CampusMap> = CampusMap.companion.parse(raw: "")
           SWIFT

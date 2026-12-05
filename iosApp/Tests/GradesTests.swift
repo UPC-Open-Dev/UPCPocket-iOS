@@ -340,6 +340,24 @@ final class GradesTests: XCTestCase {
         XCTAssertNil(model.report)
     }
 
+    func testRebindingInvalidatedTokenAllowsNextAuthorization() async throws {
+        let service = FakeGradesService()
+        let model = GradesModel(service: service)
+        var token = SchoolAccountAuthorizationToken()
+
+        model.bindAccountState({ (1, false) }, token: { token })
+        await model.start()
+        let original = try XCTUnwrap(model.presentedAttempt)
+        token.invalidate()
+        token = SchoolAccountAuthorizationToken()
+        XCTAssertNil(model.presentedAttempt)
+
+        model.bindAccountState({ (1, false) }, token: { token })
+        await model.start()
+        let replacement = try XCTUnwrap(model.presentedAttempt)
+        XCTAssertNotEqual(replacement.id, original.id)
+    }
+
     private func fixtureReport() -> GradesReport {
         let first = GradesTerm(year: "fixture", term: "1")
         let second = GradesTerm(year: "fixture", term: "2")

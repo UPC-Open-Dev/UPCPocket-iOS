@@ -4,6 +4,7 @@ import com.upcpocket.shared.grades.GradesHttp
 import com.upcpocket.shared.grades.GradesRepository
 import com.upcpocket.shared.classroom.FreeClassroomRepository
 import com.upcpocket.shared.estation.EStationHttp
+import com.upcpocket.shared.estation.EStationPersonalRepository
 import com.upcpocket.shared.estation.EStationRepository
 import com.upcpocket.shared.network.SchoolHttp
 import com.upcpocket.shared.network.platformHttpClient
@@ -27,6 +28,10 @@ object UpcPocket {
     fun createGradesRepository(): GradesRepository = GradesRepository(gradesHttp, Clock.System)
 
     val power: PowerRepository by lazy { platformPowerRepository() }
+
+    private val eStationPersonalClient by lazy { platformHttpClient() }
+    fun createEStationPersonalRepository(): EStationPersonalRepository =
+        EStationPersonalRepository(eStationPersonalClient, Clock.System)
 
     val eStation: EStationRepository by lazy { EStationRepository(EStationHttp(platformHttpClient())) }
 }

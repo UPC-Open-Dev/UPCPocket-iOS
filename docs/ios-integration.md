@@ -142,6 +142,15 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 - `eStation.loadGuide(catalog:rowKey:)` 按所选快照行读取指南。共享层校验返回的事项编号，并将重号或名称不一致标作可能歧义。指南里的外部主机只供参考，办理按钮使用 `eStation.officialPortalUrl`。
 - 目录和指南均使用匿名 HTTPS 请求，数据只保留在当次页面。需要校方授权或交互时，用户可在学校网页继续。Swift 在请求过期后丢弃对应结果。 [原生页面](../iosApp/Sources/EStationView.swift) · [共享协议测试](../shared/src/commonTest/kotlin/com/upcpocket/shared/estation/EStationRepositoryTest.kt)
 
+
+## e站通待处理与在办
+
+在 e站通打开「待处理与在办」，由用户开始学校授权。每次尝试使用独立的非持久 WebKit，会话中可手动登录或点按填入已保存账号。待处理和在办记录属于这次在校方登录的账号。打开学校 e站通网页可继续办理、审批或提交材料。
+
+宿主通过 `UpcPocket.shared.createEStationPersonalRepository()` 建立个人仓库。`beginLogin()` 返回当前网页尝试。`completeLogin(login:landingUrl:cookies:)` 校验固定落地页，只采纳业务域内匹配路径和有效期的 Cookie，并向业务探针确认会话。探针用于确认授权是否有效，个人记录也只在当前授权页面内使用。
+
+`loadPage(login:section:page:)` 按校方只读接口分别请求待处理和在办记录，每页 20 条，最多查询 50 页。结果包含范围和完整性状态，区分成功零条、短页和超出范围。只保留标题、状态、时间、节点及进度等展示字段。离开页面、结束授权、学校账号变化或校方授权失效时撤下个人记录并结束尝试。 [原生入口](../iosApp/Sources/EStationView.swift) · [Android 个人事项协议](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalHttp.kt#L103-L121)
+
 ## 宿舍电量
 
 唐岛湾使用校方原始入口。本人按网页提示在微信完成授权，房间选择和读数查询由校方页面处理。可通过系统分享菜单将校方链接发到微信打开。KMP 的 `PowerRepository` 在 `Library/Application Support/UPCPocketKit` 保存最新一条手工记录，读数为非负十进制字符串，最多三位小数。保存时校验楼号和房号，读写失败返回 `STORAGE`。估算只使用本人输入的金额和单价。古镇口入口继续由独立校方页面处理。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt)
