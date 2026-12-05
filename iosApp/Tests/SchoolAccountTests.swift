@@ -1,8 +1,52 @@
 import XCTest
+import Security
 @testable import UPCPocket
 
 @MainActor final class SchoolAccountTests: XCTestCase {
     private func defaults() -> UserDefaults { UserDefaults(suiteName: "SchoolAccountTests.\(UUID())")! }
+
+    func testKeychainFailureClassificationAndRestoreRetry() {
+        let cases: [(OSStatus, SchoolAccountKeychainFailure)] = [
+            (errSecInteractionNotAllowed, .interactionNotAllowed),
+            (errSecMissingEntitlement, .missingEntitlement),
+            (errSecNotAvailable, .other),
+        ]
+        let vault = MemoryAccountVault()
+        let account = SchoolAccountModel(vault: vault)
+        for (status, expected) in cases {
+            let failure = SchoolAccountKeychainFailure(status: status)
+            XCTAssertEqual(failure, expected)
+            vault.readError = SchoolAccountError.keychain(failure)
+            account.restore()
+            XCTAssertEqual(account.status, .unavailable)
+            XCTAssertEqual(account.keychainFailure, expected)
+            XCTAssertNil(account.maskedUsername)
+            XCTAssertThrowsError(try account.credentialForLogin())
+        }
+        XCTAssertTrue(SchoolAccountKeychainFailure.interactionNotAllowed.message.contains("解锁"))
+        XCTAssertFalse(SchoolAccountKeychainFailure.missingEntitlement.message.contains("解锁"))
+        XCTAssertFalse(SchoolAccountKeychainFailure.other.message.contains("解锁"))
+        vault.readError = nil
+        account.restore()
+        XCTAssertEqual(account.status, .missing)
+        XCTAssertEqual(account.keychainFailure, .other)
+    }
+
+    func testKeychainWriteFailurePreservesReason() async {
+        let vault = MemoryAccountVault()
+        let account = SchoolAccountModel(vault: vault)
+        let timetable = TimetableModel(service: AccountTimetableService(), defaults: defaults())
+        account.restore()
+        vault.writeError = SchoolAccountError.keychain(.missingEntitlement)
+        do {
+            try await account.save(username: "synthetic", password: "synthetic", confirmation: "synthetic", timetable: timetable)
+            XCTFail("Expected keychain failure")
+        } catch SchoolAccountError.keychain(let failure) {
+            XCTAssertEqual(failure, .missingEntitlement)
+        } catch { XCTFail("Unexpected error: \(error)") }
+        XCTAssertEqual(account.status, .missing)
+        XCTAssertNil(vault.value)
+    }
 
     func testTimetableGateIsSharedAndInvalidationPreventsReuse() throws {
         let token = SchoolAccountAuthorizationToken()
@@ -369,12 +413,15 @@ import XCTest
 @MainActor private final class MemoryAccountVault: SchoolAccountVault {
     var value: SchoolAccountRecord?
     var corrupted = false
+    var readError: Error?
+    var writeError: Error?
     var failRead = false
     var failWrite = false
     var writeCount = 0
     var readCount = 0
-    func read() throws -> SchoolAccountRecord? { readCount += 1; if failRead { throw SchoolAccountError.unavailable }; if corrupted { throw SchoolAccountError.corrupted }; return value }
+    func read() throws -> SchoolAccountRecord? { readCount += 1; if let readError { throw readError }; if failRead { throw SchoolAccountError.unavailable }; if corrupted { throw SchoolAccountError.corrupted }; return value }
     func write(_ record: SchoolAccountRecord) throws {
+        if let writeError { throw writeError }
         if failWrite { throw SchoolAccountError.unavailable }
         writeCount += 1; value = record
     }

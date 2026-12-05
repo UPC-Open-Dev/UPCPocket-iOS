@@ -35,7 +35,7 @@ struct SchoolAccountView: View {
                         case .missing: Text("未设置")
                         case .saved: Text("已保存 · 尚未验证 · \(account.maskedUsername ?? "***")")
                         case .corrupted: Text("本机账号数据损坏，无法读取。")
-                        case .unavailable: Text("无法读取本机账号，请解锁设备后重试。")
+                        case .unavailable: Text(account.keychainFailure.message)
                         }
                         Text("账号和密码只保存在本机钥匙串。保存不代表验证成功，各业务使用时仍需授权。")
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -254,7 +254,8 @@ struct SchoolAccountView: View {
         case SchoolAccountError.accountChanged: "学校账号已更改，请重新输入或重新确认；账号未更改。"
         case SchoolAccountError.busy: "课表登录或账号操作进行中，请先关闭登录流程后重试；账号未更改。"
         case SchoolAccountError.cleanup: "课表缓存清除失败，请重试清除后再更改账号；账号未更改。"
-        default: "钥匙串读取或保存失败，请解锁设备后重试；账号未更改。"
+        case SchoolAccountError.keychain(let failure): "\(failure.message) 账号未更改。"
+        default: "钥匙串读取或保存失败，请重试；账号未更改。"
         }
     }
 }

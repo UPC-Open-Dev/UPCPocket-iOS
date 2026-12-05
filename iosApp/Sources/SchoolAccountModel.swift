@@ -19,8 +19,29 @@ struct SchoolAccountRecord: Codable {
     func delete() throws
 }
 
+enum SchoolAccountKeychainFailure: Equatable {
+    case interactionNotAllowed, missingEntitlement, other
+
+    init(status: OSStatus) {
+        switch status {
+        case errSecInteractionNotAllowed: self = .interactionNotAllowed
+        case errSecMissingEntitlement: self = .missingEntitlement
+        default: self = .other
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .interactionNotAllowed: "钥匙串暂时无法访问，请解锁设备后重试。"
+        case .missingEntitlement: "当前应用没有访问钥匙串的权限，请联系应用提供方检查签名配置。"
+        case .other: "钥匙串暂时不可用，请重试；如果问题持续，请联系应用提供方。"
+        }
+    }
+}
+
 enum SchoolAccountError: Error {
     case unavailable, corrupted, invalid, mismatch, busy, cleanup, accountChanged
+    case keychain(SchoolAccountKeychainFailure)
 }
 
 @MainActor struct KeychainSchoolAccountVault: SchoolAccountVault {
@@ -39,7 +60,7 @@ enum SchoolAccountError: Error {
         var value: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &value)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw SchoolAccountError.unavailable }
+        guard status == errSecSuccess else { throw SchoolAccountError.keychain(.init(status: status)) }
         guard let data = value as? Data else { throw SchoolAccountError.corrupted }
         guard let record = try? JSONDecoder().decode(SchoolAccountRecord.self, from: data),
               !record.version.isEmpty else { throw SchoolAccountError.corrupted }
@@ -55,13 +76,14 @@ enum SchoolAccountError: Error {
         if status == errSecItemNotFound {
             var attributes = query
             attributes.merge(update) { _, new in new }
-            guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw SchoolAccountError.unavailable }
-        } else if status != errSecSuccess { throw SchoolAccountError.unavailable }
+            let addStatus = SecItemAdd(attributes as CFDictionary, nil)
+            guard addStatus == errSecSuccess else { throw SchoolAccountError.keychain(.init(status: addStatus)) }
+        } else if status != errSecSuccess { throw SchoolAccountError.keychain(.init(status: status)) }
     }
 
     func delete() throws {
         let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw SchoolAccountError.unavailable }
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw SchoolAccountError.keychain(.init(status: status)) }
     }
 }
 
@@ -151,6 +173,7 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
     private enum Identity: Equatable { case unknown, missing, saved(String), untrusted }
     private(set) var status: Status = .loading
     private(set) var maskedUsername: String?
+    private(set) var keychainFailure: SchoolAccountKeychainFailure = .other
     private(set) var isChanging = false
     // Subscribers can retain this during a process lifetime; repeated reads of the
     // same item do not invalidate account-bound results.
@@ -180,6 +203,7 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
     }
 
     private func accept(_ record: SchoolAccountRecord?) {
+        keychainFailure = .other
         guard let record else {
             status = .missing; maskedUsername = nil; setIdentity(.missing); return
         }
@@ -191,7 +215,11 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
 
     private func reject(_ error: Error) {
         if case SchoolAccountError.corrupted = error { status = .corrupted }
-        else { status = .unavailable }
+        else {
+            status = .unavailable
+            if case SchoolAccountError.keychain(let failure) = error { keychainFailure = failure }
+            else { keychainFailure = .other }
+        }
         maskedUsername = nil
         setIdentity(.untrusted)
     }
@@ -298,7 +326,9 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         catch SchoolAccountError.busy { throw SchoolAccountError.busy }
         catch SchoolAccountError.accountChanged { throw SchoolAccountError.accountChanged }
         catch {
+            let operationError = error
             do { accept(try vault.read()) } catch { reject(error) }
+            if case SchoolAccountError.keychain = operationError { throw operationError }
             throw SchoolAccountError.unavailable
         }
     }
