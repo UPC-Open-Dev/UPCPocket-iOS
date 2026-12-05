@@ -1,9 +1,13 @@
+import Observation
 import SwiftUI
 
 struct PlannerAgenda: View {
     let model: LocalPlanner
     let day: String
     @State private var editor: PlannerEditorState?
+    @State private var showTodos = false
+    @State private var completedExpanded = false
+    @State private var listIssue: String?
 
     var body: some View {
         let scheduled = model.items(on: day)
@@ -13,26 +17,34 @@ struct PlannerAgenda: View {
             HStack {
                 Text("个人日程与待办").font(.headline)
                 Spacer()
-                Button { editor = PlannerEditorState(day: day) } label: { Label("添加", systemImage: "plus") }
+                Button { editor = PlannerEditorState(day: day, newTodo: showTodos) } label: { Label("添加", systemImage: "plus") }
             }
-            if let issue = model.storageIssue {
-                Text(issue).foregroundStyle(.red)
-            }
-            if scheduled.isEmpty && overdue.isEmpty && unscheduled.isEmpty {
-                Text("暂无日程或待办，点添加创建。")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-            if !scheduled.isEmpty {
-                Text("当天").font(.subheadline.weight(.semibold))
-                ForEach(scheduled) { row($0) }
-            }
-            if !overdue.isEmpty {
-                Text("往日未完成").font(.subheadline.weight(.semibold))
-                ForEach(overdue) { row($0) }
-            }
-            if !unscheduled.isEmpty {
-                Text("未排期").font(.subheadline.weight(.semibold))
-                ForEach(unscheduled) { row($0) }
+            Picker("查看", selection: $showTodos) {
+                Text("当天安排").tag(false)
+                Text("全部待办").tag(true)
+            }.pickerStyle(.segmented)
+            if showTodos {
+                todoList
+            } else {
+                if let issue = model.storageIssue ?? listIssue {
+                    Text(issue).foregroundStyle(.red)
+                }
+                if scheduled.isEmpty && overdue.isEmpty && unscheduled.isEmpty {
+                    Text("暂无日程或待办，点添加创建。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if !scheduled.isEmpty {
+                    Text("当天").font(.subheadline.weight(.semibold))
+                    ForEach(scheduled) { row($0) }
+                }
+                if !overdue.isEmpty {
+                    Text("往日未完成").font(.subheadline.weight(.semibold))
+                    ForEach(overdue) { row($0) }
+                }
+                if !unscheduled.isEmpty {
+                    Text("未排期").font(.subheadline.weight(.semibold))
+                    ForEach(unscheduled) { row($0) }
+                }
             }
         }
         .sheet(item: $editor) { state in
@@ -42,23 +54,95 @@ struct PlannerAgenda: View {
         }
     }
 
-    private func row(_ item: PlannerItem) -> some View {
+    private var todoList: some View {
+        let pending = model.todoItems(completed: false)
+        let completed = model.todoItems(completed: true)
+        return VStack(alignment: .leading, spacing: 12) {
+            Picker("排序", selection: Binding(
+                get: { model.todoSortMode },
+                set: { mode in
+                    if model.setTodoSortMode(mode) { listIssue = nil }
+                    else { listIssue = model.storageIssue ?? "排序未保存，请重试。" }
+                }
+            )) {
+                ForEach([PlannerTodoSortMode.date, .importance, .manual], id: \.self) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }.pickerStyle(.menu)
+            if let issue = model.storageIssue ?? listIssue { Text(issue).foregroundStyle(.red) }
+            if pending.isEmpty && completed.isEmpty {
+                Text("暂无待办，点添加创建。").font(.subheadline).foregroundStyle(.secondary)
+            }
+            todoGroup("未完成", items: pending)
+            if !completed.isEmpty {
+                DisclosureGroup(isExpanded: $completedExpanded) {
+                    todoRows(completed)
+                } label: {
+                    Text("已完成").font(.subheadline.weight(.semibold))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func todoGroup(_ title: String, items: [PlannerItem]) -> some View {
+        if !items.isEmpty {
+            Text(title).font(.subheadline.weight(.semibold))
+            todoRows(items)
+        }
+    }
+
+    private func todoRows(_ items: [PlannerItem]) -> some View {
+        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            HStack {
+                row(item, showTodoDetails: true)
+                if model.todoSortMode == .manual {
+                    moveButton(item, neighbor: index > 0 ? items[index - 1] : nil, direction: .up)
+                    moveButton(item, neighbor: index + 1 < items.count ? items[index + 1] : nil, direction: .down)
+                }
+            }
+        }
+    }
+
+    private func moveButton(_ item: PlannerItem, neighbor: PlannerItem?, direction: PlannerTodoMove) -> some View {
+        Button {
+            guard let neighbor else { return }
+            if !model.moveTodoItem(item.id, direction: direction, expectedNeighbor: neighbor.id) {
+                listIssue = model.storageIssue ?? "待办顺序已变化，请重试。"
+            } else { listIssue = nil }
+        } label: {
+            Image(systemName: direction == .up ? "arrow.up" : "arrow.down")
+        }
+        .disabled(neighbor == nil)
+        .accessibilityLabel("\(direction == .up ? "上移" : "下移")\(item.title)")
+    }
+
+    private func row(_ item: PlannerItem, showTodoDetails: Bool = false) -> some View {
         HStack {
             Button {
-                model.toggleItem(item.id)
-                guard model.storageIssue == nil else { return }
-                let update = TaskReminders.refresh(items: model.allItems)
-                if item.isCompleted, let reminder = item.reminderAt,
-                   let current = model.allItems.first(where: { $0.id == item.id }),
-                   TaskReminder.from(current, now: .now) != nil {
-                    model.trackReopenedReminder(id: item.id, reminder: reminder, update: update)
+                guard let current = model.toggleItem(item.id, expectedCompleted: item.isCompleted) else {
+                    listIssue = model.storageIssue ?? "事项状态已变化，请重试。"
+                    return
+                }
+                listIssue = nil
+                TaskReminders.refresh(items: model.allItems)
+                if item.isCompleted && !current.isCompleted,
+                   let reminder = TaskReminder.from(current, now: .now) {
+                    let settled = Task { await TaskReminders.settledSchedule() }
+                    model.trackReopenedReminder(id: current.id, reminder: reminder.time, update: settled)
                 }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
             }
-            .accessibilityLabel(item.isCompleted ? "标记未完成" : "标记完成")
+            .accessibilityLabel("\(item.isCompleted ? "标记未完成" : "标记完成")\(item.title)")
             VStack(alignment: .leading) {
                 Text(item.title).strikethrough(item.isCompleted)
+                if showTodoDetails, let due = item.todo?.dueAt {
+                    Text("截止 \(CampusClock.shortDate(CampusClock.day(due))) \(CampusClock.clockLabel(due))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if showTodoDetails, let importance = item.todo?.importance, importance != .normal {
+                    Text(importance.title).font(.caption).foregroundStyle(.secondary)
+                }
                 if let date = item.scheduledAt {
                     let dateLabel = CampusClock.day(date) == day ? "" : CampusClock.shortDate(CampusClock.day(date)) + " "
                     Text(dateLabel + CampusClock.clockLabel(date)).font(.caption).foregroundStyle(.secondary)
@@ -70,6 +154,7 @@ struct PlannerAgenda: View {
             }
             Spacer()
             Button("编辑") { editor = PlannerEditorState(item: item, day: day) }
+                .accessibilityLabel("编辑\(item.title)")
             Button(role: .destructive) {
                 model.deleteItem(item.id)
                 if model.storageIssue == nil { TaskReminders.refresh(items: model.allItems) }
@@ -79,76 +164,175 @@ struct PlannerAgenda: View {
     }
 }
 
-struct PlannerEditorState: Identifiable {
+@MainActor @Observable final class PlannerEditorState: Identifiable {
+    struct ReminderRetry {
+        let id: UUID
+        let date: Date
+    }
+
     let id = UUID()
-    var item: PlannerItem?
-    var day: String
+    let item: PlannerItem?
+    let day: String
+    let newTodo: Bool
+    var title: String
+    var scheduled: Bool
+    var date: Date
+    var reminds: Bool
+    var reminderDate: Date
+    var saving = false
+    var reminderRequestID = UUID()
+    var failure: String?
+    var reminderRetry: ReminderRetry?
+    var itemID: UUID?
+    var baseline: PlannerItem?
+    var hasDue: Bool
+    var dueDate: Date
+    var importance: PlannerImportance
+
+    init(item: PlannerItem? = nil, day: String, newTodo: Bool = false) {
+        self.item = item
+        self.day = day
+        self.newTodo = newTodo
+        title = item?.title ?? ""
+        scheduled = item?.scheduledAt != nil || (item == nil && !newTodo)
+        date = item?.scheduledAt ?? CampusClock.date(day) ?? .now
+        reminds = item?.reminderAt != nil
+        reminderDate = item?.reminderAt ?? .now.addingTimeInterval(600)
+        itemID = item?.id
+        baseline = item
+        hasDue = item?.todo?.dueAt != nil
+        dueDate = item?.todo?.dueAt ?? CampusClock.date(day) ?? .now
+        importance = item?.todo?.importance ?? .normal
+    }
 }
 
 struct PlannerEditor: View {
     let model: LocalPlanner
-    let state: PlannerEditorState
+    @Bindable var state: PlannerEditorState
     @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    @State private var scheduled: Bool
-    @State private var date: Date
-    @State private var reminds: Bool
-    @State private var reminderDate: Date
-    @State private var saving = false
-    @State private var failure: String?
-    @State private var itemID: UUID?
 
     init(model: LocalPlanner, state: PlannerEditorState) {
         self.model = model
         self.state = state
-        _title = State(initialValue: state.item?.title ?? "")
-        _scheduled = State(initialValue: state.item?.scheduledAt != nil || state.item == nil)
-        _date = State(initialValue: state.item?.scheduledAt ?? CampusClock.date(state.day) ?? .now)
-        _reminds = State(initialValue: state.item?.reminderAt != nil)
-        _reminderDate = State(initialValue: state.item?.reminderAt ?? .now.addingTimeInterval(600))
-        _itemID = State(initialValue: state.item?.id)
     }
     var body: some View {
         NavigationStack {
             Form {
-                TextField("标题", text: $title)
-                Toggle("安排日期和时间", isOn: $scheduled)
-                if scheduled { DatePicker("时间", selection: $date, displayedComponents: [.date, .hourAndMinute]) }
-                Toggle("一次性提醒", isOn: $reminds)
-                if reminds { DatePicker("提醒时间", selection: $reminderDate, displayedComponents: [.date, .hourAndMinute]) }
-                if let failure { Text(failure).foregroundStyle(.red) }
+                Group {
+                    TextField("标题", text: $state.title)
+                    Toggle("安排日期和时间", isOn: $state.scheduled)
+                    if state.scheduled { DatePicker("时间", selection: $state.date, displayedComponents: [.date, .hourAndMinute]) }
+                    Toggle("设置截止时间", isOn: $state.hasDue)
+                    if state.hasDue { DatePicker("截止", selection: $state.dueDate, displayedComponents: [.date, .hourAndMinute]) }
+                    Picker("重要度", selection: $state.importance) {
+                        ForEach([PlannerImportance.high, .normal, .low], id: \.self) { value in
+                            Text(value.title).tag(value)
+                        }
+                    }
+                    Toggle("一次性提醒", isOn: $state.reminds)
+                    if state.reminds { DatePicker("提醒时间", selection: $state.reminderDate, displayedComponents: [.date, .hourAndMinute]) }
+                }.disabled(state.saving)
+                if state.saving { ProgressView("事项已保存，正在安排提醒") }
+                if let failure = state.failure { Text(failure).foregroundStyle(.red) }
             }
             .navigationTitle(state.item == nil ? "添加日程或待办" : "编辑日程或待办")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") {
+                        state.reminderRequestID = UUID()
+                        dismiss()
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存", action: save)
-                        .disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.storageIssue != nil)
+                        .disabled(state.saving || state.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.storageIssue != nil)
                 }
             }
         }
+        .onDisappear { state.reminderRequestID = UUID() }
     }
     private func save() {
-        let reminder = reminds ? reminderDate : nil
-        let ensureDelivery = reminder != nil && state.item?.isCompleted != true
-            && (reminder != state.item?.reminderAt || failure != nil)
-        if ensureDelivery, let reminder, floor(reminder.timeIntervalSince1970) <= Date.now.timeIntervalSince1970 {
-            failure = "请选择未来的提醒时间。"
+        let current = state.itemID.flatMap { id in model.allItems.first { $0.id == id } }
+        if state.itemID != nil && current == nil {
+            state.failure = "事项已不存在，请关闭后重试。"
             return
         }
-        guard let id = model.saveItem(id: itemID, title: title, scheduledAt: scheduled ? date : nil, reminderAt: reminder) else {
-            failure = model.storageIssue ?? "更改未保存，请重试。"
+        let editedSchedule = state.scheduled ? state.date : nil
+        let editedReminder = state.reminds ? state.reminderDate : nil
+        let editedDue = state.hasDue ? state.dueDate : nil
+        let savedTitle = state.baseline != nil && state.title == state.baseline?.title ? (current?.title ?? state.title) : state.title
+        let savedSchedule = state.baseline != nil && editedSchedule == state.baseline?.scheduledAt ? current?.scheduledAt : editedSchedule
+        let savedReminder = state.baseline != nil && editedReminder == state.baseline?.reminderAt ? current?.reminderAt : editedReminder
+        let baselineDue = state.baseline?.todo?.dueAt
+        let baselineImportance = state.baseline?.todo?.importance ?? .normal
+        let due = state.baseline != nil && editedDue == baselineDue ? current?.todo?.dueAt : editedDue
+        let priority = state.baseline != nil && state.importance == baselineImportance ? (current?.todo?.importance ?? .normal) : state.importance
+        let details: PlannerTodoDetails? = (state.newTodo || current?.todo != nil || due != nil || priority != .normal)
+            ? PlannerTodoDetails(dueAt: due, importance: priority) : nil
+        let active = current?.isCompleted != true
+        let isRetry = active && state.itemID == state.reminderRetry?.id && savedReminder != nil
+            && savedReminder == state.reminderRetry?.date && savedReminder == current?.reminderAt
+        let reminderChanged = savedReminder != current?.reminderAt
+        let titleChanged = current.map { savedTitle.trimmingCharacters(in: .whitespacesAndNewlines) != $0.title } ?? false
+        let futureReminder = savedReminder.map { $0.timeIntervalSinceNow > 0 } ?? false
+        let refreshReminders = reminderChanged || isRetry || (active && futureReminder && titleChanged)
+        let ensureDelivery = active && savedReminder != nil && (reminderChanged || isRetry)
+        if ensureDelivery, let savedReminder, floor(savedReminder.timeIntervalSince1970) <= Date.now.timeIntervalSince1970 {
+            state.failure = "请选择未来的提醒时间。"
             return
         }
-        itemID = id
-        let update = TaskReminders.refresh(items: model.allItems, requestPermission: ensureDelivery, preferredID: ensureDelivery ? id : nil)
-        if ensureDelivery {
-            saving = true
+        guard let id = model.saveItem(id: state.itemID, title: savedTitle, scheduledAt: savedSchedule, reminderAt: savedReminder, todo: details) else {
+            state.failure = model.storageIssue ?? "更改未保存，请重试。"
+            return
+        }
+        state.itemID = id
+        state.baseline = model.allItems.first { $0.id == id }
+        if let saved = state.baseline {
+            state.title = saved.title
+            state.scheduled = saved.scheduledAt != nil
+            if let value = saved.scheduledAt { state.date = value }
+            state.reminds = saved.reminderAt != nil
+            if let value = saved.reminderAt { state.reminderDate = value }
+            state.hasDue = saved.todo?.dueAt != nil
+            if let value = saved.todo?.dueAt { state.dueDate = value }
+            state.importance = saved.todo?.importance ?? .normal
+        }
+        guard refreshReminders else { dismiss(); return }
+        TaskReminders.refresh(items: model.allItems, requestPermission: ensureDelivery, preferredID: ensureDelivery ? id : nil)
+        if active, futureReminder, let attemptedReminder = savedReminder {
+            state.saving = ensureDelivery
+            let requestID = UUID()
+            let attempt = model.beginReminderAttempt(for: id)
+            state.reminderRequestID = requestID
+            if !ensureDelivery {
+                // Title-only refresh does not wait in the editor or request permission.
+                state.reminderRequestID = UUID()
+                dismiss()
+            }
             Task {
-                let scheduled = await update.value
-                saving = false
-                if scheduled.contains(id) { dismiss() }
-                else { failure = "待办已保存，提醒未安排。请检查通知权限、提醒时间及已安排提醒的数量后再试。" }
+                let scheduledResult = await TaskReminders.settledSchedule()
+                let currentAttempt = model.finishReminderAttempt(for: id, attempt: attempt)
+                if state.reminderRequestID != requestID {
+                    if currentAttempt {
+                        model.updateReminderFeedback(id: id, reminder: attemptedReminder, scheduled: scheduledResult)
+                    }
+                    return
+                }
+                state.saving = false
+                guard currentAttempt, state.itemID == id, let latest = model.allItems.first(where: { $0.id == id }),
+                      !latest.isCompleted, latest.reminderAt == attemptedReminder else {
+                    state.reminderRetry = nil
+                    state.failure = "事项或提醒已更改，请重新检查。"
+                    return
+                }
+                if scheduledResult.contains(id) {
+                    model.dismissReminderFailure(id)
+                    state.reminderRetry = nil
+                    dismiss()
+                } else {
+                    state.reminderRetry = PlannerEditorState.ReminderRetry(id: id, date: attemptedReminder)
+                    state.failure = "待办已保存，提醒未安排。请检查通知权限、提醒时间及已安排提醒的数量后再试。"
+                }
             }
         } else { dismiss() }
     }
@@ -159,11 +343,21 @@ struct ReminderReopenFeedback: View {
 
     var body: some View {
         if let failure = model.reminderFailures.first {
-            HStack(alignment: .top, spacing: 12) {
-                Text("恢复「\(failure.title)」时提醒未安排。请检查通知权限、提醒时间及已安排提醒的数量。")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("上次未能安排「\(failure.title)」的提醒。请检查通知权限、提醒时间及已安排提醒的数量。")
                     .font(.subheadline)
-                Spacer(minLength: 0)
-                Button("知道了") { model.dismissReminderFailure(failure.id) }
+                HStack {
+                    if model.reminderRetryTime(for: failure.id) != nil {
+                        Button("重试") {
+                            guard let reminder = model.reminderRetryTime(for: failure.id) else { return }
+                            TaskReminders.refresh(items: model.allItems, requestPermission: true, preferredID: failure.id)
+                            let settled = Task { await TaskReminders.settledSchedule() }
+                            model.trackReopenedReminder(id: failure.id, reminder: reminder, update: settled)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button("知道了") { model.dismissReminderFailure(failure.id) }
+                }
             }
             .padding(12)
             .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
