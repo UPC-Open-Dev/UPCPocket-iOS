@@ -101,6 +101,24 @@ internal class SchoolHttp(private val client: HttpClient) {
         }
     }
 
+    /** Anonymous, non-redirecting read of one prevalidated CAS asset. */
+    suspend fun requestTimetableAsset(path: String): String = schoolTransport {
+        if (!com.upcpocket.shared.timetable.isTimetableAssetPath(path)) fail(PocketError.AUTH_REQUIRED)
+        client.prepareRequest("https://$CAS_HOST$path") {
+            method = HttpMethod.Get
+            header(HttpHeaders.Accept, "*/*")
+            header(HttpHeaders.CacheControl, "no-store")
+        }.execute { response ->
+            if (response.status.value != 200 ||
+                (response.headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) > MAX_ASSET_BYTES
+            ) fail(PocketError.AUTH_REQUIRED)
+            val bytes = response.bodyAsChannel().readRemaining(MAX_ASSET_BYTES + 1).use { it.readByteArray() }
+            if (bytes.size > MAX_ASSET_BYTES) fail(PocketError.AUTH_REQUIRED)
+            try { bytes.decodeToString(throwOnInvalidSequence = true) }
+            catch (_: CharacterCodingException) { fail(PocketError.AUTH_REQUIRED) }
+        }
+    }
+
     private suspend fun <T> schoolTransport(block: suspend () -> T): T = try {
         block()
     } catch (_: HttpRequestTimeoutException) {
@@ -142,6 +160,7 @@ internal class SchoolHttp(private val client: HttpClient) {
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+        const val MAX_ASSET_BYTES = 512L * 1024
         val passwordField = Regex("<input\\b[^>]*type\\s*=\\s*['\"]password['\"]", RegexOption.IGNORE_CASE)
     }
 }

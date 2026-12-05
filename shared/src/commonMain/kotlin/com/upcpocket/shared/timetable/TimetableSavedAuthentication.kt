@@ -19,6 +19,10 @@ internal suspend fun SchoolHttp.authenticateTimetable(
     now: () -> Long,
     checkAttempt: suspend () -> Unit,
     startRequest: suspend (suspend () -> com.upcpocket.shared.network.TimetableLoginResponse) -> com.upcpocket.shared.network.TimetableLoginResponse,
+    parseForm: suspend (String, io.ktor.http.Url) -> TimetablePasswordForm? = ::parseTimetablePasswordForm,
+    verifyAssets: suspend (List<String>, suspend (String) -> String) -> Boolean = { paths, fetch ->
+        verifyTimetableCasAssets(paths, fetch)
+    },
 ): TimetableCookies {
     if (username.isBlank() || username.length > 254 || password.isEmpty() || password.length > 1024 ||
         username.any { it.isFormControl() } || password.any { it.isFormControl() }
@@ -31,7 +35,15 @@ internal suspend fun SchoolHttp.authenticateTimetable(
     checkAttempt()
     if (page.status in 300..399 || page.status == 401 || page.status == 403) fail(PocketError.AUTH_REQUIRED)
     if (page.status != 200) fail(PocketError.UPSTREAM)
-    val form = parseTimetablePasswordForm(page.body, entry) ?: fail(PocketError.AUTH_REQUIRED)
+    val form = parseForm(page.body, entry) ?: fail(PocketError.AUTH_REQUIRED)
+    if (form.assetPaths.isNotEmpty()) {
+        checkAttempt()
+        startRequest {
+            if (!verifyAssets(form.assetPaths, ::requestTimetableAsset)) fail(PocketError.AUTH_REQUIRED)
+            page
+        }
+        checkAttempt()
+    }
     val casCookies = TimetableCookies.forCas().applyResponse(page.setCookies, entry.encodedPath, now())
 
     val fields = parameters {

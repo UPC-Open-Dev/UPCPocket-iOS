@@ -57,9 +57,9 @@ flowchart LR
 
 ## 课表登录
 
-1. 初次使用校园课表时，界面引导保存学校账号。返回课表后点「刷新课表」，需要授权时调用 `UpcPocket.shared.timetable.beginLogin()`。有已保存账号时读取一次凭据，用同一 `TimetableLogin` 调用 `completeSavedLogin(login:username:password:authorization:)`。共享层校验 CAS HTTPS 地址、表单、课表回调和业务 Cookie，普通密码表单只提交一次。校方要求交互或页面结构有疑义时，`AUTH_REQUIRED` 保留该尝试并转到校方网页。无法读取凭据时使用校方网页，也可在「课表说明」直接打开。其他失败保留仍合法的旧缓存并提供重试。新会话确认索引后替换原快照，宿主撤下旧课程并同步所选周。
+1. 初次使用校园课表时，界面引导保存学校账号。返回课表后点「刷新课表」，需要授权时调用 `UpcPocket.shared.timetable.beginLogin()`。有已保存账号时读取一次凭据，用同一 `TimetableLogin` 调用 `completeSavedLogin(login:username:password:authorization:)`。共享层先核对固定的 CAS HTTPS 地址和普通密码表单。页面引用脚本或样式时，须匹配已核对的校方资源版本。每次尝试最多提交一次密码，随后核对课表回跳和业务 Cookie。校方要求交互、页面结构变化或资源校验失败时，`AUTH_REQUIRED` 保留该尝试并转到校方网页。无法读取凭据时使用校方网页，也可在「课表说明」直接打开。其他失败保留仍合法的旧缓存并提供重试。新会话确认索引后替换原快照，宿主撤下旧课程并同步所选周。
 2. 网页流程为每次尝试创建独立的 `WKWebViewConfiguration`，设置 `websiteDataStore = .nonPersistent()`，加载 `loginUrl`。
-3. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。用户在「填入已保存账号」上点按后，宿主才读取钥匙串，将账号和密码填入与本次业务匹配的校方 CAS 主文档。未匹配的页面可手动输入。用户在校方页确认提交，并完成验证码或二次验证。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
+3. 在 `WKNavigationDelegate` 中用 `attempt.allowsNavigation(url:)` 判断文档导航，拒绝空 target frame、弹窗及不匹配的 URL，并使用系统默认 TLS 校验。用户可点「填入已保存账号」，将账号密码填入与本次业务匹配的校方 CAS 主文档。填入后核对页面上的实际值，再提示本人点校方页面的登录按钮并按校方要求完成验证。 [WebKit 临时存储](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/nonpersistent())
 4. 主文档加载完成后，用 `attempt.isLandingPage(url:)` 检查课表落地页。从本次 WebView 的 Cookie store 读取 Cookie，向 `completeAuthorizedLogin(login:landingUrl:cookies:authorization:)` 传入精确属于 `app.upc.edu.cn` 的项和本次授权对象。每次尝试只开启一个交接请求。 [读取 WebKit Cookie](https://developer.apple.com/documentation/webkit/wkhttpcookiestore/getallcookies(_:))
 5. KMP 以已校验的 Cookie 请求课表索引，只有索引读取且新快照落盘成功时才返回 `TimetableIndex`。收起登录视图并释放独立 WebView。网页交接前关闭时调用 `cancelLogin(login:)`，已有课表缓存可再次读取。交接开始后等待验证结果，失败时结束尝试并提供重试。 [登录页面](../iosApp/Sources/SchoolLoginView.swift) · [会话状态](../iosApp/Sources/TimetableModel.swift)
 

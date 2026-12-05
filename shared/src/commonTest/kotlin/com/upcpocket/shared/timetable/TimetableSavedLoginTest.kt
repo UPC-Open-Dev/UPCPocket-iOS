@@ -1,6 +1,7 @@
 package com.upcpocket.shared.timetable
 
 import com.upcpocket.shared.PocketError
+import com.upcpocket.shared.PocketFailure
 import com.upcpocket.shared.TERM
 import com.upcpocket.shared.TIMETABLE_INDEX_FIXTURE
 import com.upcpocket.shared.TIMETABLE_WEEK_FIXTURE
@@ -51,7 +52,7 @@ class TimetableSavedLoginTest {
                     val body = request.body as OutgoingContent.ByteArrayContent
                     val fields = parseQueryString(body.bytes().decodeToString(), decode = true)
                     assertEquals("fixture-user", fields["username"])
-                    assertEquals("fixture-password", fields["password"])
+                    assertEquals("fixture+&-password", fields["password"])
                     assertEquals("username_password", fields["type"])
                     assertEquals("s1fixture", fields["execution"])
                     assertEquals("submit", fields["_eventId"])
@@ -90,7 +91,7 @@ class TimetableSavedLoginTest {
             val cache = TestTimetableCache()
             val repository = TimetableRepository(http, cache, testClock)
             val login = repository.beginLogin()
-            val index = assertNotNull(repository.completeSavedLogin(login, "fixture-user", "fixture-password", TimetableAuthorization { action -> if (authorized) action(); authorized }).value)
+            val index = assertNotNull(repository.completeSavedLogin(login, "fixture-user", "fixture+&-password", TimetableAuthorization { action -> if (authorized) action(); authorized }).value)
             assertEquals(1, index.currentWeek)
             assertEquals(5, calls)
             val week = assertNotNull(repository.syncWeek(YEAR, TERM, 1).value)
@@ -128,6 +129,108 @@ class TimetableSavedLoginTest {
                 TimetableWebCookie("app", "fixture", "app.upc.edu.cn", "/", Long.MAX_VALUE),
             )).value)
             assertEquals(2, calls)
+        }
+    }
+
+    @Test
+    fun unknownScriptsAndHiddenControlsNeverSubmitPassword() = runTest {
+        for (markup in listOf(
+            "<script src='/cas/js/unknown.js'></script>" + passwordForm,
+            passwordForm.replace("</form>", "<div style='display:none'><input name='otp'></div></form>"),
+            passwordForm.replace("type=\"password\"", "type=\"password\" style=\"display:none\""),
+            passwordForm + "<script><!--\nglobalThis.synthetic=1;\n-->\nconst selector = '#captchaParent';</script>",
+            passwordForm.replace("name=\"username\"", "name=\"username\" pattern='[0-9]+'"),
+            passwordForm.replace("</form>", "<input type='submit' name='submit' formmethod='get'></form>"),
+            "<style>#loginForm{display:none}</style>" + passwordForm + "<div>扫码登录</div>",
+            passwordForm + "<div>登录请求已被拒绝</div>",
+            passwordForm + "<textarea form='loginForm' name='proof' required='required'></textarea>",
+            passwordForm + "<button form='loginForm' formaction='https://fixture.invalid/'>continue</button>",
+            passwordForm + "<select name='extra'></select>",
+            "<dialog>" + passwordForm + "</dialog>",
+            "<details>" + passwordForm + "</details>",
+            "<div class='d-none'>" + passwordForm + "</div>",
+            "<div class='invisible'>" + passwordForm + "</div>",
+            passwordForm + "<div>账号已被冻结</div>",
+            passwordForm + "<div>账户已停用</div>",
+        )) {
+            var calls = 0
+            withSchoolMock(handler = { request ->
+                assertEquals(HttpMethod.Get, request.method)
+                calls++
+                respond(markup)
+            }) { http ->
+                val repository = TimetableRepository(http, TestTimetableCache(), testClock)
+                val gate = TimetableAuthorization { action -> action(); true }
+                assertEquals(PocketError.AUTH_REQUIRED, repository.completeSavedLogin(repository.beginLogin(), "fixture-user", "fixture-password", gate).error)
+                assertEquals(1, calls)
+            }
+        }
+    }
+
+    @Test
+    fun externalAssociatedControlFallsBackToSameWebAttempt() = runTest {
+        var calls = 0
+        withSchoolMock(handler = { request ->
+            assertEquals(HttpMethod.Get, request.method)
+            when (++calls) {
+                1 -> respond(passwordForm + "<textarea form='loginForm' name='proof' required='required'></textarea>")
+                2 -> respond(TIMETABLE_INDEX_FIXTURE)
+                else -> error("Unexpected request")
+            }
+        }) { http ->
+            val repository = TimetableRepository(http, TestTimetableCache(), testClock)
+            val login = repository.beginLogin()
+            val gate = TimetableAuthorization { action -> action(); true }
+            assertEquals(PocketError.AUTH_REQUIRED, repository.completeSavedLogin(login, "fixture-user", "fixture-password", gate).error)
+            assertEquals(1, calls)
+            val cookies = listOf(TimetableWebCookie("app", "fixture", "app.upc.edu.cn", "/", Long.MAX_VALUE))
+            assertNotNull(repository.completeAuthorizedLogin(login, landingUrl, cookies, gate).value)
+            assertEquals(2, calls)
+        }
+    }
+
+    @Test
+    fun unsafeKnownProfileNeverStartsAssetsOrPostsPassword() = runTest {
+        val scripts = listOf("jquery.min.js", "bootstrap.min.js", "crypto-js.js", "ase.js", "verify.js")
+            .joinToString("") { "<script src='/cas/js/$it'></script>" } +
+            "<script>one</script><script>two</script><script>three</script>" +
+            "<script src='/cas/cas/js/init.js?t=1234567890123'></script>"
+        val css = listOf("bootstrap.min.css", "index.css", "slideCaptcha.css", "verify.css")
+            .joinToString("") { "<link rel='stylesheet' href='/cas/css/$it'>" }
+        val profile = css + scripts + """<form id="loginForm" method="post">
+            <input name="username"><input type="password" name="password">
+            <div style="display:none"><input name="type" value="username_password">
+            <input name="execution" value="e1s1"><input name="_eventId" value="submit"></div>
+            <input type="submit" name="submit" value="登录"></form>"""
+        val hashes = mapOf(
+            "one" to "85ef7f072c0164b12d22d9adf015566c75ea96abdb662ce9b0182287610eb00f",
+            "two" to "f1a4620aacfceca5a2bb69177bfc61486c88409c3fd3a9cabeacbadd5dcdaea0",
+            "three" to "c63106059261ba016be645a24bca50f4c8b10586117157741ba99c89a232b9c8",
+        )
+        for (markup in listOf(
+            profile + "<textarea form='loginForm' name='proof' required='required'></textarea>",
+            profile + "<button form='loginForm' formaction='https://fixture.invalid/'>continue</button>",
+            "<dialog>" + profile + "</dialog>", "<details>" + profile + "</details>",
+            "<div class='d-none'>" + profile + "</div>", profile + "<div>账号已被冻结</div>",
+        )) {
+            var calls = 0
+            withSchoolMock(handler = { request ->
+                assertEquals(HttpMethod.Get, request.method)
+                calls++
+                respond(markup)
+            }) { http ->
+                try {
+                    http.authenticateTimetable(
+                        TimetableLogin(), "fixture-user", "fixture-password", { 0 }, {}, { action -> action() },
+                        parseForm = { html, page -> parseTimetablePasswordFormWithDigest(html, page) { hashes[it] ?: "unknown" } },
+                        verifyAssets = { _, _ -> error("Unsafe page must not request assets") },
+                    )
+                    error("Unsafe page must fall back")
+                } catch (failure: PocketFailure) {
+                    assertEquals(PocketError.AUTH_REQUIRED, failure.error)
+                }
+                assertEquals(1, calls)
+            }
         }
     }
 
