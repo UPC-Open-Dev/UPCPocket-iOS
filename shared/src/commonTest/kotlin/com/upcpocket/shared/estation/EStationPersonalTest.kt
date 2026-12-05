@@ -173,6 +173,7 @@ class EStationPersonalTest {
                 append(HttpHeaders.ContentType, "application/json")
                 append(HttpHeaders.SetCookie, ";")
                 append(HttpHeaders.SetCookie, "")
+                append(HttpHeaders.SetCookie, "session=incomplete%0; \$x-enc=URI_ENCODING; Path=/")
                 if (calls == 1) append(HttpHeaders.SetCookie, "session=rotated; Path=/; Secure")
             })
         }), Clock.System)

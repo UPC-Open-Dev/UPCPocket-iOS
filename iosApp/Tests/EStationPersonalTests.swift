@@ -108,6 +108,91 @@ import XCTest
         XCTAssertEqual(model.phase, .authorized)
     }
 
+    func testBusyAccountAttemptHidesExistingReportBeforeObservationDelivery() async {
+        let service = FakePersonalService()
+        let account = SchoolAccountModel(vault: PersonalAccountVault())
+        account.restore()
+        let model = EStationPersonalModel(account: account, service: service)
+        await model.begin()
+        await model.complete(webID: model.webLogin!.id, landing: "https://example.test/landing", cookies: [])
+        XCTAssertNotNil(model.presentedPage)
+        let timetable = await busyTimetable()
+        let revision = account.revision
+        do { try await account.save(username: "synthetic", password: "synthetic", confirmation: "synthetic", timetable: timetable); XCTFail("Expected busy") } catch {}
+        XCTAssertEqual(account.revision, revision)
+        XCTAssertNil(model.presentedPage)
+        let count = service.pageCount
+        await model.load(.pending, page: 1)
+        XCTAssertEqual(service.pageCount, count)
+        model.accountChanged()
+        for _ in 0..<4 { await Task.yield() }
+        XCTAssertEqual(service.endCount, 1)
+    }
+
+    func testBusyAccountAttemptPermanentlyInvalidatesPersonalPageAndLateRead() async {
+        let service = FakePersonalService()
+        let account = SchoolAccountModel(vault: PersonalAccountVault())
+        account.restore()
+        let model = EStationPersonalModel(account: account, service: service)
+        await model.begin()
+        await model.complete(webID: model.webLogin!.id, landing: "https://example.test/landing", cookies: [])
+        XCTAssertNotNil(model.presentedPage)
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        service.nextPage = {
+            entered.continuation.finish()
+            for await _ in release.stream {}
+            return .success(StationPersonalPage(items: [], page: 2, total: 0, hasMore: false, pageInRange: true, completeForPage: true))
+        }
+        let pending = Task { await model.load(.pending, page: 2) }
+        for await _ in entered.stream {}
+        let timetable = await busyTimetable()
+        let revision = account.revision
+        let identity = account.authorizationIdentity
+        do { try await account.save(username: "synthetic", password: "synthetic", confirmation: "synthetic", timetable: timetable); XCTFail("Expected busy") } catch {}
+        XCTAssertEqual(account.revision, revision)
+        XCTAssertNotEqual(account.authorizationIdentity, identity)
+        XCTAssertFalse(model.canPresent)
+        XCTAssertNil(model.presentedPage)
+        XCTAssertNil(model.webLogin)
+        let count = service.pageCount
+        await model.load(.applications, page: 1)
+        XCTAssertEqual(service.pageCount, count)
+        release.continuation.finish()
+        await pending.value
+        XCTAssertNil(model.presentedPage)
+        model.accountChanged()
+        for _ in 0..<4 { await Task.yield() }
+        XCTAssertEqual(service.endCount, 1)
+        XCTAssertEqual(model.phase, .signedOut)
+    }
+
+    func testBusyAccountAttemptHidesOldLoginWithoutObservationDelivery() async {
+        let service = FakePersonalService()
+        let account = SchoolAccountModel(vault: PersonalAccountVault())
+        account.restore()
+        let model = EStationPersonalModel(account: account, service: service)
+        await model.begin()
+        let oldWebID = model.webLogin!.id
+        let timetable = await busyTimetable()
+        let revision = account.revision
+        do { try await account.save(username: "synthetic", password: "synthetic", confirmation: "synthetic", timetable: timetable); XCTFail("Expected busy") } catch {}
+        XCTAssertEqual(account.revision, revision)
+        XCTAssertNil(model.webLogin)
+        await model.complete(webID: oldWebID, landing: "https://example.test/landing", cookies: [])
+        XCTAssertEqual(service.completeCount, 0)
+        model.accountChanged()
+        for _ in 0..<4 { await Task.yield() }
+        XCTAssertEqual(service.endCount, 1)
+    }
+
+    private func busyTimetable() async -> TimetableModel {
+        let defaults = UserDefaults(suiteName: "EStationPersonal.\(UUID())")!
+        let timetable = TimetableModel(service: BusyTimetableService(), defaults: defaults)
+        await timetable.beginLogin()
+        return timetable
+    }
+
     func testFailedVerificationEndsAttemptWithoutReading() async {
         let service = FakePersonalService()
         service.loginResult = .failure(.authRequired)
@@ -239,4 +324,17 @@ import XCTest
         return result
     }
     func end(_ login: StationPersonalLogin) async { endCount += 1; activeAttempts.remove(login.id) }
+}
+
+@MainActor private final class BusyTimetableService: TimetableService {
+    func cachedIndex() async -> Result<SchoolIndex, PocketIssue> { .failure(.cacheMissing) }
+    func cachedWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { .failure(.cacheMissing) }
+    func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> { .failure(.cacheMissing) }
+    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { .failure(.cacheMissing) }
+    func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
+        .success(SchoolLogin(url: URL(string: "https://example.test")!, allowsNavigation: { _ in true },
+                             isLandingPage: { _ in false }, complete: { _, _ in .failure(.unexpected) }, cancel: {}))
+    }
+    func signOut() async -> Result<Void, PocketIssue> { .success(()) }
+    func time(for period: Int) -> BellTime? { nil }
 }

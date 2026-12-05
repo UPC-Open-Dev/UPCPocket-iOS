@@ -101,6 +101,8 @@ struct StationPersonalLogin: Identifiable {
     private var readID = UUID()
     private var readingGeneration: UUID?
     private var accountRevision: Int?
+    private var accountToken: SchoolAccountAuthorizationToken?
+    private var issueToken: SchoolAccountAuthorizationToken?
     private var issueRevision: Int?
     private var login: StationPersonalLogin?
     private(set) var phase: Phase = .signedOut
@@ -112,18 +114,20 @@ struct StationPersonalLogin: Identifiable {
     var webLogin: SchoolLogin? { canPresent && (phase == .awaiting || phase == .verifying) ? login?.web : nil }
     var presentedPage: StationPersonalPage? { canPresent && phase == .authorized ? page : nil }
     var presentedIssue: PocketIssue? {
-        if phase == .signedOut { return canUseAccount && issueRevision == account.revision ? issue : nil }
+        if phase == .signedOut { return canUseAccount && issueRevision == account.revision && issueToken?.isValid() == true ? issue : nil }
         return canPresent ? issue : nil
     }
     var canUseAccount: Bool { !account.isChanging && account.status != .loading && account.status != .unavailable && account.status != .corrupted }
-    var canPresent: Bool { canUseAccount && accountRevision == account.revision }
+    var canPresent: Bool { canUseAccount && accountRevision == account.revision && accountToken?.isValid() == true }
     init(account: SchoolAccountModel, service: (any StationPersonalService)? = nil) {
         self.account = account
         self.service = service ?? StationPersonalKitService()
     }
     private func current(_ id: UUID) -> Bool { generation == id && canPresent }
     func begin() async {
-        guard canUseAccount, phase == .signedOut else { return }
+        guard canUseAccount, phase == .signedOut, let token = account.authorizationToken(), token.isValid() else { return }
+        accountToken = token
+        issueToken = nil
         accountRevision = account.revision
         let id = UUID(); generation = id
         issue = nil; issueRevision = nil; phase = .opening
@@ -134,7 +138,7 @@ struct StationPersonalLogin: Identifiable {
         }
         switch result {
         case .success(let attempt): login = attempt; phase = .awaiting
-        case .failure(let error): phase = .signedOut; issue = error; issueRevision = account.revision
+        case .failure(let error): phase = .signedOut; issue = error; issueRevision = account.revision; issueToken = accountToken; accountToken = nil
         }
     }
     func complete(webID: UUID, landing: String, cookies: [HTTPCookie]) async {
@@ -189,6 +193,8 @@ struct StationPersonalLogin: Identifiable {
     func invalidate(issue: PocketIssue? = nil) {
         generation = UUID(); readID = UUID(); readingGeneration = nil
         let old = login
+        issueToken = issue == nil ? nil : accountToken
+        accountToken = nil
         login = nil; page = nil; loading = false; phase = .signedOut; accountRevision = nil
         self.issue = issue
         issueRevision = issue == nil ? nil : account.revision

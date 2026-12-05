@@ -114,6 +114,14 @@ func completeTimetableLogin(
 
 课表日期使用上海校园日期的 `yyyy-MM-dd`。`isoWeekday` 周一为 1、周日为 7。`fetchedAtEpochMillis` 是 Unix 毫秒时间戳，缓存里的 `currentWeek` 是当时学校报告的周次。可用 `TimetableBellSchedule.shared.timeForPeriod(period:)` 取得第 1 至 12 节的学校作息。第 13 和 14 节返回 `nil`。Kotlin `Int` 在函数参数中通常导入为 `Int32`，可空 `Int` 和列表中的 `Int` 使用 `KotlinInt`。
 
+## 成绩与学分
+
+在「服务 → 学习与空间 → 成绩与学分」点「教务同步」开始授权。成绩使用独立的非持久 WebKit 会话，用户可手动登录，或主动填入本机保存的学校账号，再由本人在校方页面提交并完成验证。宿主通过 `UpcPocket.shared.createGradesRepository()` 创建本轮仓库，将当前成绩授权页获得的业务 Cookie 交给它。共享层校验落地页、Cookie 作用域和成绩学期索引。成绩页也保留「学校成绩网页」入口。 [Android 成绩来源](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/docs/upc/%E5%AE%98%E6%96%B9%E5%85%A5%E5%8F%A3.md#211-成绩与学分学校来源)
+
+`beginLogin()` 创建一次授权尝试。 `completeLogin(login:landingUrl:cookies:)` 验证该尝试并请求一次学期索引。 `syncTerms(login:)` 逐学期读取已验证索引，分别报告成功、失败和未请求。成功空学期仍保留学期状态。某学期授权失效后停止后续请求，已经取得的学期保留在本轮报告内。 `end(login:)` 撤销对应尝试。Swift 宿主还检查界面代次，丢弃已经离开的流程所返回的结果。
+
+课程和统计只保存在本次成绩流程的内存中。成绩页面退出、重新授权、清除或学校账号变更时撤下旧结果；相同账号记录的普通恢复不清除结果。账号记录不证明成绩归属。学期、课程性质和分段筛选可在本机执行。统计使用已取得且可核实的成绩，保留待核原因。跨进程离线快照及培养方案的个人进度依赖可核验的账号归属。 [Android 成绩统计](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/grades/src/main/kotlin/com/upcpocket/app/grades/ui/GradesStatistics.kt)
+
 ## 离线 V3 课表导入
 
 - `TimetableV3Importer.shared.parse(raw:importedAtEpochMillis:)` 同步解析用户提供的 V3 UTF-8 JSON；时间参数为 Unix 毫秒。它不需要校园登录，不发网络请求，也不读写在线课表缓存。

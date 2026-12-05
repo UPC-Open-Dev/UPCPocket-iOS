@@ -32,16 +32,25 @@ import XCTest
         account.restore()
         try await account.save(username: "synthetic-user", password: "secret", confirmation: "secret", timetable: timetable)
         let savedRevision = account.revision
+        let savedToken = try XCTUnwrap(account.authorizationToken())
         account.restore(); account.restore()
+        XCTAssertTrue(savedToken.isValid())
+        let validOnWorker = await Task.detached { savedToken.isValid() }.value
+        XCTAssertTrue(validOnWorker)
         XCTAssertEqual(account.revision, savedRevision)
         XCTAssertEqual(account.maskedUsername, "s***r")
         try vault.write(SchoolAccountRecord(credential: SchoolAccountCredential(username: "external", password: "secret"), version: UUID().uuidString))
         account.restore()
         XCTAssertGreaterThan(account.revision, savedRevision)
+        XCTAssertFalse(savedToken.isValid())
+        let invalidOnWorker = await Task.detached { savedToken.isValid() }.value
+        XCTAssertFalse(invalidOnWorker)
+        let externalToken = try XCTUnwrap(account.authorizationToken())
         let externalRevision = account.revision
         vault.failRead = true
         account.restore()
         XCTAssertGreaterThan(account.revision, externalRevision)
+        XCTAssertFalse(externalToken.isValid())
         let failedRevision = account.revision
         account.restore()
         XCTAssertEqual(account.revision, failedRevision)
@@ -150,8 +159,11 @@ import XCTest
             return .success(())
         }
         vault.failWrite = true
+        let oldToken = try XCTUnwrap(account.authorizationToken())
         let changing = Task { try await account.save(username: "synthetic", password: "secret", confirmation: "secret", timetable: timetable) }
         for await _ in entered.stream {}
+        XCTAssertFalse(oldToken.isValid())
+        XCTAssertNil(account.authorizationToken())
         XCTAssertThrowsError(try account.credentialForLogin())
         await timetable.beginLogin()
         XCTAssertEqual(service.loginCount, 0)

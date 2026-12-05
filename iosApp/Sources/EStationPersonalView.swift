@@ -88,6 +88,7 @@ private struct EStationPersonalScreen: View {
             }
         }
         .navigationTitle("待处理与在办")
+        .onChange(of: account.authorizationIdentity) { _, _ in model.accountChanged() }
         .onChange(of: account.revision) { _, _ in model.accountChanged() }
         .onChange(of: account.isChanging) { _, _ in model.accountChanged() }
         .onDisappear { model.invalidate() }

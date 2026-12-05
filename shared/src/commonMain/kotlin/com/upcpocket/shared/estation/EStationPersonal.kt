@@ -16,6 +16,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.parseServerSetCookieHeader
 import io.ktor.utils.io.readRemaining
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -109,9 +110,10 @@ private class Cookies(private val entries: List<EStationWebCookie>) {
             if (raw.length > 8192) continue
             val parsed = try {
                 parseServerSetCookieHeader(raw)
-            } catch (_: IllegalArgumentException) {
-                continue
-            } catch (_: NoSuchElementException) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An invalid optional cookie must not discard the authenticated response.
                 continue
             }
             val path = parsed.path ?: requestPath.substringBeforeLast('/').ifEmpty { "/" }
