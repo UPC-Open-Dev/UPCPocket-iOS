@@ -4,8 +4,23 @@ import XCTest
 final class CurriculumCatalogTests: XCTestCase {
     func testBundledCohortsAndAutomationPlan() throws {
         let catalog = try CurriculumCatalog.load()
-        XCTAssertEqual(Set(catalog.index.cohorts.map(\.id)), ["2025", "2026"])
-        XCTAssertEqual(catalog.entries.count, 139)
+        XCTAssertEqual(Set(catalog.index.cohorts.map(\.id)), ["2024", "2025", "2026"])
+        for (cohort, count, electiveCount) in [("2024", 81, 316), ("2025", 80, 318), ("2026", 86, 297)] {
+            let entries = catalog.entries.filter { $0.cohort == cohort }
+            XCTAssertEqual(entries.count, count)
+            XCTAssertEqual(catalog.index.cohorts.first { $0.id == cohort }?.colleges.count, 14)
+            let electives = try XCTUnwrap(catalog.electives(for: cohort))
+            XCTAssertEqual(electives.modules.reduce(0) { $0 + $1.courses.count }, electiveCount)
+            for entry in entries where entry.major.detailRef != nil {
+                let (detail, _) = try XCTUnwrap(catalog.detail(for: entry.major))
+                XCTAssertEqual(detail.majorId, entry.major.id)
+            }
+        }
+        XCTAssertFalse(catalog.search("计算机科学与技术", cohort: "2024", college: "computer").isEmpty)
+        let newCohort = try XCTUnwrap(catalog.index.cohorts.first { $0.id == "2026" })
+        XCTAssertTrue(Set(["mse", "ocean", "sci", "sem"]).isSubset(of: Set(newCohort.colleges.map(\.id))))
+        let link = try XCTUnwrap(newCohort.externalLinks?.first { $0.collegeId == "huicui" })
+        XCTAssertNotNil(CurriculumCatalog.officialURL(link.officialUrl))
         let entry = try XCTUnwrap(catalog.search("080801", cohort: "2025", college: "auto")
             .first(where: { $0.major.majorName == "自动化" }))
         XCTAssertEqual(entry.major.graduationMinCredits, "166")
@@ -15,6 +30,79 @@ final class CurriculumCatalogTests: XCTestCase {
         XCTAssertFalse(names.courses.isEmpty)
         XCTAssertFalse(try XCTUnwrap(catalog.electives(for: "2026")).modules.isEmpty)
         XCTAssertTrue(catalog.search("不存在的专业", cohort: "2025").isEmpty)
+    }
+
+    func testComputerPlanPageAnchorsAndSoftwareConflict() throws {
+        let catalog = try CurriculumCatalog.load()
+        let computer = try XCTUnwrap(catalog.search("计算机科学与技术", cohort: "2024", college: "computer")
+            .first { $0.major.majorName == "计算机科学与技术" })
+        XCTAssertEqual(computer.major.pdfPage, 217)
+        let (detail, names) = try XCTUnwrap(catalog.detail(for: computer.major))
+        let course = try XCTUnwrap(detail.courseGroups.flatMap(\.courses).first { $0.courseCode == "CST220311080" })
+        XCTAssertEqual(course.credits, "8")
+        XCTAssertEqual(course.weeksText, "16周")
+        XCTAssertEqual(course.semesters, ["8"])
+        XCTAssertEqual(course.isPractice, true)
+        XCTAssertEqual(course.pdfPage, 225)
+        XCTAssertNotNil(names.courses["CST220311080"])
+        let computerSource = try XCTUnwrap(catalog.index.sources.first { $0.sourceId == computer.major.sourceId })
+        XCTAssertEqual(computerSource.pageURL(computer.major.pdfPage)?.fragment, "page=217")
+        XCTAssertEqual(computerSource.pageURL(course.pdfPage)?.fragment, "page=225")
+
+        let software = try XCTUnwrap(catalog.search("软件工程", cohort: "2026", college: "computer")
+            .first { $0.major.majorName == "软件工程" })
+        let (softwareDetail, _) = try XCTUnwrap(catalog.detail(for: software.major))
+        let conflict = try XCTUnwrap(softwareDetail.conflicts.first?.description)
+        XCTAssertTrue(conflict.contains("81.5"))
+        XCTAssertTrue(conflict.contains("18.5"))
+        let ref = try XCTUnwrap(software.major.detailRef)
+        let raw = try Data(contentsOf: catalog.root.appendingPathComponent(ref))
+        let shard = try XCTUnwrap(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        let majors = try XCTUnwrap(shard["majors"] as? [[String: Any]])
+        let rawDetail = try XCTUnwrap(majors.first { $0["id"] as? String == software.major.id })
+        let rawConflict = try XCTUnwrap((rawDetail["cf"] as? [[String: Any]])?.first)
+        XCTAssertEqual(rawConflict["sv"] as? String, "81.5")
+        XCTAssertEqual(rawConflict["sp"] as? Int, 24)
+        XCTAssertEqual(rawConflict["dv"] as? String, "18.5")
+        XCTAssertEqual(rawConflict["dp"] as? Int, 30)
+        let source = try XCTUnwrap(catalog.index.sources.first { $0.sourceId == software.major.sourceId })
+        XCTAssertEqual(source.pageURL(24)?.fragment, "page=24")
+        XCTAssertEqual(source.pageURL(30)?.fragment, "page=30")
+    }
+
+    func testCourseSemesterDescription() throws {
+        let catalog = try CurriculumCatalog.load()
+        let entry = try XCTUnwrap(catalog.entries.first { $0.major.id == "2024-auto-f1dd9cc8" })
+        let (detail, names) = try XCTUnwrap(catalog.detail(for: entry.major))
+        let course = try XCTUnwrap(detail.courseGroups.flatMap(\.courses).first { $0.courseCode == "MRX410111031" })
+        XCTAssertEqual(names.courses["MRX410111031"]?.first, "中国近现代史纲要")
+        XCTAssertNil(course.semesterRaw)
+        XCTAssertEqual(course.semesterDescription, "第 1 学期")
+
+        let decoder = JSONDecoder()
+        func decodeCourse(_ json: String) throws -> CurriculumCatalog.Course {
+            try decoder.decode(CurriculumCatalog.Course.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try decodeCourse(#"{"i":"c","sr":"原表说明","s":["1","S1"]}"#).semesterDescription, "学期 原表说明")
+        XCTAssertEqual(try decodeCourse(#"{"i":"c","sr":"  ","s":["1","S1","2"]}"#).semesterDescription,
+                       "第 1 学期、夏季学期 S1、第 2 学期")
+        XCTAssertNil(try decodeCourse(#"{"i":"c","sr":" ","s":[" "]}"#).semesterDescription)
+    }
+
+    func testCompactAndLegacyDetailDefaults() throws {
+        let samples = [
+            #"{"id":"a","cg":[{"i":"g","ti":"Group","c":[{"i":"c"}]}]}"#,
+            #"{"majorId":"a","courseGroups":[{"groupId":"g","title":"Group","courses":[{"offeringId":"c"}]}]}"#
+        ]
+        for sample in samples {
+            let detail = try JSONDecoder().decode(CurriculumCatalog.Detail.self, from: Data(sample.utf8))
+            let course = try XCTUnwrap(detail.courseGroups.first?.courses.first)
+            XCTAssertTrue(detail.sections.isEmpty)
+            XCTAssertEqual(course.required, true)
+            XCTAssertEqual(course.isPractice, false)
+            XCTAssertEqual(course.isCore, false)
+            XCTAssertEqual(course.pdfPage, 1)
+        }
     }
 
     func testOnlyOfficialSchoolURLsAreOpened() throws {

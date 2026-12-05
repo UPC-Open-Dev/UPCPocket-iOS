@@ -79,13 +79,13 @@ struct PlannerAgenda: View {
     }
 }
 
-private struct PlannerEditorState: Identifiable {
+struct PlannerEditorState: Identifiable {
     let id = UUID()
     var item: PlannerItem?
     var day: String
 }
 
-private struct PlannerEditor: View {
+struct PlannerEditor: View {
     let model: LocalPlanner
     let state: PlannerEditorState
     @Environment(\.dismiss) private var dismiss

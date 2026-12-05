@@ -1,8 +1,15 @@
 UPCPocket Android curriculum snapshot
-Android commit: ce564b460f7e662c41a5ba3a1a816b02310ecbf6
-https://github.com/dlam12138/UPCPocket/tree/ce564b460f7e662c41a5ba3a1a816b02310ecbf6/feature/curriculum/src/main/assets/curriculum
+Direct source: dlam12138/UPCPocket commit 115212b1db21e46baba1edc57d92f5f2e745af41
+https://github.com/dlam12138/UPCPocket/tree/115212b1db21e46baba1edc57d92f5f2e745af41/feature/curriculum/src/main/assets/curriculum
 
-Bundled JSON files are unchanged. The snapshot lists official university sources
-and PDF page mappings in index.json. Refer to the latest official document and
-the student's executed plan for authoritative requirements.
-See Android-LICENSE.txt for the upstream software license.
+The 89 bundled JSON files are unchanged from that commit. Its curriculum Git
+tree 13dbdadfdc6df85e4d9dc7561ec3d20f3d74b3d6 is identical to the Android
+parity baseline c6d3d350c2bfdcdd03101ef9270dd65948b0215c. Android-LICENSE.txt
+contains the direct source commit's MIT license and copyright notice.
+
+The index and detail files preserve university source links, PDF page mappings,
+coverage notes and source conflicts. The 2026 cohort covers selected colleges;
+the Hui Cui experimental class links to the official source because its PDF
+font mapping requires manual review. Refer to the latest official documents and
+the student's executed plan for authoritative requirements. The source
+repository's license does not establish a separate license for university PDFs.

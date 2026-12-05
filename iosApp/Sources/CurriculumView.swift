@@ -193,7 +193,7 @@ private struct CurriculumMajorView: View {
                         .autocorrectionDisabled()
                     Picker("学期", selection: $semester) {
                         Text("全部").tag("")
-                        ForEach(semesters, id: \.self) { Text($0.hasPrefix("S") ? "夏季学期 \($0)" : "第 \($0) 学期").tag($0) }
+                        ForEach(semesters, id: \.self) { Text(CurriculumCatalog.Course.semesterLabel($0)).tag($0) }
                     }
                     Picker("课程类型", selection: $kind) {
                         Text("全部").tag("")
@@ -222,7 +222,7 @@ private struct CurriculumMajorView: View {
                                 let title = name(item)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(title).font(.subheadline.weight(.medium))
-                                    Text([item.courseCode, item.credits.map { "\($0) 学分" }, item.semesterRaw.map { "学期 \($0)" },
+                                    Text([item.courseCode, item.credits.map { "\($0) 学分" }, item.semesterDescription,
                                           (item.required ?? true) ? "必修" : "选修"]
                                         .compactMap { $0 }.joined(separator: " · "))
                                         .font(.footnote).foregroundStyle(.secondary)

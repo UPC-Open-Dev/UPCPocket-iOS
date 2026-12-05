@@ -13,6 +13,13 @@ struct FocusRecord: Identifiable, Codable, Equatable {
     var id = UUID()
     var finishedAt: Date
     var minutes: Int
+    var tagName: String? = nil
+}
+
+struct FocusTag: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var name: String
+    var archived = false
 }
 
 enum FocusPhase: String, Codable, CaseIterable {
@@ -25,12 +32,15 @@ struct FocusTimer: Codable, Equatable {
     var minutes: Int
     var deadline: Date?
     var pausedSeconds: TimeInterval?
+    var tagName: String? = nil
 }
 
 private struct PlannerSnapshot: Codable {
     var items: [PlannerItem] = []
     var records: [FocusRecord] = []
     var timer: FocusTimer?
+    var tags: [FocusTag]? = nil
+    var selectedTagID: UUID? = nil
 }
 
 enum ReminderReopenResult {
@@ -51,6 +61,8 @@ struct ReminderReopenFailure: Identifiable {
     private(set) var allItems: [PlannerItem]
     private(set) var records: [FocusRecord]
     private(set) var timer: FocusTimer?
+    private(set) var tags: [FocusTag]
+    private(set) var selectedTagID: UUID?
     private(set) var completedPhase: FocusPhase?
     private(set) var storageIssue: String?
     private var reminderAttempts: [UUID: UUID] = [:]
@@ -70,6 +82,8 @@ struct ReminderReopenFailure: Identifiable {
         allItems = snapshot.items
         records = snapshot.records
         timer = snapshot.timer
+        tags = snapshot.tags ?? ["听课", "自习", "背单词", "写代码"].map { FocusTag(name: $0) }
+        selectedTagID = snapshot.selectedTagID
         reconcile(now: now)
     }
 
@@ -150,10 +164,62 @@ struct ReminderReopenFailure: Identifiable {
         }
     }
 
+    var activeTags: [FocusTag] { tags.filter { !$0.archived } }
+    var selectedTagName: String? { activeTags.first { $0.id == selectedTagID }?.name }
+
+    @discardableResult
+    func createTag(_ name: String) -> Bool {
+        guard storageIssue == nil else { return false }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return false }
+        if let index = tags.firstIndex(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
+            tags[index].archived = false
+            selectedTagID = tags[index].id
+        } else {
+            let tag = FocusTag(name: clean)
+            tags.append(tag)
+            selectedTagID = tag.id
+        }
+        persist()
+        return storageIssue == nil
+    }
+
+    @discardableResult
+    func renameTag(_ id: UUID, name: String) -> Bool {
+        guard storageIssue == nil, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return false }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, !tags.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) else { return false }
+        tags[index].name = clean
+        persist()
+        return storageIssue == nil
+    }
+
+    func archiveTag(_ id: UUID) {
+        guard storageIssue == nil, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return }
+        tags[index].archived = true
+        if selectedTagID == id { selectedTagID = nil }
+        persist()
+    }
+
+    func selectTag(_ id: UUID?) {
+        guard storageIssue == nil, id == nil || activeTags.contains(where: { $0.id == id }) else { return }
+        selectedTagID = id
+        persist()
+    }
+
+    @discardableResult
+    func addManualFocus(minutes: Int, daysBack: Int, now: Date = .now) -> Bool {
+        guard storageIssue == nil, (1...9999).contains(minutes), (0...2).contains(daysBack),
+              let date = CampusClock.calendar.date(byAdding: .day, value: -daysBack, to: now) else { return false }
+        records.append(FocusRecord(finishedAt: date, minutes: minutes, tagName: selectedTagName))
+        persist()
+        return storageIssue == nil
+    }
+
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
         guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil
-        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil)
+        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: phase == .work ? selectedTagName : nil)
         persist()
     }
     func remaining(now: Date = .now) -> Int {
@@ -184,7 +250,7 @@ struct ReminderReopenFailure: Identifiable {
     func reconcile(now: Date = .now) {
         guard storageIssue == nil, let current = timer, let deadline = current.deadline, deadline <= now else { return }
         if current.phase == .work {
-            records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes))
+            records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes, tagName: current.tagName))
         }
         completedPhase = current.phase
         timer = nil
@@ -193,7 +259,7 @@ struct ReminderReopenFailure: Identifiable {
     private func persist() {
         guard storageIssue == nil else { return }
         do {
-            let data = try JSONEncoder().encode(PlannerSnapshot(items: allItems, records: records, timer: timer))
+            let data = try JSONEncoder().encode(PlannerSnapshot(items: allItems, records: records, timer: timer, tags: tags, selectedTagID: selectedTagID))
             defaults.set(data, forKey: key)
         } catch {
             storageIssue = "本机数据无法保存，请重新打开应用后重试。"
