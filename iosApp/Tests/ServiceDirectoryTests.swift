@@ -14,6 +14,12 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertTrue(directory.filtered(category: .official, query: "智慧树").isEmpty)
         XCTAssertTrue(directory.filtered(category: .life, query: "教室").isEmpty)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { $0.id == "classrooms" })
+        let official = directory.filtered(category: .official, query: "")
+        XCTAssertTrue(official.contains { $0.id == "calendar" })
+        XCTAssertTrue(official.allSatisfy(\.isOfficial))
+        XCTAssertFalse(directory.filtered(category: .study, query: "").contains { $0.isOfficial })
+        XCTAssertFalse(directory.filtered(category: .life, query: "").contains { $0.isOfficial })
+        XCTAssertFalse(directory.filtered(category: .campus, query: "").contains { $0.isOfficial })
         XCTAssertTrue(directory.filtered(category: .all, query: "不存在的服务").isEmpty)
     }
 
@@ -42,7 +48,7 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertEqual(entry.id, "library")
         guard case .library = entry.route else { return XCTFail("图书馆应先打开选馆页") }
         XCTAssertEqual(directory.filtered(category: .study, query: "古镇口东区").map(\.id), ["library"])
-        XCTAssertEqual(directory.filtered(category: .official, query: "图书馆").map(\.id), ["library"])
+        XCTAssertTrue(directory.filtered(category: .official, query: "图书馆").isEmpty)
     }
 
     func testNativeMapAndPowerRoutesKeepOfficialLinksSeparate() {
@@ -53,7 +59,7 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertEqual(directory.pinned.map(\.id), ["classrooms", "directory", "calendar", "library"])
         guard let contact = directory.services.first(where: { $0.id == "directory" }),
               case .directory = contact.route else { return XCTFail("通讯录应使用原生路由") }
-        let map = directory.filtered(category: .study, query: "校园地图")
+        let map = directory.filtered(category: .campus, query: "校园地图")
         XCTAssertEqual(map.map(\.id), ["campusmap"])
         guard let campusMap = map.first, case .campusMap = campusMap.route else {
             return XCTFail("地图应使用原生路由")
@@ -102,8 +108,7 @@ final class ServiceDirectoryTests: XCTestCase {
         }
         let academic = try XCTUnwrap(directory.services.first { $0.id == "academic" })
         guard case .jwxtExams = academic.route else { return XCTFail("教务应打开考试页面") }
-        let activity = try XCTUnwrap(directory.services.first { $0.id == "shiguang" })
-        guard case .shiguang = activity.route else { return XCTFail("石光应打开活动页面") }
+        XCTAssertFalse(directory.services.contains { ["shiguang", "gym", "pool"].contains($0.id) })
         XCTAssertEqual(Array(SportsVenue.account.utf8), Array("中国石油大学体育场馆".utf8))
         for (venue, menu, address) in [
             (SportsVenue.gym, "场地预定 → 场地预定", "https://sports.upc.edu.cn/2023/0606/c7678a405213/page.htm"),

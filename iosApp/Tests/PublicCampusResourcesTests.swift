@@ -43,10 +43,7 @@ final class PublicCampusResourcesTests: XCTestCase {
         let directory = ServiceDirectory(defaults: defaults)
         let floor = try XCTUnwrap(directory.filtered(category: .study, query: "卓越楼").first)
         guard case .floorPlan = floor.route else { return XCTFail("卓越楼应打开原生楼层图") }
-        let card = try XCTUnwrap(directory.filtered(category: .life, query: "游泳馆").first)
-        guard case .sportsVenue(.pool) = card.route else { return XCTFail("游泳馆应打开预约引导") }
-        directory.togglePin(card)
-        XCTAssertFalse(directory.pinned.contains { $0.id == card.id })
+        XCTAssertTrue(directory.filtered(category: .life, query: "游泳馆").isEmpty)
         XCTAssertEqual(directory.filtered(category: .campus, query: "教师名录").map(\.id), ["directory"])
     }
 }

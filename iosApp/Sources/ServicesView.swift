@@ -57,7 +57,7 @@ final class ServiceDirectory {
         let platformIDs = Set(platforms.map(\.id))
         return services.filter { service in
             guard !platformIDs.contains(service.id),
-                  category == .all || (category == .official ? service.isOfficial : service.category == category)
+                  category == .all || (category == .official ? service.isOfficial : !service.isOfficial && service.category == category)
             else { return false }
             if term.isEmpty || matches(service, term: term) { return true }
             if case .learningPlatforms = service.route {
@@ -86,20 +86,17 @@ final class ServiceDirectory {
                       tint: .blue, route: .learningPlatforms, category: .study),
         CampusService(id: "classrooms", title: "空闲教室", subtitle: "按日期与节次 · 两校区", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆",
-                      icon: "book", tint: .blue, route: .library, category: .study, isOfficial: true),
+                      icon: "book", tint: .blue, route: .library, category: .study),
         CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
         CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步、学分与绩点", icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
         CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 · 离线楼层图与房号搜索", icon: "map", tint: .indigo, route: .floorPlan, category: .study),
-        CampusService(id: "academic", title: "教务系统", subtitle: "考试安排 · 教务官网", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study, isOfficial: true),
-        CampusService(id: "shiguang", title: "石光活动", subtitle: "只读浏览学校活动", icon: "sparkles", tint: .blue, route: .shiguang, category: .campus),
-        CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .study),
+        CampusService(id: "academic", title: "教务系统", subtitle: "考试安排 · 教务官网", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
+        CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .campus),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
                       route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!), category: .life),
         CampusService(id: "campuscard", title: "校园卡", subtitle: "本人流水 · 校园卡官网", icon: "creditcard", tint: .blue,
-                      route: .cardHistory(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life, isOfficial: true),
-        CampusService(id: "gym", title: SportsVenue.gym.title, subtitle: "学校微信公众号", icon: "sportscourt", tint: .orange, route: .sportsVenue(.gym), category: .life, isOfficial: true, canPin: false),
-        CampusService(id: "pool", title: SportsVenue.pool.title, subtitle: "唐岛湾 · 学校微信公众号", icon: "figure.pool.swim", tint: .cyan, route: .sportsVenue(.pool), category: .life, isOfficial: true, canPin: false),
+                      route: .cardHistory(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
@@ -148,8 +145,12 @@ struct ServicesView: View {
                         serviceGroup(.official, items: items)
                     } else {
                         ForEach([ServiceCategory.study, .life, .campus]) { group in
-                            let rows = items.filter { $0.category == group }
+                            let rows = items.filter { !$0.isOfficial && $0.category == group }
                             if !rows.isEmpty { serviceGroup(group, items: rows) }
+                        }
+                        if category == .all {
+                            let official = items.filter(\.isOfficial)
+                            if !official.isEmpty { serviceGroup(.official, items: official) }
                         }
                     }
                 }

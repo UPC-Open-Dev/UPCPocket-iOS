@@ -160,7 +160,7 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 ## 石光活动
 
-从「服务 → 石光活动」点「同步活动」使用已保存的学校账号。独立的 `ShiguangActivitiesRepository` 核对学校回跳、石光会话和活动列表，再提供分页、搜索与详情。校方要求验证时，在临时官方登录页完成后接回当次同步。活动数据只保存在本页内存，参与记录、学分学时、报名和签到由学校平台处理。 [Android 石光读取](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangHttp.kt) · [UPC-MCP 协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/docs/third-party/UPC-MCP.md)
+石光入口暂时从服务目录移除；相关读取实现仍保留，当前不作为普通版功能入口。 [Android 石光读取](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangHttp.kt) · [UPC-MCP 协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/docs/third-party/UPC-MCP.md)
 
 ## 校园卡流水
 
