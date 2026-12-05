@@ -45,6 +45,12 @@ struct LibraryBranchesView: View {
                             branchCard(branch, icon: "chevron.right")
                         }
                         .buttonStyle(.plain)
+                    } else if branch == .tangdaowan {
+                        NavigationLink {
+                            LibraryReadOnlyView(openOfficial: { open(branch.reservationURL) })
+                        } label: {
+                            branchCard(branch, icon: "chevron.right")
+                        }.buttonStyle(.plain)
                     } else {
                         Button {
                             open(branch.reservationURL)

@@ -6,15 +6,23 @@ private enum TimetableLayout: String {
 
 struct TimetableView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
     let imported: ImportedTimetableStore
+    let openAccount: () -> Void
     @Binding var focusedDay: String?
 
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("timetable.layout") private var layout: TimetableLayout = .automatic
     @State private var courseDetail: TimetableGridBlock?
     @State private var showAgenda = false
+    @State private var agendaDay: String?
+    @State private var editor: PlannerEditorState?
+    @State private var showInfo = false
+    @State private var importAction: TimetableImportAction?
+    @State private var pendingImport: TimetableImportAction?
+    @State private var pendingWebLogin = false
     @AppStorage("timetable.showImported") private var showImported = false
 
     @AppStorage("timetable_display_mode") private var displayMode = "all"
@@ -37,14 +45,27 @@ struct TimetableView: View {
                 let selectedDay = shownWeek.value.flatMap { day(in: $0, today: today) }
                 PageScroll {
                     VStack(spacing: 14) {
+                        pageHeader
+                        if needsAccountSetup {
+                            content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
+                        }
+                        Picker("显示范围", selection: $displayMode) {
+                            Text("全部").tag("all")
+                            Text("仅看课程").tag("courses")
+                        }.pickerStyle(.segmented)
+                        if displayMode != "courses" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
                         controls
-                        if !useImported, let issue = model.notice { issuePanel(issue) }
+                        if !useImported, let issue = model.notice {
+                            issuePanel(issue)
+                            if model.session == .signedOut {
+                                Button("使用校方网页登录") { Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) } }
+                            }
+                        }
                         if let issue = imported.loadIssue {
                             StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
                         }
-                        content(width: width, today: today, selectedDay: selectedDay)
-                        if displayMode != "courses" {
-                            PocketCard { PlannerAgenda(model: planner, day: selectedDay ?? today) }
+                        if !needsAccountSetup {
+                            content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
                         }
                     }
                 }
@@ -53,25 +74,43 @@ struct TimetableView: View {
         .onAppear { if displayMode != "courses" && displayMode != "all" { displayMode = "all" } }
         .onChange(of: displayMode) { _, value in if value == "courses" { showAgenda = false } }
         .navigationTitle("课表")
-        .timetableImport(imported) {
+        .timetableImport(imported, requested: $importAction) {
             showImported = true
             focusedDay = nil
             courseDetail = nil
         }
-        .toolbar {
-            if displayMode != "courses" {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showAgenda = true
-                    } label: {
-                        Label("个人日程", systemImage: "checklist")
+        .sheet(isPresented: $showInfo, onDismiss: {
+            importAction = pendingImport
+            pendingImport = nil
+            if pendingWebLogin {
+                pendingWebLogin = false
+                Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) }
+            }
+        }) {
+            NavigationStack {
+                PageScroll(maxWidth: 600) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("课表按学校数据展示，变更请以学校通知为准。")
+                        Text("可切换周网格和日列表；个人日程日期与教学周独立。")
+                        Text("可导入 V3 JSON，导入前会校验并请求确认。")
+                        if !useImported && model.session == .signedOut {
+                            Button("使用校方网页登录") { pendingWebLogin = true; showInfo = false }
+                        }
+                        Button("选择 V3 JSON 文件") { pendingImport = .file; showInfo = false }
+                        Button("粘贴 V3 JSON") { pendingImport = .paste; showInfo = false }
                     }
                 }
+                .navigationTitle("课表说明")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showInfo = false } } }
             }
         }
         .sheet(isPresented: $showAgenda) {
-            let today = CampusClock.day(.now)
-            PlannerAgendaSheet(planner: planner, day: shownWeek.value.flatMap { day(in: $0, today: today) } ?? today)
+            PlannerAgendaSheet(planner: planner, day: agendaDay ?? focusedDay ?? CampusClock.day(.now))
+        }
+        .sheet(item: $editor) { state in
+            PlannerEditor(model: planner, state: state)
+                .environment(\.calendar, CampusClock.calendar)
+                .environment(\.timeZone, CampusClock.timeZone)
         }
         .sheet(item: $courseDetail) { block in
             if block.courses.count == 1, let course = block.courses.first {
@@ -79,6 +118,9 @@ struct TimetableView: View {
             } else {
                 CourseGroupView(courses: block.courses, time: model.time(for:))
             }
+        }
+        .onChange(of: focusedDay, initial: true) { _, day in
+            if let day { agendaDay = day }
         }
         .onChange(of: imported.revision) { _, _ in courseDetail = nil }
         .onChange(of: model.cacheRevision) { _, _ in courseDetail = nil }
@@ -92,66 +134,149 @@ struct TimetableView: View {
         }
     }
 
-    private var controls: some View {
+    private var pageHeader: some View {
+        HStack(spacing: 8) {
+            CampusPageTitle("课表")
+            Spacer(minLength: 0)
+            CampusIconButton(icon: "info.circle", label: "课表说明") { showInfo = true }
+            CampusIconButton(icon: "person.crop.circle", label: "学校账号", action: openAccount)
+            if !useImported && (model.isSyncing || model.session == .opening || model.session == .verifying) {
+                ProgressView().frame(width: 48, height: 48)
+                    .accessibilityLabel(model.isSyncing ? "正在同步所选周" : model.session.description)
+            } else {
+                CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : syncLabel) {
+                    if useImported { imported.restore() }
+                    else if needsAccountSetup { openAccount() }
+                    else { Task { await model.synchronize(account: account) } }
+                }
+                .disabled(!useImported && !canSync)
+            }
+        }
+    }
+
+    private func agendaCard(day: String) -> some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("显示范围", selection: $displayMode) {
-                    Text("全部").tag("all")
-                    Text("仅看课程").tag("courses")
-                }.pickerStyle(.segmented)
-                if imported.hasImportedTimetable || showImported {
-                    Picker("课表来源", selection: $showImported) {
-                        Text("校园课表").tag(false)
-                        Text("导入课表").tag(true)
-                    }.pickerStyle(.segmented)
+                HStack {
+                    Text("个人日程").font(.headline)
+                    Spacer()
+                    Button("新增") { editor = PlannerEditorState(day: day) }.buttonStyle(.bordered)
                 }
-                if let info = shownIndex, let selected = shownSelection, let term = info.term(selected.term) {
-                    Picker("学期", selection: termSelection(info: info, selected: selected)) {
-                        ForEach(info.terms) { Text($0.label).tag($0.id) }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityLabel("学期")
-                    .disabled(!useImported && !model.allowsWeekActions)
-
-                    HStack(spacing: 5) {
-                        weekArrow("chevron.left", label: "上一周", number: selected.number - 1, term: term)
-                        Picker("教学周", selection: weekSelection(selected)) {
-                            ForEach(1...term.totalWeeks, id: \.self) { Text("第 \($0) 周").tag($0) }
-                        }
-                        .pickerStyle(.menu)
-                        .disabled(!useImported && !model.allowsWeekActions)
-                        weekArrow("chevron.right", label: "下一周", number: selected.number + 1, term: term)
+                HStack {
+                    CampusIconButton(icon: "chevron.left", label: "前一天") { moveAgenda(-1, from: day) }
+                    Spacer()
+                    Text(CampusClock.longDate(day)).font(.headline)
+                    Spacer()
+                    CampusIconButton(icon: "chevron.right", label: "后一天") { moveAgenda(1, from: day) }
+                }
+                if let issue = planner.storageIssue {
+                    Text(issue).font(.footnote).foregroundStyle(.secondary)
+                }
+                let items = planner.items(on: day)
+                if items.isEmpty {
+                    Text("这一天没有个人日程。").foregroundStyle(.secondary)
+                } else {
+                    ForEach(items) { item in
+                        Button { editor = PlannerEditorState(item: item, day: day) } label: {
+                            HStack {
+                                Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                                Text(item.title).strikethrough(item.isCompleted)
+                                Spacer()
+                                if let date = item.scheduledAt { Text(CampusClock.clockLabel(date)) }
+                            }
+                        }.buttonStyle(.plain)
                     }
                 }
-                if !useImported {
-                    Label(model.session.description,
-                          systemImage: model.session == .signedIn ? "person.crop.circle.badge.checkmark" : "person.crop.circle")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    syncButton
+                if !items.isEmpty || !planner.unscheduledItems.isEmpty {
+                    Button("查看日程与待办") { showAgenda = true }.font(.footnote)
                 }
             }
         }
     }
 
-    private var syncLabel: String { model.session == .signedIn ? "同步所选周" : "登录并同步" }
+    private func moveAgenda(_ offset: Int, from day: String) {
+        guard let next = CampusClock.addingDays(offset, to: day) else { return }
+        agendaDay = next
+        if shownWeek.value?.days.contains(next) == true { focusedDay = next }
+    }
+
+    @ViewBuilder private var controls: some View {
+        if imported.hasImportedTimetable || showImported {
+            Picker("课表来源", selection: $showImported) {
+                Text("校园课表").tag(false)
+                Text("导入课表").tag(true)
+            }.pickerStyle(.segmented)
+        }
+        if let info = shownIndex, let selected = shownSelection, let term = info.term(selected.term) {
+            PocketCard {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        termPicker(info, selected, term).frame(minWidth: 108)
+                        weekControls(selected, term).fixedSize(horizontal: true, vertical: false)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        termPicker(info, selected, term)
+                        weekControls(selected, term)
+                    }
+                }
+            }
+        }
+    }
+
+    private func termPicker(_ info: SchoolIndex, _ selected: WeekSelection, _ term: SchoolTerm) -> some View {
+        Menu {
+            Picker("学期", selection: termSelection(info: info, selected: selected)) {
+                ForEach(info.terms) { Text($0.label).tag($0.id) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(term.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text("共 \(term.totalWeeks) 周").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+        }
+        .accessibilityLabel("学期")
+        .accessibilityValue(term.label)
+        .disabled(!useImported && !model.allowsWeekActions)
+    }
+
+    private func weekControls(_ selected: WeekSelection, _ term: SchoolTerm) -> some View {
+        HStack(spacing: 5) {
+            weekArrow("chevron.left", label: "上一周", number: selected.number - 1, term: term)
+            Menu {
+                Picker("教学周", selection: weekSelection(selected)) {
+                    ForEach(1...term.totalWeeks, id: \.self) { Text("第 \($0) 周").tag($0) }
+                }
+            } label: {
+                VStack(spacing: 3) {
+                    Text("第 \(selected.number) 周").font(.subheadline.weight(.semibold))
+                    if let first = CampusClock.addingDays((selected.number - 1) * 7, to: term.startDate),
+                       let last = CampusClock.addingDays(6, to: first) {
+                        Text("\(CampusClock.shortDate(first)) – \(CampusClock.shortDate(last))")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(minHeight: 48)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+            }
+            .accessibilityLabel("教学周")
+            .accessibilityValue("第 \(selected.number) 周")
+            .disabled(!useImported && !model.allowsWeekActions)
+            weekArrow("chevron.right", label: "下一周", number: selected.number + 1, term: term)
+        }
+    }
+
+    private var syncLabel: String { "刷新课表" }
 
     private var canSync: Bool {
         model.allowsWeekActions && (model.session != .signedIn || model.selection != nil)
-    }
-
-    private var syncButton: some View {
-        Button {
-            Task { await model.synchronize() }
-        } label: {
-            if model.isSyncing {
-                ProgressView().accessibilityLabel("正在同步所选周")
-            } else {
-                Label(syncLabel, systemImage: model.session == .signedIn ? "arrow.clockwise" : "person.crop.circle")
-            }
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(!canSync)
     }
 
     private func termSelection(info: SchoolIndex, selected: WeekSelection) -> Binding<TermID> {
@@ -175,14 +300,10 @@ struct TimetableView: View {
     }
 
     private func weekArrow(_ icon: String, label: String, number: Int, term: SchoolTerm) -> some View {
-        Button {
+        CampusIconButton(icon: icon, label: label) {
             select(WeekSelection(term: term.id, number: number))
-        } label: {
-            Image(systemName: icon).frame(minWidth: 34, minHeight: 28)
         }
-        .buttonStyle(.bordered)
         .disabled((!useImported && !model.allowsWeekActions) || !(1...term.totalWeeks).contains(number))
-        .accessibilityLabel(label)
     }
 
     @ViewBuilder
@@ -191,15 +312,23 @@ struct TimetableView: View {
             BusyPanel(title: "正在读取导入课表")
         } else if useImported && !imported.hasImportedTimetable {
             StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请重新导入或切换到校园课表。", icon: "tray")
+        } else if needsAccountSetup {
+            VStack(spacing: 12) {
+                StatePanel(title: "连接课表", detail: "保存学校账号后，返回课表并点右上角的刷新课表。", icon: "calendar.badge.plus", actionLabel: "设置学校账号", action: openAccount)
+                Button("使用校方网页登录") {
+                    Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) }
+                }.disabled(!canSync)
+            }
         } else {
             switch shownWeek {
             case .idle, .loading:
-                BusyPanel(title: model.isSyncing ? "正在同步所选周" : "正在读取课表")
+                BusyPanel(title: model.isSyncing ? "正在同步所选周" : (model.session == .verifying ? "正在验证学校账号" : "正在读取课表"))
             case .failed(let issue):
                 issuePanel(issue)
             case .ready(let week):
                 let choice = layoutChoice(width: width)
-                VStack(alignment: .leading, spacing: 12) {
+                PocketCard {
+                  VStack(alignment: .leading, spacing: 12) {
                     cacheCaption(week)
                     Picker("课表视图", selection: choice) {
                         Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
@@ -211,15 +340,23 @@ struct TimetableView: View {
                         StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark")
                     } else if choice.wrappedValue == .grid {
                         TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
-                                      time: model.time(for:), selectDay: { focusedDay = $0 }, showDetails: { courseDetail = $0 })
+                                      time: model.time(for:), selectDay: { selectDay($0) }, showDetails: { courseDetail = $0 })
                     } else {
                         dayPicker(week.days, selectedDay: selectedDay)
                         dayList(week, selectedDay: selectedDay)
                     }
+                  }
                 }
             }
         }
 
+    }
+
+    private var needsAccountSetup: Bool {
+        guard !useImported, account.status == .missing, model.session == .signedOut,
+              case .failed(.cacheMissing) = model.index,
+              case .failed(.cacheMissing) = model.week else { return false }
+        return true
     }
 
     private func layoutChoice(width: CGFloat) -> Binding<TimetableLayout> {
@@ -250,7 +387,8 @@ struct TimetableView: View {
         } else if issue != .loginInProgress && canSync {
             StatePanel(title: issue.title, detail: issue.detail, icon: issue == .cacheMissing ? "tray" : "exclamationmark.circle",
                        actionLabel: issue == .cacheMissing || issue == .authRequired ? syncLabel : "重试") {
-                Task { await model.synchronize() }
+                if needsAccountSetup { openAccount() }
+                else { Task { await model.synchronize(account: account) } }
             }
         } else {
             StatePanel(title: issue.title, detail: issue.detail, icon: "info.circle")
@@ -267,6 +405,11 @@ struct TimetableView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func selectDay(_ day: String) {
+        agendaDay = day
+        focusedDay = day
+    }
+
     private func dayPicker(_ days: [String], selectedDay: String?) -> some View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal) {
@@ -274,7 +417,7 @@ struct TimetableView: View {
                     ForEach(days, id: \.self) { day in
                         let selected = day == selectedDay
                         Button {
-                            focusedDay = day
+                            selectDay(day)
                         } label: {
                             TimetableDayLabel(day: day, selected: selected)
                                 .padding(.horizontal, 4)

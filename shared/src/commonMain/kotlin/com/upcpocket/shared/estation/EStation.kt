@@ -223,8 +223,8 @@ private fun String.takePoints(limit: Int): String {
     }
     return substring(0, i)
 }
-private data class SafeText(val value: String, val truncated: Boolean)
-private fun safeText(raw: String, limit: Int): SafeText {
+internal data class SafeText(val value: String, val truncated: Boolean)
+internal fun safeText(raw: String, limit: Int): SafeText {
     // Bound the source before tokenization; an unfinished tag discards its remainder.
     val source = raw.take(16384)
     val buffer = StringBuilder()

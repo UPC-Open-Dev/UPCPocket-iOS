@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
     let timetable: TimetableModel
     let imported: ImportedTimetableStore
     @AppStorage("timetable.showImported") private var showImported = false
@@ -11,48 +12,40 @@ struct HomeView: View {
     let services: ServiceDirectory
     let power: PowerModel
     let navigate: (CampusDestination) -> Void
+    let openTimetable: (String) -> Void
     let openSettings: () -> Void
     let openService: (CampusService) -> Void
-    let openClassrooms: () -> Void
-    let openDirectory: () -> Void
+    let openOfficial: (URL) -> Void
 
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var courseDetail: CourseMeeting?
     @State private var agendaDay: HomeAgendaDay?
     @State private var plannerEditor: PlannerEditorState?
-    @State private var selectedDay: String?
+    @SceneStorage("home.selectedDay") private var selectedDay: String?
     @State private var previousToday: String?
+    @AppStorage("home.overviewMasked") private var overviewMasked = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let day = CampusClock.day(context.date)
             GeometryReader { geometry in
-                PageScroll {
+                let topInset = geometry.safeAreaInsets.top
+                PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0) {
                     VStack(alignment: .leading, spacing: 16) {
-                        hero(at: context.date, day: day)
-                        if geometry.size.width >= 720 && !textSize.isAccessibilitySize {
-                            HStack(alignment: .top, spacing: 16) {
-                                VStack(spacing: 16) {
-                                    today(day: selectedDay ?? day, realToday: day, now: context.date)
-                                    agenda(day: day)
-                                }
-                                .frame(maxWidth: .infinity)
-                                VStack(spacing: 16) {
-                                    teachingWeek(day: day)
-                                    favorites
-                                    campusOverview
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                        } else {
-                            teachingWeek(day: day)
+                        hero(at: context.date, topInset: topInset)
+                        VStack(alignment: .leading, spacing: 16) {
                             today(day: selectedDay ?? day, realToday: day, now: context.date)
-                            agenda(day: day)
+                            campusOverview(day: day)
                             favorites
-                            campusOverview
+                            teachingWeek(day: day)
                         }
+                        .frame(maxWidth: 720)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
+                        .frame(maxWidth: .infinity)
                     }
                 }
+                .ignoresSafeArea(.container, edges: .top)
             }
             .task(id: day) { await timetable.loadToday(on: day) }
             .onChange(of: day, initial: true) { _, newDay in
@@ -71,7 +64,7 @@ struct HomeView: View {
             .onChange(of: imported.revision) { _, _ in courseDetail = nil }
             .onChange(of: timetable.cacheRevision) { _, _ in courseDetail = nil }
             .sheet(item: $agendaDay) { selection in
-                PlannerAgendaSheet(planner: planner, day: selection.day)
+                PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
             }
             .sheet(item: $plannerEditor) { state in
                 PlannerEditor(model: planner, state: state)
@@ -88,27 +81,25 @@ struct HomeView: View {
         }
     }
 
-    private func hero(at now: Date, day: String) -> some View {
+    private func hero(at now: Date, topInset: CGFloat) -> some View {
         let hour = CampusClock.minuteOfDay(now) / 60
         let campus = classrooms.preferredCampus
         let night = !(5...17).contains(hour)
         let textColor = night ? Color.white : Color(red: 0.08, green: 0.20, blue: 0.34)
-        let shape = RoundedRectangle(cornerRadius: 26)
-
-        return VStack(alignment: .leading, spacing: 9) {
-            Text(CampusClock.weekday(day) + "  " + CampusClock.shortDate(day))
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+        return VStack(alignment: .leading, spacing: 22) {
+            Text("UPC POCKET")
+                .font(.subheadline.weight(.bold))
+                .tracking(2)
             Text(greeting(at: hour))
                 .font(.largeTitle.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
-            Label("\(campus.name)校区", systemImage: "mappin")
-                .font(.subheadline.weight(.medium))
         }
         .foregroundStyle(textColor)
         .padding(.leading, 20)
         .padding(.trailing, 66)
-        .padding(.vertical, 24)
-        .frame(maxWidth: .infinity, minHeight: 148, alignment: .leading)
+        .padding(.vertical, 32)
+        .padding(.top, topInset)
+        .frame(maxWidth: .infinity, minHeight: 172 + topInset, alignment: .leading)
         .background {
             GeometryReader { geometry in
                 Image("banner_upc_\(campus.rawValue)_\(night ? "night" : "day")")
@@ -118,24 +109,28 @@ struct HomeView: View {
             }
             .overlay {
                 let shade = night ? Color(red: 0.06, green: 0.12, blue: 0.23) : Color.white
-                LinearGradient(stops: [.init(color: shade.opacity(0.87), location: 0),
-                                       .init(color: shade.opacity(0.65), location: 0.46),
-                                       .init(color: shade.opacity(0.02), location: 1)],
+                LinearGradient(stops: [.init(color: shade.opacity(0.60), location: 0),
+                                       .init(color: shade.opacity(0.22), location: 0.50),
+                                       .init(color: .clear, location: 0.76)],
                                startPoint: .leading, endPoint: .trailing)
             }
-        }
-        .clipShape(shape)
-        .overlay(alignment: .topTrailing) {
-            Button(action: openSettings) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(textColor)
-                    .frame(width: 44, height: 44)
-                    .background(night ? Color.black.opacity(0.48) : Color.white.opacity(0.85), in: Circle())
+            .overlay(alignment: .top) {
+                if scheme == .dark && !night {
+                    LinearGradient(colors: [.black.opacity(0.44), .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: topInset + 20)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("设置")
-            .padding(12)
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.56),
+                                       .init(color: PocketStyle.background, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+        }
+        .clipped()
+        .overlay(alignment: .topTrailing) {
+            CampusIconButton(icon: "gearshape", label: "设置", action: openSettings)
+                .padding(.horizontal, 20)
+                .padding(.top, topInset + 8)
         }
     }
 
@@ -153,7 +148,8 @@ struct HomeView: View {
         let cachedWeek = useImported
             ? imported.week(on: day)?.selection
             : (timetable.todayDay == day ? timetable.today.value?.selection : nil)
-        return PocketCard {
+        return Button { openTimetable(day) } label: {
+            PocketCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     PocketIconBadge(icon: "calendar", tint: appearance.accent.color)
@@ -177,7 +173,10 @@ struct HomeView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .foregroundStyle(.primary)
+            }
         }
+        .buttonStyle(.plain)
     }
 
     private var teachingWeekStatus: String {
@@ -196,60 +195,61 @@ struct HomeView: View {
         let courses = week?.courses(on: day) ?? []
         let items = planner.items(on: day)
         let rows = HomeAgendaRow.sorted(courses: courses, items: items, time: timetable.time(for:))
-        return VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("当天安排", action: "打开课表") { navigate(.timetable) }
-            ScrollView(.horizontal) {
-                HStack(spacing: 5) {
-                    ForEach(HomeDateWindow.days(containing: realToday), id: \.self) { date in
-                        Button { selectedDay = date } label: {
-                            TimetableDayLabel(day: date, selected: date == day)
-                                .padding(.horizontal, 4).frame(minWidth: 43, minHeight: 49)
-                                .background(date == day ? appearance.accent.color.opacity(0.17) : PocketStyle.card,
-                                            in: RoundedRectangle(cornerRadius: 12))
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }.scrollIndicators(.hidden)
+        let days = HomeDateWindow.days(containing: realToday)
+        let marked = Set(days.filter { date in
+            let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
+            let dateWeek = useImported ? imported.week(on: date) : (week?.days.contains(date) == true ? week : todayWeek)
+            return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true)
+        })
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 12) {
             HStack {
-                if day != realToday { Button("回今天") { selectedDay = realToday } }
-                Spacer()
-                Button("管理日程") { agendaDay = HomeAgendaDay(day: day) }
-            }.font(.subheadline)
-            if !useImported {
-                Button {
-                    courseDetail = nil
-                    Task {
-                        guard !useImported, (selectedDay ?? realToday) == day else { return }
-                        await timetable.refreshHome(on: day)
-                    }
-                } label: {
-                    Label("刷新课表缓存", systemImage: "arrow.clockwise")
+                Text(CampusClock.longDate(day)).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                CampusIconButton(icon: "plus", label: "新增本机日程") {
+                    plannerEditor = PlannerEditorState(day: day)
                 }
-                .font(.subheadline)
-                .disabled(timetable.session.isChanging || timetable.session == .cleanupRequired || timetable.index.isLoading)
+                CampusIconButton(icon: "calendar", label: "打开课表") { openTimetable(day) }
+            }
+            CampusWeekStrip(days: days, selection: day, marked: marked) { selectedDay = $0 }
+            if day != realToday { Button("回今天") { selectedDay = realToday }.font(.subheadline) }
+            HStack {
+                if let week {
+                    Label("\(week.isImported ? "手动导入" : "课表缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))", systemImage: "internaldrive")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(useImported ? "手动导入" : "课表缓存").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if !useImported {
+                    Button {
+                        courseDetail = nil
+                        Task {
+                            guard !useImported, (selectedDay ?? realToday) == day else { return }
+                            await timetable.refreshHome(on: day)
+                        }
+                    } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel("刷新课表缓存")
+                    .disabled(timetable.session.isChanging || timetable.session == .cleanupRequired || timetable.index.isLoading)
+                }
             }
             if useImported && !imported.hasRestored {
                 BusyPanel(title: "正在读取导入课表")
             } else if useImported && !imported.hasImportedTimetable {
-                StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请前往课表重新导入或切换来源。", icon: "calendar", actionLabel: "去课表") { navigate(.timetable) }
+                StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请前往课表重新导入或切换来源。", icon: "calendar", actionLabel: "去课表") { openTimetable(day) }
             } else if useImported && week == nil {
-                StatePanel(title: imported.loadIssue == nil ? "这一天不在已导入的学期内" : "导入课表读取失败", detail: imported.loadIssue ?? "手动导入", icon: "calendar", actionLabel: "查看课表") { navigate(.timetable) }
+                StatePanel(title: imported.loadIssue == nil ? "这一天不在已导入的学期内" : "导入课表读取失败", detail: imported.loadIssue ?? "手动导入", icon: "calendar", actionLabel: "查看课表") { openTimetable(day) }
             } else if !useImported && week == nil {
                 homeStatus(day: day)
             }
             if let issue = planner.storageIssue {
                 StatePanel(title: "本机日程读取失败", detail: issue, icon: "exclamationmark.circle")
             }
-            if let week {
-                Label("\(week.isImported ? "手动导入" : "本机缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))", systemImage: "internaldrive")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             if rows.isEmpty && planner.storageIssue == nil {
                 Text(week == nil ? "没有本机个人日程。" : "当天没有安排。")
                     .font(.subheadline).foregroundStyle(.secondary)
             } else if !rows.isEmpty {
-                PocketCard {
-                    VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                         ForEach(rows) { row in
                             switch row {
                             case .course(let course, _):
@@ -279,8 +279,8 @@ struct HomeView: View {
                                 }.buttonStyle(.plain)
                             }
                         }
-                    }
                 }
+            }
             }
         }
     }
@@ -292,7 +292,7 @@ struct HomeView: View {
             BusyPanel(title: "正在切换课表会话")
         } else if case .failed(let issue) = timetable.home, timetable.homeDay == day {
             let outside = issue == .cacheMissing && timetable.index.value != nil && timetable.index.value?.activeWeek(on: day) == nil
-            StatePanel(title: outside ? "这一天不在已缓存学期内" : (issue == .cacheMissing ? "这一天的课表尚未同步" : "本机课表读取失败"), detail: issue == .cacheMissing ? "课程缓存不可用，本机日程仍可查看。" : issue.detail, icon: "calendar", actionLabel: "去课表") { navigate(.timetable) }
+            StatePanel(title: outside ? "这一天不在已缓存学期内" : (issue == .cacheMissing ? "这一天的课表尚未同步" : "本机课表读取失败"), detail: issue == .cacheMissing ? "课程缓存不可用，本机日程仍可查看。" : issue.detail, icon: "calendar", actionLabel: "去课表") { openTimetable(day) }
         } else {
             BusyPanel(title: "正在读取课表")
         }
@@ -306,51 +306,12 @@ struct HomeView: View {
             .background(color.opacity(0.16), in: Capsule())
     }
 
-    private func agenda(day: String) -> some View {
-        let items = (planner.items(on: day) + planner.overdueItems(before: day) + planner.unscheduledItems)
-            .filter { !$0.isCompleted }
-        let minutes = planner.focusedMinutes(on: day)
-        return VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("个人日程", action: "管理") { agendaDay = HomeAgendaDay(day: day) }
-            PocketCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    if items.isEmpty {
-                        Text("暂无待处理的日程或待办")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(items.prefix(2)) { item in
-                        HStack(spacing: 10) {
-                            PocketIconBadge(icon: "checkmark.circle", tint: .indigo, size: 30)
-                            Text(item.title).font(.subheadline.weight(.medium))
-                            Spacer(minLength: 6)
-                            Text(plannerTime(item, today: day))
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    }
-                    Button {
-                        navigate(.focus)
-                    } label: {
-                        Label("今日专注 \(minutes) 分钟", systemImage: "timer")
-                            .font(.subheadline)
-                    }
-                }
-            }
-        }
-    }
-
-    private func plannerTime(_ item: PlannerItem, today: String) -> String {
-        guard let scheduled = item.scheduledAt else { return "待办" }
-        let day = CampusClock.day(scheduled)
-        return day == today ? CampusClock.clockLabel(scheduled) : "逾期 \(CampusClock.shortDate(day))"
-    }
-
     private var favorites: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("常用服务", action: "服务广场") { navigate(.services) }
+            sectionHeading("常用服务", action: "全部服务") { navigate(.services) }
             if services.pinned.isEmpty {
-                StatePanel(title: "还没有置顶服务", detail: "在服务广场点星标，将常用服务放到首页。",
-                           icon: "star", actionLabel: "添加常用服务") { navigate(.services) }
+                StatePanel(title: "还没有置顶服务", detail: "在校园服务中点图钉，将常用服务放到首页。",
+                           icon: "pin", actionLabel: "添加常用服务") { navigate(.services) }
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 210 : 130), spacing: 9, alignment: .top)],
                           spacing: 9) {
@@ -373,74 +334,63 @@ struct HomeView: View {
         }
     }
 
-    private var campusOverview: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("校园概览")
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-            PocketCard {
-                VStack(spacing: 10) {
-                    Button(action: openClassrooms) {
-                        metric("空闲教室", detail: classroomSummary, icon: "door.left.hand.open",
-                               color: .indigo)
-                    }
-                    .buttonStyle(.plain)
-                    Divider()
-                    Button(action: openDirectory) {
-                        metric("校园通讯录", detail: "公开办公电话与办事地点 · 可离线查看",
-                               icon: "person.crop.rectangle", color: .orange)
-                    }
-                    .buttonStyle(.plain)
-                    if let card = services.services.first(where: { $0.id == "campuscard" }) {
-                        Divider()
-                        Button {
-                            openService(card)
-                        } label: {
-                            metric("校园卡", detail: "余额查询待接入 · 打开校方网页", icon: card.icon, color: card.tint)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    let powerID = classrooms.preferredCampus == .tangdaowan ? "power" : "gzkpower"
-                    if let powerService = services.services.first(where: { $0.id == powerID }) {
-                        Divider()
-                        Button {
-                            openService(powerService)
-                        } label: {
-                            let detail = powerID == "power" ? power.summary : powerService.subtitle
-                            metric(powerService.title, detail: detail, icon: powerService.icon, color: powerService.tint)
-                        }
-                        .buttonStyle(.plain)
-                    }
+    private func campusOverview(day: String) -> some View {
+        let card = services.services.first { $0.id == "campuscard" }
+        let powerID = classrooms.preferredCampus == .tangdaowan ? "power" : "gzkpower"
+        let powerService = services.services.first { $0.id == powerID }
+        let todos = planner.todoItems(completed: false).count
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                CampusPageTitle("校园账户")
+                Spacer()
+                CampusIconButton(icon: overviewMasked ? "eye.slash" : "eye", label: overviewMasked ? "显示账户数值" : "隐藏账户数值") {
+                    overviewMasked.toggle()
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+                if let card, case .cardHistory(let portal) = card.route {
+                    accountTile("校园卡余额", value: "--", detail: "前往官网查询", icon: "creditcard", color: card.tint) { openOfficial(portal) }
+                }
+                if let powerService {
+                    let reading = powerID == "power" ? power.entry : nil
+                    let masked = overviewMasked && reading != nil
+                    accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",
+                                detail: masked ? "已隐藏" : (powerID == "power" ? (power.issue ?? (reading == nil ? "尚无本机记录" : "本机手工记录")) : "古镇口官网查询"),
+                                icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
+                }
+                if let card, case .cardHistory(let portal) = card.route {
+                    accountTile("本月支出", value: "--", detail: "前往官网查询", icon: "chart.bar", color: card.tint) { openOfficial(portal) }
+                }
+                let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
+                accountTile("待办事项", value: planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
+                            detail: planner.storageIssue == nil ? todoDetail : "本机数据读取失败", icon: "checklist", color: .blue) {
+                    agendaDay = HomeAgendaDay(day: day, initialTodos: true)
                 }
             }
         }
     }
 
-    private var classroomSummary: String {
-        switch classrooms.availability {
-        case .idle: "查询后显示符合条件的教室数"
-        case .loading: "正在查询 \(classrooms.filters.campus.name)"
-        case .failed: "上次查询失败 · 打开后可重试"
-        case .ready(let result):
-            "\(classrooms.filters.campus.name) · \(CampusClock.shortDate(classrooms.filters.day)) · \(result.rooms.count) 间"
-        }
-    }
-
-    private func metric(_ title: String, detail: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 10) {
-            PocketIconBadge(icon: icon, tint: color)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+    private func accountTile(_ title: String, value: String, detail: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        PocketIconBadge(icon: icon, tint: color, size: 30)
+                        Text(title).font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 0)
+                    }
+                    Text(value).font(.title2.weight(.semibold)).monospacedDigit()
+                    HStack {
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").font(.caption).foregroundStyle(color)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+                .foregroundStyle(.primary)
+                .contentShape(Rectangle())
             }
-            Spacer()
-            Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-        .foregroundStyle(.primary)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        }.buttonStyle(.plain)
     }
 
     private func sectionHeading(_ title: String, action: String, perform: @escaping () -> Void) -> some View {
@@ -455,12 +405,13 @@ struct HomeView: View {
 struct PlannerAgendaSheet: View {
     let planner: LocalPlanner
     let day: String
+    var initialTodos = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             PageScroll(maxWidth: 640) {
-                PocketCard { PlannerAgenda(model: planner, day: day) }
+                PocketCard { PlannerAgenda(model: planner, day: day, initialTodos: initialTodos) }
             }
             .navigationTitle("\(CampusClock.shortDate(day)) 日程")
             .navigationBarTitleDisplayMode(.inline)
@@ -506,5 +457,6 @@ enum HomeAgendaRow: Identifiable {
 
 struct HomeAgendaDay: Identifiable {
     let day: String
-    var id: String { day }
+    var initialTodos = false
+    var id: String { "\(day)-\(initialTodos)" }
 }

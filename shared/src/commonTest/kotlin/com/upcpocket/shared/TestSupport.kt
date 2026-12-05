@@ -29,12 +29,14 @@ internal class TestTimetableCache : TimetableCache {
     private var snapshot: TimetableSnapshot? = null
     var failClear = false
     var failReplace = false
+    var beforeCommit: () -> Unit = {}
 
     override suspend fun read(): TimetableSnapshot? = snapshot
 
-    override suspend fun replace(snapshot: TimetableSnapshot) {
+    override suspend fun replace(snapshot: TimetableSnapshot, commit: (() -> Unit) -> Unit) {
         if (failReplace) fail(PocketError.STORAGE)
-        this.snapshot = snapshot
+        beforeCommit()
+        commit { this.snapshot = snapshot }
     }
 
     override suspend fun clear() {

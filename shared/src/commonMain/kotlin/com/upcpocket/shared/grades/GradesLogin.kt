@@ -5,6 +5,9 @@ import com.upcpocket.shared.network.APP_ORIGIN
 import com.upcpocket.shared.network.CAS_HOST
 import com.upcpocket.shared.network.parseLoginUrl
 import io.ktor.http.parameters
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.upcpocket.shared.timetable.TimetableAuthorization
 
 internal const val PAGE = "/site/score/index"
 internal const val INDEX = "/score/wap/default/get-index"
@@ -18,6 +21,14 @@ internal const val SERVICE = "$APP_ORIGIN$CALLBACK?redirect=$APP_ORIGIN$PAGE"
 internal const val LOGIN = "https://$CAS_HOST/cas/login?service=$APP_ORIGIN$CALLBACK?redirect=https%3A%2F%2Fapp.upc.edu.cn%2Fsite%2Fscore%2Findex&from=wap&noAutoRedirect=1"
 
 class GradesLogin internal constructor() {
+    internal val lifetime = Job()
+    private val authorization = MutableStateFlow<TimetableAuthorization?>(null)
+    internal fun bindAuthorization(gate: TimetableAuthorization) { authorization.value = gate }
+    fun cancelRequests() {
+        val gate = authorization.value
+        if (gate == null) { lifetime.cancel(); return }
+        try { gate.run { lifetime.cancel() } } catch (_: Exception) { lifetime.cancel() }
+    }
     val loginUrl: String get() = LOGIN
     fun isLandingPage(url: String): Boolean = parseLoginUrl(url)?.let { it.host.equals(APP_HOST, true) && it.encodedPath == PAGE && it.parameters.isEmpty() && it.fragment.isEmpty() } == true
     fun allowsNavigation(url: String): Boolean = parseLoginUrl(url)?.let { u ->

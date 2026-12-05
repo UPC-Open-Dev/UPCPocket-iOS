@@ -106,7 +106,7 @@ struct LibraryLoginView: View {
     }
 }
 
-private struct LibraryLoginWebView: UIViewRepresentable {
+struct LibraryLoginWebView: UIViewRepresentable {
     let failed: @MainActor (String) -> Void
     let token: @MainActor (String, Bool) -> Void
 
