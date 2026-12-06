@@ -40,6 +40,10 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
         var inClassOptions: JwxtExamOptionsResult? = null
         var deferredOptions: JwxtExamOptionsResult? = null
         var studentId: String? = null
+        var studentProfile: JwxtAcademicPage? = null
+        val academicOptions = mutableMapOf<JwxtAcademicPageKind, JwxtAcademicOptions>()
+        var gradeDetails = emptyMap<JwxtAcademicRow, Parameters>()
+        var classroomOptions: JwxtClassroomOptions? = null
     }
     private val lock = Mutex()
     private var active: Attempt? = null
@@ -127,13 +131,27 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
                 }
             }
             if (!home) fail(PocketError.PROTOCOL)
-            jar = verifyIdentity(login, jar, username)
+            var identity = verifyIdentity(login, jar, username)
+            jar = identity.cookies
             val selected = read(login, jar, JwxtRead.ARRANGEMENT_OPTIONS, null)
-            jar = if (sameSession(jar, selected.second)) selected.second else verifyIdentity(login, selected.second, username)
+            if (sameSession(jar, selected.second)) {
+                jar = selected.second
+            } else {
+                identity = verifyIdentity(login, selected.second, username)
+                jar = identity.cookies
+            }
             val options = JwxtExamProtocol.parseOptions(selected.first)
             if (options.status == JwxtExamStatus.AUTH_REQUIRED) fail(PocketError.AUTH_REQUIRED)
             if (options.status != JwxtExamStatus.SUCCESS || options.terms.isEmpty() || options.categories.isEmpty()) fail(PocketError.PROTOCOL)
-            lock.withLock { commit(login, attempt) { attempt.cookies = jar; attempt.options = options; attempt.studentId = username; options } }
+            lock.withLock {
+                commit(login, attempt) {
+                    attempt.cookies = jar
+                    attempt.options = options
+                    attempt.studentId = username
+                    attempt.studentProfile = identity.profile
+                    options
+                }
+            }
         } catch (failure: PocketFailure) { lock.withLock { check(login) }; throw failure }
         finally { withContext(NonCancellable) { lock.withLock { attempt.busy = false } } }
     }
@@ -179,6 +197,42 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
     suspend fun queryMakeupStatus(login: JwxtLogin): PocketResult<JwxtMakeupStatus> =
         readSection(login, JwxtRead.MAKEUP_STATUS, parse = JwxtExamProtocol::parseMakeupStatus)
 
+    suspend fun queryAcademic(
+        login: JwxtLogin, kind: JwxtAcademicPageKind, term: String?, secondary: String?, page: Int,
+    ): PocketResult<JwxtAcademicPage> = pocketResult {
+        verifiedRead(login, record = { attempt, result: JwxtAcademicRead ->
+            result.page.options?.let { attempt.academicOptions[kind] = it }
+            result.gradeDetails?.let { attempt.gradeDetails = it }
+        }) { attempt ->
+            if (kind == JwxtAcademicPageKind.PROFILE) {
+                if (term != null || secondary != null || page != 1) fail(PocketError.INVALID_INPUT)
+                JwxtAcademicRead(attempt.studentProfile ?: fail(PocketError.AUTH_REQUIRED))
+            } else academicRead(kind, attempt.academicOptions[kind], term, secondary, page)
+        }.page
+    }
+
+    suspend fun queryGradeDetail(login: JwxtLogin, row: JwxtAcademicRow): PocketResult<JwxtAcademicPage> = pocketResult {
+        verifiedRead(login) { attempt ->
+            val query = attempt.gradeDetails[row] ?: fail(PocketError.INVALID_INPUT)
+            JwxtAcademicProtocol.gradeDetail(get(JwxtRead.GRADE_DETAIL, query), row.title)
+        }
+    }
+
+    suspend fun loadClassroomOptions(
+        login: JwxtLogin, campus: String?, term: String?, periodMode: String?,
+    ): PocketResult<JwxtClassroomOptions> = pocketResult {
+        verifiedRead(login, record = { attempt, value: JwxtClassroomOptions -> attempt.classroomOptions = value }) { attempt ->
+            classroomOptions(attempt.classroomOptions, campus, term, periodMode)
+        }
+    }
+
+    suspend fun queryClassroom(login: JwxtLogin, selection: JwxtClassroomSelection): PocketResult<JwxtAcademicPage> = pocketResult {
+        verifiedRead(login) { attempt ->
+            val options = attempt.classroomOptions ?: fail(PocketError.INVALID_INPUT)
+            classroomGrid(options, selection)
+        }
+    }
+
     private fun requireTerm(options: JwxtExamOptionsResult, termId: String) {
         if (termId.length > 256 || options.terms.count { it.value == termId } != 1) fail(PocketError.INVALID_INPUT)
     }
@@ -206,23 +260,43 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
         record: (Attempt, T) -> Unit = { _, _ -> },
         parse: (String) -> T,
     ): PocketResult<T> = pocketResult {
-        val (attempt, payload) = lock.withLock {
+        verifiedRead(login, record) { attempt ->
+            parse(form(attempt)?.let { post(endpoint, it) } ?: get(endpoint))
+        }
+    }
+
+    private suspend fun <T : Any> verifiedRead(
+        login: JwxtLogin,
+        record: (Attempt, T) -> Unit = { _, _ -> },
+        operation: suspend JwxtVerifiedReader.(Attempt) -> T,
+    ): T {
+        val attempt = lock.withLock {
             val attempt = check(login)
             if (attempt.busy) fail(PocketError.LOGIN_IN_PROGRESS)
             if (attempt.cookies == null || attempt.studentId == null) fail(PocketError.AUTH_REQUIRED)
-            val payload = form(attempt)
             attempt.busy = true
-            attempt to payload
+            attempt
         }
         try {
-            val jar = attempt.cookies ?: fail(PocketError.AUTH_REQUIRED)
+            var jar = attempt.cookies ?: fail(PocketError.AUTH_REQUIRED)
             val expected = attempt.studentId ?: fail(PocketError.AUTH_REQUIRED)
-            val (html, responseJar) = read(login, jar, endpoint, payload)
-            val verifiedJar = if (sameSession(jar, responseJar)) responseJar else verifyIdentity(login, responseJar, expected)
-            val result = parse(html)
-            lock.withLock {
+            var profile = attempt.studentProfile
+            val reader = JwxtVerifiedReader { endpoint, query, payload ->
+                val (html, responseJar) = read(login, jar, endpoint, payload, query)
+                if (sameSession(jar, responseJar)) {
+                    jar = responseJar
+                } else {
+                    val identity = verifyIdentity(login, responseJar, expected)
+                    jar = identity.cookies
+                    profile = identity.profile
+                }
+                html
+            }
+            val result = reader.operation(attempt)
+            return lock.withLock {
                 commit(login, attempt) {
-                    attempt.cookies = verifiedJar
+                    attempt.cookies = jar
+                    attempt.studentProfile = profile
                     record(attempt, result)
                     result
                 }
@@ -236,6 +310,10 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
                     attempt.inClassOptions = null
                     attempt.deferredOptions = null
                     attempt.studentId = null
+                    attempt.studentProfile = null
+                    attempt.academicOptions.clear()
+                    attempt.gradeDetails = emptyMap()
+                    attempt.classroomOptions = null
                 }
             }
             throw failure
@@ -253,21 +331,27 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
         return signature(first) == signature(second)
     }
 
-    private suspend fun verifyIdentity(login: JwxtLogin, initial: CasBusinessCookies, expected: String): CasBusinessCookies {
+    private class VerifiedIdentity(val cookies: CasBusinessCookies, val profile: JwxtAcademicPage)
+
+    private suspend fun verifyIdentity(login: JwxtLogin, initial: CasBusinessCookies, expected: String): VerifiedIdentity {
         var current = initial
         repeat(3) {
             val response = read(login, current, JwxtRead.IDENTITY, null)
             val identity = JwxtExamProtocol.parseIdentity(response.first)
             if (identity.status != JwxtExamStatus.SUCCESS || identity.studentId != expected) fail(PocketError.AUTH_REQUIRED)
-            if (sameSession(current, response.second)) return response.second
+            if (sameSession(current, response.second)) {
+                return VerifiedIdentity(response.second, JwxtAcademicProtocol.profile(response.first, expected))
+            }
             current = response.second
         }
         fail(PocketError.AUTH_REQUIRED)
     }
 
-    private suspend fun read(login: JwxtLogin, jar: CasBusinessCookies, endpoint: JwxtRead, form: Parameters?): Pair<String, CasBusinessCookies> {
+    private suspend fun read(
+        login: JwxtLogin, jar: CasBusinessCookies, endpoint: JwxtRead, form: Parameters?, query: Parameters = Parameters.Empty,
+    ): Pair<String, CasBusinessCookies> {
         val path = endpoint.path
-        val response = request(login) { http.requestCampusRead(CasService.JWXT, path, Parameters.Empty, form, jar.headerFor(path, now())) }
+        val response = request(login) { http.requestCampusRead(CasService.JWXT, path, query, form, jar.headerFor(path, now())) }
         lock.withLock { check(login) }
         if (response.status in 300..399 || response.status in setOf(401, 403, 429)) fail(PocketError.AUTH_REQUIRED)
         if (response.status != 200) fail(PocketError.UPSTREAM)

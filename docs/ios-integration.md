@@ -164,6 +164,17 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 学校可能在一次响应中设置多个 Cookie。共享认证层会拆分 iOS 网络层合并后的 `Set-Cookie`，保留日期中的逗号，并继续按服务域名、路径和有效期筛选。Cookie 仅用于当前业务会话。
 
+## 本科教务其他只读查询
+
+「服务 → 教务系统」的模块菜单提供教务成绩、培养方案、课表、选课、教室排课、学籍和通知。完成一次本人核验后可在各模块间切换，页面按需读取；切换学校账号、会话失效或离开教务会清除会话内的个人结果。
+
+- 成绩按校方学期和显示方式查询。学校提供明细时，课程卡片可打开平时、期中、期末成绩及比例。明细参数由 KMP 保存在当前本人会话，仅接收该会话最近一次成绩查询返回的课程。
+- 培养方案分为本人学业完成情况和执行计划。教务课表可按学期和教学周查询，教学周历按学期查询，移动课表沿用原入口与缓存。选课结果、预选结果和教学进度分别采用其校方学期选项。
+- 教室排课使用校方提供的校区、楼栋、节次模式及节次上限；周次、星期和节次均可设置范围。排课表展示课程占用，空闲教室查询继续使用独立入口。
+- 学籍模块提供本人学籍卡片、毕业课程、学业预警和学籍异动。通知展示公告、消息和留言，校方提供分页时可切换页面。选课办理、消息回复等操作从教务官网进入。
+
+`queryAcademic` 接受固定页种类及当前页面提供的筛选项和页码，`queryGradeDetail` 接受当前成绩列表里的课程，教室排课由 `loadClassroomOptions` 和 `queryClassroom` 两步读取。筛选表单、明细及分页端点对照 Android `bdcf3e9`，协议和合成夹具沿用 MIT 版本 `cbb8216`。 [Android 教务模块](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/jwxt) · [iOS 共享仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/jwxt/JwxtExamsRepository.kt)
+
 ## 石光活动
 
 石光入口暂时从服务目录移除；相关读取实现仍保留，当前不作为普通版功能入口。 [Android 石光读取](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangHttp.kt) · [UPC-MCP 协议来源与许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/docs/third-party/UPC-MCP.md)

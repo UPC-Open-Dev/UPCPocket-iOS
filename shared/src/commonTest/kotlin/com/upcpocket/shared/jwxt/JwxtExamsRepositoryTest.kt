@@ -134,6 +134,151 @@ class JwxtExamsRepositoryTest {
         client.close()
     }
 
+    @Test fun academicPagesShareVerifiedSessionAndOnlyOpenReturnedGradeDetails() = runTest {
+        val paths = mutableListOf<String>()
+        val terms = """<select name="xnxqid"><option value="">全部学期</option><option value="t2">学期二</option></select>"""
+        val scheduleTerms = terms.replace("xnxqid", "xnxq01id")
+        val gradeOptions = terms.replace("xnxqid", "kksj")
+        val course = """<table id="dataList"><tr><th>课程编号</th><th>课程名称</th><th>开课学期</th><th>课程组</th><th>教师</th></tr><tr><td>C1</td><td>合成课程</td><td>t2</td><td>合成课程组</td><td>合成教师</td></tr></table>"""
+        val client = HttpClient(MockEngine { request ->
+            val path = request.url.encodedPath
+            paths += path
+            fun body() = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            when (paths.size) {
+                1 -> respond("<script>location='$entry'</script>", headers = headersOf("Strict-Transport-Security", "max-age=3600"))
+                2 -> respond(form)
+                3 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "http://jwxt.upc.edu.cn/sso.jsp?ticket=ST-synthetic"))
+                4 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/xk/LoginToXk?method=login&ticket1=fixture"))
+                5 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/framework/xsMainV.htmlx"))
+                6 -> respond("<html><a href='/jsxsd/grxx/xsxx'>教务</a></html>", headers = headersOf(HttpHeaders.SetCookie, "session=A; Path=/jsxsd"))
+                else -> when (path) {
+                    "/jsxsd/grxx/xsxx" -> respond("<table id='xjkpTable'><tr><td>学号</td><td>2026000001</td></tr></table>")
+                    "/jsxsd/xsks/xsksap_query" -> respond(options)
+                    "/jsxsd/kscj/cjcx_query" -> respond(gradeOptions, headers = headersOf(HttpHeaders.SetCookie, "session=B; Path=/jsxsd"))
+                    "/jsxsd/kscj/cjcx_list" -> {
+                        assertEquals("/jsxsd/grxx/xsxx", paths[paths.lastIndex - 1])
+                        assertEquals("session=B", request.headers[HttpHeaders.Cookie])
+                        assertEquals("", body()["kksj"])
+                        assertEquals("all", body()["xsfs"])
+                        assertEquals("https://jwxt.upc.edu.cn", request.headers[HttpHeaders.Origin])
+                        respond("""
+                            <p>平均学分绩点：3.85</p>
+                            <table id="dataList"><tr><th>课程名称</th><th>成绩</th><th>学分</th><th>操作</th></tr>
+                            <tr><td>合成课程</td><td>92</td><td>3</td><td><a onclick="openWin('/jsxsd/kscj/pscj_list.do?xs0101id=U1&amp;jx0404id=J1&amp;cj0708id=C1&amp;zcj=92')">查看</a></td></tr></table>
+                        """.trimIndent())
+                    }
+                    "/jsxsd/kscj/pscj_list.do" -> {
+                        assertEquals("U1", request.url.parameters["xs0101id"])
+                        assertEquals("J1", request.url.parameters["jx0404id"])
+                        assertEquals(HttpMethod.Get, request.method)
+                        respond("<table id='dataList'><tr><th>平时成绩</th><th>平时成绩比例</th><th>总成绩</th></tr><tr><td>94</td><td>30%</td><td>92</td></tr></table>")
+                    }
+                    "/jsxsd/xxwcqk/xxwcqk_idxOnkcz_10425.do" ->
+                        respond("""<select name="ndzydm"><option value="MAJOR" selected>合成培养方案</option></select><input name="jx0301zxjhid" value="PLAN"><input name="ignored" value="never sent">""")
+                    "/jsxsd/xxwcqk/xxwcqkOnkcz_10425.do" -> {
+                        assertEquals(setOf("ndzydm", "jx0301zxjhid"), body().names())
+                        assertEquals("PLAN", body()["jx0301zxjhid"])
+                        respond("<table><tr><th>课程属性</th><th>要求学分</th><th>已修学分</th></tr><tr><td>必修</td><td>90</td><td>60</td></tr><tr><td colspan='3'>合成表注</td></tr></table>")
+                    }
+                    "/jsxsd/pyfa/pyfa_query" -> respond(course)
+                    "/jsxsd/ggly/ysgg_query" -> {
+                        if (request.method == HttpMethod.Post) assertEquals("2", body()["pageIndex"])
+                        respond("<p>共 2 页</p><table id='dataList'><tr><th>公告标题</th><th>发布时间</th></tr><tr><td>合成公告</td><td>合成日期</td></tr></table>")
+                    }
+                    "/jsxsd/xskb/xskb_list.do" -> {
+                        if (request.method == HttpMethod.Post) {
+                            assertEquals("t2", body()["xnxq01id"])
+                            assertEquals("2", body()["zc"])
+                        }
+                        respond("""$scheduleTerms<select name="zc"><option value="">整学期</option><option value="2">第2周</option></select>
+                            <table id="timetable"><tr><th>节次</th><th>日</th><th>一</th><th>二</th><th>三</th><th>四</th><th>五</th><th>六</th></tr>
+                            <tr><td>第一大节</td><td></td><td><div class="kbcontent1">合成课程<br><font title="教师">合成教师</font></div></td><td></td><td></td><td></td><td></td><td></td></tr></table>""")
+                    }
+                    "/jsxsd/jxzl/jxzl_query" -> {
+                        if (request.method == HttpMethod.Post) {
+                            assertEquals("t2", body()["xnxq01id"])
+                            assertEquals("t2", body()["xqt"])
+                        }
+                        respond("""$scheduleTerms<table id="kbtable"><tr><th>周次</th><th>日</th><th>一</th><th>二</th><th>三</th><th>四</th><th>五</th><th>六</th></tr><tr><td>1</td><td>6日</td><td>7日</td><td>8日</td><td>9日</td><td>10日</td><td>11日</td><td>12日</td></tr></table>""")
+                    }
+                    "/jsxsd/kbcx/kbxx_classroom" -> respond("""
+                        <select name="xnxqh"><option value="t2">学期二</option></select>
+                        <select name="kbjcmsid"><option value="p1">默认</option></select>
+                        <select name="xqid"><option value="a">校区甲</option><option value="b">校区乙</option></select>
+                    """.trimIndent())
+                    "/jsxsd/kbcx/getJxlByAjax" -> {
+                        val campus = body()["xqid"]
+                        respond("""[{"dm":"${campus}1","dmmc":"合成楼栋"}]""")
+                    }
+                    "/jsxsd/kbxx/initJc" -> {
+                        assertEquals("t2", request.url.parameters["xnxq"])
+                        respond("""{"success":true,"mtdjs":12}""")
+                    }
+                    "/jsxsd/kbcx/kbxx_classroom_ifr" -> {
+                        assertEquals("b", body()["xqid"])
+                        assertEquals("b1", body()["jzwid"])
+                        assertEquals("2", body()["zc1"])
+                        assertEquals("", body()["jsid"])
+                        respond("<table id='timetable'><tr><th>教室</th><th>星期一</th></tr><tr><td>合成教室</td><td>合成课程</td></tr></table>")
+                    }
+                    "/jsxsd/xkgl/xsxkjgcx", "/jsxsd/xkgl/xsyxcx", "/jsxsd/xkgl/skjhQuery.do" -> respond(terms)
+                    "/jsxsd/xkgl/loadXsxkjgList", "/jsxsd/xkgl/loadYxxkList", "/jsxsd/xkgl/skjhxx" -> {
+                        assertEquals("", body()["xnxqid"])
+                        respond(course)
+                    }
+                    else -> error("Unexpected endpoint: $path")
+                }
+            }
+        }) { configureSchoolHttp() }
+        val repo = JwxtExamsRepository(SchoolHttp(client), Clock.System)
+        val login = repo.beginLogin()
+        assertEquals(PocketError.AUTH_REQUIRED, repo.queryAcademic(login, JwxtAcademicPageKind.GRADES, null, null, 1).error)
+        assertNotNull(repo.completeSavedLogin(login, "2026000001", "fixture", gate).value)
+        val grades = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.GRADES, null, null, 1).value)
+        val row = grades.groups.single().rows.single()
+        assertEquals("3.85", grades.summary.single().value)
+        assertEquals(true, row.hasDetail)
+        assertEquals(PocketError.INVALID_INPUT, repo.queryGradeDetail(login, JwxtAcademicRow(row.title, row.fields, true)).error)
+        val details = assertNotNull(repo.queryGradeDetail(login, row).value)
+        assertEquals("94", details.groups.single().rows.single().fields.first().value)
+
+        val pages = listOf(
+            JwxtAcademicPageKind.COMPLETION, JwxtAcademicPageKind.EXECUTION_PLAN, JwxtAcademicPageKind.TIMETABLE,
+            JwxtAcademicPageKind.CALENDAR, JwxtAcademicPageKind.SELECTIONS, JwxtAcademicPageKind.PRE_SELECTIONS,
+            JwxtAcademicPageKind.TEACHING_PROGRESS,
+        )
+        for (kind in pages) {
+            val page = assertNotNull(repo.queryAcademic(login, kind, null, null, 1).value, kind.name)
+            assertEquals(1, page.groups.sumOf { it.rows.size }, kind.name)
+        }
+        val beforeProfile = paths.size
+        val profile = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.PROFILE, null, null, 1).value)
+        assertEquals("2026000001", profile.summary.single().value)
+        assertEquals(beforeProfile, paths.size)
+        val announcements = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.ANNOUNCEMENTS, null, null, 1).value)
+        assertEquals(true, announcements.hasNextPage)
+        val lastPage = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.ANNOUNCEMENTS, null, null, 2).value)
+        assertEquals(false, lastPage.hasNextPage)
+        val count = paths.size
+        assertEquals(PocketError.INVALID_INPUT, repo.queryAcademic(login, JwxtAcademicPageKind.TIMETABLE, "unknown", "2", 1).error)
+        assertEquals(count, paths.size)
+        assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.TIMETABLE, "t2", "2", 1).value)
+        assertEquals("/jsxsd/xskb/xskb_list.do", paths.last())
+        assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.CALENDAR, "t2", null, 1).value)
+        val firstCampus = assertNotNull(repo.loadClassroomOptions(login, null, null, null).value)
+        assertEquals("a1", firstCampus.buildings.single().value)
+        val secondCampus = assertNotNull(repo.loadClassroomOptions(login, "b", null, null).value)
+        assertEquals("b1", secondCampus.buildings.single().value)
+        assertEquals(PocketError.INVALID_INPUT, repo.queryClassroom(login, JwxtClassroomSelection("a1", 0, 0, 0, 0, 0, 0)).error)
+        assertEquals(PocketError.INVALID_INPUT, repo.queryClassroom(login, JwxtClassroomSelection("b1", 3, 2, 0, 0, 0, 0)).error)
+        val room = assertNotNull(repo.queryClassroom(login, JwxtClassroomSelection("b1", 2, 2, 0, 0, 0, 0)).value)
+        assertEquals("合成教室", room.groups.single().title)
+        assertEquals("合成课程", room.groups.single().rows.single().title)
+        login.cancelRequests()
+        assertEquals(PocketError.SUPERSEDED, repo.queryGradeDetail(login, row).error)
+        client.close()
+    }
+
     @Test fun missingHstsStopsHttpCallbackBeforeBusinessRequest() = runTest {
         var calls = 0
         val client = HttpClient(MockEngine {

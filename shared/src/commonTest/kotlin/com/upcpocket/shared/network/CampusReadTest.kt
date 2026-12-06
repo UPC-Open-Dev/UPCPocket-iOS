@@ -31,6 +31,19 @@ class CampusReadTest {
         assertEquals(setOf("session", "route"), jar.values.map { it.name }.toSet())
         assertEquals("session=fixture; route=fixture", jar.optionalHeader("/sso.jsp", 0))
     }
+    @Test fun jwxtDecodesExplicitLegacyCharsetOnReadOnlyCalendarRequests() = runTest {
+        val client = HttpClient(MockEngine { request ->
+            assertEquals(HttpMethod.Post, request.method)
+            respond(byteArrayOf(0xd6.toByte(), 0xd0.toByte(), 0xce.toByte(), 0xc4.toByte()),
+                headers = headersOf(HttpHeaders.ContentType, "text/html; charset=GBK"))
+        }) { configureSchoolHttp() }
+        val response = SchoolHttp(client).requestCampusRead(
+            CasService.JWXT, JwxtRead.CALENDAR.path, parameters {},
+            parameters { append("xnxq01id", "fixture"); append("xqt", "fixture") }, "session=fixture",
+        )
+        assertEquals("中文", response.body)
+        client.close()
+    }
     @Test fun callbackIsBoundToServiceAndHsts() {
         val jw = "http://jwxt.upc.edu.cn/sso.jsp?ticket=ST-12345"
         val sg = "http://dekt.upc.edu.cn/caslogin.jsp?ticket=ST-12345"

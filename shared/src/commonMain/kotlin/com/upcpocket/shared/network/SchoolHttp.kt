@@ -14,6 +14,7 @@ import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.Parameters
@@ -34,6 +35,7 @@ internal fun HttpClientConfig<*>.configureSchoolHttp() {
 }
 
 internal expect fun platformHttpClient(): HttpClient
+internal expect fun decodeJwxtLegacyHtml(bytes: ByteArray, charset: String): String?
 
 internal class SchoolHttp(private val client: HttpClient) {
     suspend fun request(
@@ -154,14 +156,21 @@ internal class SchoolHttp(private val client: HttpClient) {
         if (!campusReadAllowed(service, path, parameters, form)) fail(PocketError.PROTOCOL)
         val builder = io.ktor.http.URLBuilder("https://${service.host}$path")
         builder.parameters.appendAll(parameters)
-        return campusRequest(builder.build(), cookie ?: fail(PocketError.AUTH_REQUIRED), form)
+        return campusRequest(builder.build(), cookie ?: fail(PocketError.AUTH_REQUIRED), form, service == CasService.JWXT)
     }
 
-    private suspend fun campusRequest(url: Url, cookie: String?, form: Parameters?): TimetableLoginResponse = schoolTransport {
+    private suspend fun campusRequest(
+        url: Url, cookie: String?, form: Parameters?, jwxtRead: Boolean = false,
+    ): TimetableLoginResponse = schoolTransport {
         client.prepareRequest(url) {
             method = if (form == null) HttpMethod.Get else HttpMethod.Post
             header(HttpHeaders.Accept, "text/html, application/xhtml+xml")
             header(HttpHeaders.CacheControl, "no-store")
+            if (jwxtRead) {
+                header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9")
+                header(HttpHeaders.Referrer, "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx")
+                if (form != null) header(HttpHeaders.Origin, "https://jwxt.upc.edu.cn")
+            }
             if (cookie != null) header(HttpHeaders.Cookie, cookie)
             if (form != null) setBody(FormDataContent(form))
         }.execute { response ->
@@ -171,7 +180,7 @@ internal class SchoolHttp(private val client: HttpClient) {
                     (ages.single().substringAfter('=').trim().toLongOrNull() ?: 0) > 0
             } ?: false
             TimetableLoginResponse(response.status.value, response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
-                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), response.readDocument(), hsts)
+                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), response.readDocument(allowJwxtLegacyCharset = jwxtRead), hsts)
         }
     }
 
@@ -248,12 +257,21 @@ internal class SchoolHttp(private val client: HttpClient) {
         fail(PocketError.NETWORK)
     }
 
-    private suspend fun HttpResponse.readDocument(): String {
+    private suspend fun HttpResponse.readDocument(allowJwxtLegacyCharset: Boolean = false): String {
         if ((headers[HttpHeaders.ContentLength]?.toLongOrNull() ?: 0) > MAX_RESPONSE_BYTES) {
             fail(PocketError.RESPONSE_TOO_LARGE)
         }
         val bytes = bodyAsChannel().readRemaining(MAX_RESPONSE_BYTES + 1).use { it.readByteArray() }
         if (bytes.size > MAX_RESPONSE_BYTES) fail(PocketError.RESPONSE_TOO_LARGE)
+        // The calendar and some other teaching-system forms declare a legacy Chinese charset.
+        val charset = if (allowJwxtLegacyCharset) {
+            headers[HttpHeaders.ContentType]?.let { value ->
+                runCatching { ContentType.parse(value).parameter("charset") }.getOrNull()?.uppercase()
+            }
+        } else null
+        if (charset == "GBK" || charset == "GB2312" || charset == "GB18030") {
+            return decodeJwxtLegacyHtml(bytes, charset)?.trimStart('\uFEFF', '\u200B')?.trim() ?: protocolError()
+        }
         return decode(bytes)
     }
 

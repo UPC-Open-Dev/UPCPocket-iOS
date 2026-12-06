@@ -15,14 +15,21 @@ struct JwxtExamsView: View {
                         Button("打开教务官网", action: openOfficial)
                     }
                 }
-                sections
-                if model.busy { BusyPanel(title: "正在读取教务数据") }
+                moduleMenu
+                if model.busy && model.visibleGradeDetail == nil { BusyPanel(title: "正在读取教务数据") }
                 if let issue = model.issue {
                     StatePanel(title: issue.title, detail: issueDetail(issue), icon: "exclamationmark.circle")
                 }
-                if model.isAuthorized {
-                    controls
-                    results
+                if model.area == .exams {
+                    sections
+                    if model.isAuthorized {
+                        controls
+                        results
+                    }
+                } else if model.area == .classrooms {
+                    JwxtClassroomContent(model: model)
+                } else {
+                    JwxtAcademicContent(model: model)
                 }
             }
         }
@@ -30,29 +37,68 @@ struct JwxtExamsView: View {
         .onChange(of: account.revision) { _, _ in model.clear() }
         .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
         .onDisappear { model.clear() }
-    }
-
-    private var sections: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(ExamSection.allCases) { section in
-                    Button {
-                        Task { await model.open(section) }
-                    } label: {
-                        Text(section.rawValue)
-                            .font(.subheadline.weight(model.section == section ? .semibold : .regular))
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 44)
-                            .background(model.section == section ? Color.accentColor.opacity(0.16) : Color.clear, in: Capsule())
+        .sheet(isPresented: Binding(get: { model.visibleGradeDetail != nil },
+                                    set: { if !$0 { model.dismissGradeDetail() } })) {
+            NavigationStack {
+                PageScroll(maxWidth: 600) {
+                    if let detail = model.visibleGradeDetail {
+                        if let page = detail.page {
+                            JwxtAcademicResults(page: page)
+                        } else if let issue = detail.issue {
+                            StatePanel(title: issue.title, detail: issue.detail, icon: "exclamationmark.circle")
+                        } else {
+                            BusyPanel(title: "正在读取成绩明细")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(model.section == section ? [.isSelected] : [])
+                }
+                .navigationTitle("成绩明细")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") { model.dismissGradeDetail() }
+                    }
                 }
             }
         }
-        .disabled(model.busy)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("考试类别页面")
+    }
+
+    private var moduleMenu: some View {
+        PocketCard {
+            Menu {
+                ForEach(JwxtArea.allCases) { area in
+                    Button {
+                        Task { await model.openArea(area) }
+                    } label: {
+                        if model.area == area {
+                            Label(area.rawValue, systemImage: "checkmark")
+                        } else {
+                            Text(area.rawValue)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text("教务模块")
+                    Spacer()
+                    Text(model.area.rawValue)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("教务模块")
+            .accessibilityValue(model.area.rawValue)
+            .accessibilityIdentifier("academic-module-menu")
+            .disabled(model.busy)
+        }
+    }
+
+    private var sections: some View {
+        SectionButtons(items: ExamSection.allCases, selected: model.section, title: "考试类别页面") { section in
+            Task { await model.open(section) }
+        }.disabled(model.busy)
     }
 
     @ViewBuilder private var controls: some View {
@@ -111,6 +157,8 @@ struct JwxtExamsView: View {
     }
 
     private func issueDetail(_ issue: PocketIssue) -> String {
+        if issue == .invalidInput { return "请核对所选学期和查询范围。" }
+        if issue == .storage { return "无法读取已保存的学校账号。可在设置中查看账号状态。" }
         guard issue == .authRequired else { return issue.detail }
         return account.hasSavedAccount
             ? "请重新同步。校方要求验证时，可打开教务官网。"

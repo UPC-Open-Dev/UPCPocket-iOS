@@ -111,7 +111,13 @@ internal fun campusShiguangRedirect(body: String): String? {
     return raw.takeIf { target.encodedPath == "/sysmng/login!loginByUserNoForCas.action" }
 }
 
-internal enum class JwxtRead(val path: String, val formFields: Set<String> = emptySet()) {
+internal enum class JwxtRead(
+    val path: String,
+    val formFields: Set<String> = emptySet(),
+    val optionalFields: Set<String> = emptySet(),
+    val allowsGet: Boolean = formFields.isEmpty(),
+    val queryFields: Set<String> = emptySet(),
+) {
     IDENTITY("/jsxsd/grxx/xsxx"),
     ARRANGEMENT_OPTIONS("/jsxsd/xsks/xsksap_query"),
     ARRANGEMENTS("/jsxsd/xsks/xsksap_list", setOf("xnxqid", "xqlb", "xqlbmc")),
@@ -121,17 +127,55 @@ internal enum class JwxtRead(val path: String, val formFields: Set<String> = emp
     DEFERRED_OPTIONS("/jsxsd/kscj/hksq_query"),
     DEFERRED("/jsxsd/kscj/hksq_list", setOf("xnxqid", "kch", "iswfmes")),
     MAKEUP_STATUS("/jsxsd/kscj/bkbm_query"),
+    GRADE_OPTIONS("/jsxsd/kscj/cjcx_query"),
+    GRADE_LIST("/jsxsd/kscj/cjcx_list", setOf("kksj", "kcxz", "kcsx", "kcmc", "xsfs", "sfxsbcxq1", "sfxsbcxq", "mold")),
+    GRADE_DETAIL("/jsxsd/kscj/pscj_list.do", queryFields = setOf("xs0101id", "jx0404id", "cj0708id", "zcj")),
+    PLAN_EXECUTION("/jsxsd/pyfa/pyfa_query"),
+    PLAN_COMPLETION_INDEX("/jsxsd/xxwcqk/xxwcqk_idxOnkcz_10425.do"),
+    PLAN_COMPLETION("/jsxsd/xxwcqk/xxwcqkOnkcz_10425.do", setOf("ndzydm", "jx0301zxjhid"), setOf("nj", "yxdm")),
+    TIMETABLE("/jsxsd/xskb/xskb_list.do", setOf("cj0701id", "zc", "demo", "xnxq01id", "sfFD", "wkbkc", "kbjcmsid"), allowsGet = true),
+    CALENDAR("/jsxsd/jxzl/jxzl_query", setOf("xnxq01id", "xqt"), allowsGet = true),
+    SELECTION_OPTIONS("/jsxsd/xkgl/xsxkjgcx"),
+    SELECTION_LIST("/jsxsd/xkgl/loadXsxkjgList", setOf("xnxqid")),
+    PRE_SELECTION_OPTIONS("/jsxsd/xkgl/xsyxcx"),
+    PRE_SELECTION_LIST("/jsxsd/xkgl/loadYxxkList", setOf("xnxqid")),
+    TEACHING_OPTIONS("/jsxsd/xkgl/skjhQuery.do"),
+    TEACHING_LIST("/jsxsd/xkgl/skjhxx", setOf("xnxqid", "kkyx", "kcmc", "skjs")),
+    CLASSROOM_OPTIONS("/jsxsd/kbcx/kbxx_classroom"),
+    CLASSROOM_BUILDINGS("/jsxsd/kbcx/getJxlByAjax", setOf("xqid")),
+    CLASSROOM_PERIODS("/jsxsd/kbxx/initJc", queryFields = setOf("xnxq", "kbjcmsid")),
+    CLASSROOM_GRID("/jsxsd/kbcx/kbxx_classroom_ifr", setOf(
+        "xnxqh", "kbjcmsid", "xqid", "jzwid", "skyx", "jxlvalue", "skjsid", "skjs", "jsid",
+        "zc1", "zc2", "skxq1", "skxq2", "jc1", "jc2",
+    )),
+    GRADUATION("/jsxsd/bygl/bygl_ckxsList"),
+    WARNINGS("/jsxsd/xsxj/xsyjxx.do"),
+    STATUS_CHANGES("/jsxsd/xsxj/xsydxx.do"),
+    ANNOUNCEMENTS("/jsxsd/ggly/ysgg_query", setOf("pageIndex"), allowsGet = true),
+    MESSAGES("/jsxsd/ggly/xxtz_query", setOf("pageIndex"), allowsGet = true),
+    LEAVES("/jsxsd/ggly/ysly_query", setOf("pageIndex"), allowsGet = true),
 }
 
 internal fun campusReadAllowed(service: CasService, path: String, parameters: Parameters, form: Parameters?): Boolean {
     fun exact(p: Parameters, allowed: Set<String>) = p.names().all { it in allowed && p.getAll(it)?.size == 1 && (p[it]?.length ?: 0) <= 4096 }
     if (service == CasService.JWXT) {
-        if (!parameters.isEmpty()) return false
         val endpoint = JwxtRead.entries.firstOrNull { it.path == path } ?: return false
+        val queryFields = endpoint.queryFields
+        if (parameters.names() != queryFields || !exact(parameters, queryFields)) return false
+        if (form == null) return endpoint.allowsGet
         val fields = endpoint.formFields
-        if (fields.isEmpty()) return form == null
-        if (form == null || form.names() != fields || !exact(form, fields)) return false
-        return endpoint != JwxtRead.DEFERRED || (form["kch"] == "" && form["iswfmes"] == "")
+        if (fields.isEmpty() || !form.names().containsAll(fields) || !exact(form, fields + endpoint.optionalFields)) return false
+        fun blank(vararg names: String) = names.all { form[it] == "" }
+        return when (endpoint) {
+            JwxtRead.DEFERRED -> blank("kch", "iswfmes")
+            JwxtRead.GRADE_LIST -> form["sfxsbcxq1"] == "1" && blank("kcxz", "kcsx", "kcmc", "sfxsbcxq", "mold")
+            JwxtRead.TIMETABLE -> form["sfFD"] == "1" && blank("cj0701id", "demo", "wkbkc", "kbjcmsid")
+            JwxtRead.CALENDAR -> form["xnxq01id"] == form["xqt"]
+            JwxtRead.TEACHING_LIST -> blank("kkyx", "kcmc", "skjs")
+            JwxtRead.CLASSROOM_GRID -> blank("skyx", "jxlvalue", "skjsid", "skjs", "jsid")
+            JwxtRead.ANNOUNCEMENTS, JwxtRead.MESSAGES, JwxtRead.LEAVES -> form["pageIndex"]?.toIntOrNull() in 2..1000
+            else -> true
+        }
     }
     if (service != CasService.SHIGUANG || form != null) return false
     return when (path) {

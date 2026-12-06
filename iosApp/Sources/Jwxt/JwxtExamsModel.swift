@@ -81,6 +81,18 @@ struct ExamAttempt {
     let makeupStatus: @MainActor () async -> Result<String, PocketIssue>
     let cancel: @MainActor () -> Void
     let end: @MainActor () async -> Void
+    var academic: @MainActor (AcademicSection, String?, String?, Int32) async -> Result<JwxtAcademicPage, PocketIssue> = { _, _, _, _ in
+        .failure(.unexpected)
+    }
+    var gradeDetail: @MainActor (JwxtAcademicRow) async -> Result<JwxtAcademicPage, PocketIssue> = { _ in
+        .failure(.unexpected)
+    }
+    var classroomOptions: @MainActor (String?, String?, String?) async -> Result<JwxtClassroomOptions, PocketIssue> = { _, _, _ in
+        .failure(.unexpected)
+    }
+    var classroomGrid: @MainActor (JwxtClassroomSelection) async -> Result<JwxtAcademicPage, PocketIssue> = { _ in
+        .failure(.unexpected)
+    }
 }
 
 @MainActor protocol ExamService {
@@ -150,7 +162,15 @@ struct ExamAttempt {
                 await read { try await repo.queryMakeupStatus(login: login) }.map { status in
                     status == .outsideRegistrationPeriod ? "当前不在补考报名时间" : "补考报名页可访问。如需办理，请使用教务官网。"
                 }
-            }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) }))
+            }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) }, academic: { section, term, secondary, page in
+                await read { try await repo.queryAcademic(login: login, kind: section.kind, term: term, secondary: secondary, page: page) }
+            }, gradeDetail: { row in
+                await read { try await repo.queryGradeDetail(login: login, row: row) }
+            }, classroomOptions: { campus, term, mode in
+                await read { try await repo.loadClassroomOptions(login: login, campus: campus, term: term, periodMode: mode) }
+            }, classroomGrid: { selection in
+                await read { try await repo.queryClassroom(login: login, selection: selection) }
+            }))
         } catch { return .failure(.unexpected) }
     }
 
@@ -185,6 +205,12 @@ struct ExamAttempt {
     private var active: ExamAttempt?
     private var sections: [ExamSection: SectionData] = [:]
     private var makeupStatus: String?
+    private var academicSections: [AcademicSection: AcademicSectionData] = [:]
+    private(set) var area: JwxtArea = .exams
+    private(set) var academicSection: AcademicSection = .grades
+    private var academicDetail: AcademicDetail?
+    private var classroomOptions: JwxtClassroomOptions?
+    private var classroomGrid: JwxtAcademicPage?
     private(set) var section: ExamSection = .arrangements
     private(set) var busy = false
     private(set) var issue: PocketIssue?
@@ -200,6 +226,11 @@ struct ExamAttempt {
         guard let options = visibleOptions, options.terms.contains(where: { $0.id == term }) else { return false }
         return !section.usesCategory || options.categories.contains { $0.id == category }
     }
+
+    var visibleAcademic: AcademicSectionData? { isAuthorized ? academicSections[academicSection] : nil }
+    var visibleGradeDetail: AcademicDetail? { isAuthorized ? academicDetail : nil }
+    var visibleClassroomOptions: JwxtClassroomOptions? { isAuthorized ? classroomOptions : nil }
+    var visibleClassroomGrid: JwxtAcademicPage? { isAuthorized ? classroomGrid : nil }
 
     init(service: (any ExamService)? = nil) { self.service = service ?? ExamKitService() }
 
@@ -233,7 +264,7 @@ struct ExamAttempt {
             case .failure(let error): issue = error; close()
             case .success(let value):
                 sections[.arrangements, default: SectionData()].setOptions(value)
-                await loadSelectedSection()
+                await prepareArea()
             }
         }
     }
@@ -309,11 +340,119 @@ struct ExamAttempt {
         }
     }
 
+    func openArea(_ next: JwxtArea) async {
+        guard !busy, next != area else { return }
+        area = next
+        if let first = next.sections.first { academicSection = first }
+        issue = nil
+        await prepareArea()
+    }
+
+    private func prepareArea() async {
+        if area == .exams {
+            await loadSelectedSection()
+        } else if area == .classrooms {
+            if visibleClassroomOptions == nil { await loadClassroom() }
+        } else if visibleAcademic?.page == nil {
+            await queryAcademic()
+        }
+    }
+
+    func openAcademic(_ next: AcademicSection) async {
+        guard !busy, next != academicSection, area.sections.contains(next) else { return }
+        academicSection = next
+        issue = nil
+        if visibleAcademic?.page == nil { await queryAcademic() }
+    }
+
+    func selectAcademic(term: String? = nil, secondary: String? = nil) {
+        guard !busy, let options = visibleAcademic?.page?.options else { return }
+        if let term, options.terms.contains(where: { $0.value == term }) {
+            academicSections[academicSection]?.term = term
+        }
+        if let secondary, options.secondary.contains(where: { $0.value == secondary }) {
+            academicSections[academicSection]?.secondary = secondary
+        }
+    }
+
+    func queryAcademic(page requestedPage: Int32? = nil) async {
+        guard !busy, isAuthorized, area.sections.contains(academicSection), let t = token, let attempt = active else { return }
+        let current = generation
+        let selected = academicSection
+        let filters = academicSections[selected]
+        busy = true
+        issue = nil
+        let page = requestedPage ?? max(1, filters?.page?.pageNumber ?? 1)
+        let result = await attempt.academic(selected, filters?.term, filters?.secondary, page)
+        guard current == generation, t.isValid() else { return }
+        busy = false
+        switch result {
+        case .success(let page): academicSections[selected, default: AcademicSectionData()].update(page)
+        case .failure(let error): handle(error)
+        }
+    }
+
+    func openGradeDetail(_ row: JwxtAcademicRow) async {
+        guard !busy, isAuthorized, area == .grades, row.hasDetail, let t = token, let attempt = active else { return }
+        let current = generation
+        let detail = AcademicDetail(title: row.title)
+        academicDetail = detail
+        busy = true
+        let result = await attempt.gradeDetail(row)
+        guard generation == current, t.isValid() else { return }
+        busy = false
+        guard academicDetail?.id == detail.id else { return }
+        switch result {
+        case .success(let page): academicDetail?.page = page
+        case .failure(let error):
+            if error == .authRequired || error == .superseded { handle(error) }
+            else { academicDetail?.issue = error }
+        }
+    }
+
+    func loadClassroom(campus: String? = nil, term: String? = nil, mode: String? = nil) async {
+        guard !busy, isAuthorized, area == .classrooms, let t = token, let attempt = active else { return }
+        let current = generation
+        busy = true
+        issue = nil
+        classroomGrid = nil
+        let result = await attempt.classroomOptions(campus, term, mode)
+        guard generation == current, t.isValid() else { return }
+        busy = false
+        switch result {
+        case .success(let options): classroomOptions = options
+        case .failure(let error): handle(error)
+        }
+    }
+
+    func queryClassroom(_ selection: JwxtClassroomSelection) async {
+        guard !busy, isAuthorized, area == .classrooms, let t = token, let attempt = active else { return }
+        let current = generation
+        busy = true
+        issue = nil
+        classroomGrid = nil
+        let result = await attempt.classroomGrid(selection)
+        guard generation == current, t.isValid() else { return }
+        busy = false
+        switch result {
+        case .success(let page): classroomGrid = page
+        case .failure(let error): handle(error)
+        }
+    }
+
+    func clearClassroomGrid() { classroomGrid = nil }
+
+    func dismissGradeDetail() { academicDetail = nil }
+
     func clear() {
         generation = UUID()
         close()
         token = nil
         sections.removeAll()
+        academicSections.removeAll()
+        academicDetail = nil
+        classroomOptions = nil
+        classroomGrid = nil
         makeupStatus = nil
         busy = false
         issue = nil
