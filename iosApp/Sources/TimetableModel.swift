@@ -45,6 +45,7 @@ final class TimetableModel {
     @ObservationIgnored private let service: any TimetableService
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let diagnostics: DiagnosticSettingsModel?
     @ObservationIgnored private var sessionID = UUID()
     @ObservationIgnored private var weekReadID = UUID()
     @ObservationIgnored private var todayReadID = UUID()
@@ -54,10 +55,16 @@ final class TimetableModel {
 
     private static let pendingCleanupKey = "timetable.pendingCleanup"
 
-    init(service: any TimetableService, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+    init(
+        service: any TimetableService,
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = Date.init,
+        diagnostics: DiagnosticSettingsModel? = nil
+    ) {
         self.service = service
         self.defaults = defaults
         self.now = now
+        self.diagnostics = diagnostics
     }
 
     var allowsWeekActions: Bool {
@@ -218,8 +225,20 @@ final class TimetableModel {
         case .success(let savedWeek):
             invalidateHome()
             week = .ready(savedWeek)
+            diagnostics?.record(
+                module: .timetable,
+                action: .queryComplete,
+                result: .ok,
+                itemCount: savedWeek.days.count
+            )
             await loadToday(on: CampusClock.day(now()), force: true)
         case .failure(let issue):
+            diagnostics?.record(
+                module: .timetable,
+                action: .queryFail,
+                result: issue == .timeout ? .timeout : .fail,
+                reason: DiagnosticReason(issue: issue)
+            )
             if issue == .authRequired || issue == .superseded { session = .signedOut }
             if week.value == nil {
                 week = .failed(issue)
@@ -348,6 +367,7 @@ final class TimetableModel {
 
     private func acceptLogin(_ info: SchoolIndex, sessionID currentSession: UUID) async {
         guard currentSession == sessionID, loginAuthorization?.isValid() != false else { return }
+        diagnostics?.record(module: .timetable, action: .authComplete, result: .ok)
         let day = CampusClock.day(now())
         let jump = loginJump
         loginJump = nil

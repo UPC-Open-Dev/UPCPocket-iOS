@@ -23,14 +23,35 @@ enum PocketStyle {
 struct PocketBackdrop: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        let glow = appearance.accent == .blue ? Color.blue : appearance.accent.color
+        let glow = appearance.accent == .blue ? Color.blue : appearance.resolvedAccentColor
         ZStack {
             PocketStyle.background
+            if let image = appearance.customBackgroundImage {
+                GeometryReader { proxy in
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .opacity(appearance.customBackgroundOpacity)
+                }
+                .overlay {
+                    let scrimColor = scheme == .dark ? Color.black : PocketStyle.background
+                    let scrimOpacity = scheme == .dark
+                        ? (reduceTransparency ? 0.54 : 0.30)
+                        : (reduceTransparency ? 0.58 : 0.34)
+                    scrimColor.opacity(scrimOpacity)
+                }
+                .transition(.opacity)
+            }
             if scheme == .light {
-                RadialGradient(colors: [glow.opacity(0.10), .clear], center: .topTrailing,
-                               startRadius: 12, endRadius: 460)
+                RadialGradient(colors: [glow.opacity(appearance.hasCustomBackground ? 0.06 : 0.10), .clear],
+                               center: .topTrailing,
+                               startRadius: 12,
+                               endRadius: 460)
             }
         }
         .ignoresSafeArea()
@@ -83,7 +104,10 @@ struct CampusIconButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            PocketHaptics.impactLight()
+            action()
+        } label: {
             Image(systemName: icon)
                 .font(.system(size: 21, weight: .semibold))
                 .foregroundStyle(Color.primary)
@@ -92,7 +116,7 @@ struct CampusIconButton: View {
                 .overlay { Circle().strokeBorder(Color.primary.opacity(0.07)) }
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.94))
         .accessibilityLabel(label)
     }
 }
@@ -100,9 +124,12 @@ struct CampusIconButton: View {
 struct CampusWeekStrip: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionNamespace
     let days: [String]
     let selection: String?
     var marked: Set<String> = []
+    var today: String? = nil
     let select: (String) -> Void
 
     var body: some View {
@@ -121,7 +148,11 @@ struct CampusWeekStrip: View {
             ScrollView(.horizontal) { dayRow(expands: false) }
                 .scrollIndicators(.hidden)
                 .onChange(of: selection, initial: true) { _, day in
-                    if let day { proxy.scrollTo(day, anchor: .center) }
+                    if let day {
+                        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                            proxy.scrollTo(day, anchor: .center)
+                        }
+                    }
                 }
         }
     }
@@ -130,9 +161,13 @@ struct CampusWeekStrip: View {
         HStack(spacing: 3) {
             ForEach(days, id: \.self) { day in
                 let selected = selection == day
+                let isToday = today == day
                 let hasSchedule = marked.contains(day)
                 Button {
-                    select(day)
+                    PocketHaptics.selection()
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        select(day)
+                    }
                 } label: {
                     VStack(spacing: 3) {
                         Text(Int(day.suffix(2)).map { String($0) } ?? day)
@@ -140,15 +175,24 @@ struct CampusWeekStrip: View {
                         Text(CampusClock.weekday(day).dropFirst())
                             .font(.caption.weight(.medium))
                         Circle()
-                            .fill(hasSchedule ? (selected ? Color.white : appearance.accent.color) : .clear)
+                            .fill(hasSchedule ? (selected ? Color.white : appearance.resolvedAccentColor) : .clear)
                             .frame(width: 4, height: 4)
                     }
                     .foregroundStyle(selected ? Color.white : Color.primary)
                     .frame(minWidth: expands ? 32 : 44, maxWidth: expands ? .infinity : nil, minHeight: 52)
-                    .background(selected ? appearance.accent.selection : .clear, in: RoundedRectangle(cornerRadius: 14))
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 14)
+                                .fill(appearance.resolvedSelectionColor)
+                                .matchedGeometryEffect(id: "weekStripSelection", in: selectionNamespace)
+                        } else if isToday {
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(appearance.resolvedAccentColor.opacity(0.45), lineWidth: 1)
+                        }
+                    }
                     .contentShape(RoundedRectangle(cornerRadius: 14))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.95))
                 .accessibilityLabel(CampusClock.longDate(day))
                 .accessibilityValue(hasSchedule ? "有安排" : "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -225,8 +269,19 @@ struct PocketCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .modifier(PocketSurface(shape: shape, fallback: .card, usesGlass: usesGlass))
-            .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
-            .shadow(color: .black.opacity(scheme == .dark ? 0.12 : 0.06), radius: 12, x: 0, y: 4)
+            .overlay {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            scheme == .dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.08),
+                            Color.primary.opacity(0.06),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            }
+            .shadow(color: .black.opacity(scheme == .dark ? 0.14 : 0.06), radius: 12, x: 0, y: 4)
     }
 }
 
@@ -237,7 +292,7 @@ struct PocketIconBadge: View {
     var size: CGFloat = 36
 
     var body: some View {
-        let tint = tint ?? appearance.accent.color
+        let tint = tint ?? appearance.resolvedAccentColor
         return Image(systemName: icon)
             .font(.system(size: size * 0.45, weight: .semibold))
             .foregroundStyle(tint)
@@ -249,23 +304,30 @@ struct PocketIconBadge: View {
 
 struct PocketChip: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let selected: Bool
     var expands = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        let tint = appearance.resolvedAccentColor
+        Button {
+            PocketHaptics.selection()
+            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                action()
+            }
+        } label: {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(selected ? appearance.accent.color : Color.primary)
+                .foregroundStyle(selected ? tint : Color.primary)
                 .padding(.horizontal, 9)
                 .frame(maxWidth: expands ? .infinity : nil, minHeight: 44)
-                .background(selected ? appearance.accent.color.opacity(0.15) : PocketStyle.card, in: Capsule())
-                .overlay { Capsule().strokeBorder(selected ? appearance.accent.color.opacity(0.55) : Color.primary.opacity(0.08)) }
+                .background(selected ? tint.opacity(0.15) : PocketStyle.card, in: Capsule())
+                .overlay { Capsule().strokeBorder(selected ? tint.opacity(0.55) : Color.primary.opacity(0.08)) }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -326,7 +388,7 @@ struct CourseRow: View {
                     .foregroundStyle(.primary)
                 Text([course.periods, time?.label ?? "时间待确认"].joined(separator: " · "))
                     .font(.subheadline)
-                    .foregroundStyle(appearance.accent.color)
+                    .foregroundStyle(appearance.resolvedAccentColor)
                 if let location = course.location {
                     Label(location, systemImage: "mappin")
                         .font(.subheadline)

@@ -118,6 +118,7 @@ final class ServiceDirectory {
 
 struct ServicesView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
     let directory: ServiceDirectory
     let open: (CampusService) -> Void
@@ -207,20 +208,24 @@ struct ServicesView: View {
 
     private func filterButton(_ item: ServiceCategory) -> some View {
         let selected = category == item
+        let accent = appearance.resolvedAccentColor
         return Button {
-            category = item
+            PocketHaptics.selection()
+            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                category = item
+            }
             searchFocused = false
         } label: {
             Text(item.rawValue)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(selected ? appearance.accent.color : Color.primary)
+                .foregroundStyle(selected ? accent : Color.primary)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 42)
-                .background(selected ? appearance.accent.color.opacity(0.19) : PocketStyle.card,
+                .background(selected ? accent.opacity(0.19) : PocketStyle.card,
                             in: RoundedRectangle(cornerRadius: 14))
                 .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.09)) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -270,15 +275,19 @@ private struct CampusServiceRow: View {
 
     var body: some View {
         let pinned = directory.isPinned(service)
+        let accent = appearance.resolvedAccentColor
         let shape = RoundedRectangle(cornerRadius: 22)
         HStack(spacing: 6) {
-            Button(action: open) {
+            Button {
+                PocketHaptics.impactLight()
+                open()
+            } label: {
                 HStack(spacing: 12) {
                     Image(systemName: service.icon)
                         .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(appearance.accent.color)
+                        .foregroundStyle(accent)
                         .frame(width: 40, height: 40)
-                        .background(appearance.accent.color.opacity(0.12), in: Circle())
+                        .background(accent.opacity(0.12), in: Circle())
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(service.title).font(.headline).foregroundStyle(.primary)
@@ -292,19 +301,22 @@ private struct CampusServiceRow: View {
                 .frame(minHeight: 62)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
             .accessibilityLabel(service.title)
             .accessibilityHint(service.subtitle)
             if service.canPin {
-                Button { directory.togglePin(service) } label: {
+                Button {
+                    PocketHaptics.selection()
+                    directory.togglePin(service)
+                } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(pinned ? appearance.accent.color : Color.secondary)
+                        .foregroundStyle(pinned ? accent : Color.secondary)
                         .frame(width: 46, height: 46)
                         .background(Color.primary.opacity(pinned ? 0.11 : 0.05), in: Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.92))
                 .accessibilityLabel("\(pinned ? "取消置顶" : "置顶")\(service.title)")
                 .accessibilityAddTraits(pinned ? .isSelected : [])
             }

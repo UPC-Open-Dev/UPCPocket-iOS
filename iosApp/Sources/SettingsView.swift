@@ -2,19 +2,32 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.homePreferences) private var homePreferences
+    @Environment(\.diagnostics) private var diagnostics
     @Environment(SchoolAccountModel.self) private var account
     let timetable: TimetableModel
     let classrooms: ClassroomModel
     let openAccount: () -> Void
     @State private var confirmSignOut = false
 
+    private var appVersionSummary: String {
+        let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2"
+        if diagnostics.enabled {
+            return "v\(short) · 诊断开启中"
+        }
+        return "v\(short)"
+    }
+
     var body: some View {
         PageScroll(maxWidth: 650) {
             VStack(alignment: .leading, spacing: 14) {
-                Button(action: openAccount) {
+                Button {
+                    PocketHaptics.impactLight()
+                    openAccount()
+                } label: {
                     PocketCard {
                         HStack(spacing: 10) {
-                            PocketIconBadge(icon: "person.badge.key", tint: appearance.accent.color)
+                            PocketIconBadge(icon: "person.badge.key", tint: appearance.resolvedAccentColor)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("学校账号").font(.headline)
                                 Text(accountSummary).font(.subheadline).foregroundStyle(.secondary)
@@ -24,7 +37,7 @@ struct SettingsView: View {
                         }
                     }.contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
                 .accessibilityLabel("学校账号")
                 .accessibilityValue(accountSummary)
 
@@ -41,7 +54,7 @@ struct SettingsView: View {
                 }
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        heading("课表会话", icon: "person.crop.circle", color: appearance.accent.color)
+                        heading("课表会话", icon: "person.crop.circle", color: appearance.resolvedAccentColor)
                         LabeledContent("状态", value: timetable.session.description)
                         if timetable.session == .signedOut {
                             Button("使用校方网页登录") { Task { await timetable.beginLogin(account: account, useSavedCredentials: false) } }
@@ -63,14 +76,26 @@ struct SettingsView: View {
 
                 Text("应用").font(.headline).accessibilityAddTraits(.isHeader)
                 PocketCard {
-                    NavigationLink { AppearanceSettingsView() } label: {
-                        settingsRow("外观", icon: "paintpalette", color: appearance.accent.color)
-                    }.buttonStyle(.plain)
-                }
-                PocketCard {
-                    NavigationLink { AboutSettingsView() } label: {
-                        settingsRow("关于 UPC Pocket", icon: "info.circle", color: .teal)
-                    }.buttonStyle(.plain)
+                    VStack(spacing: 12) {
+                        NavigationLink { HomeSettingsView() } label: {
+                            settingsRow("首页设置", subtitle: homePreferences.summaryText, icon: "house.fill", color: appearance.resolvedAccentColor)
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider()
+
+                        NavigationLink { AppearanceSettingsView() } label: {
+                            settingsRow("外观", subtitle: appearance.summaryText, icon: "paintpalette", color: appearance.resolvedAccentColor)
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider()
+
+                        NavigationLink { AboutSettingsView() } label: {
+                            settingsRow("关于 UPC Pocket", subtitle: appVersionSummary, icon: "info.circle", color: .teal)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -100,62 +125,18 @@ struct SettingsView: View {
         }
     }
 
-    private func settingsRow(_ title: String, icon: String, color: Color) -> some View {
-        HStack {
-            heading(title, icon: icon, color: color)
+    private func settingsRow(_ title: String, subtitle: String? = nil, icon: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            PocketIconBadge(icon: icon, tint: color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(.primary)
+                if let subtitle {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
             Spacer()
             Image(systemName: "chevron.forward").foregroundStyle(.secondary)
-        }.contentShape(Rectangle())
-    }
-}
-
-private struct AppearanceSettingsView: View {
-    @Environment(\.appearance) private var appearance
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        PageScroll(maxWidth: 650) {
-            PocketCard {
-                @Bindable var settings = appearance
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker("显示模式", selection: $settings.mode) {
-                        ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("表面样式", selection: $settings.surface) {
-                        ForEach(AppearanceSurface.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("强调色", selection: $settings.accent) {
-                        ForEach(AppearanceAccent.allCases) { Text($0.title).tag($0) }
-                    }
-                    Picker("课表配色", selection: $settings.palette) {
-                        ForEach(AppearancePalette.allCases) { Text($0.title).tag($0) }
-                    }
-                    HStack(spacing: 4) {
-                        let colors = appearance.palette.colors
-                        ForEach(colors.indices, id: \.self) { index in
-                            Capsule().fill(colors[index]).frame(height: 8)
-                        }
-                    }.accessibilityHidden(true)
-                    if reduceTransparency && appearance.surface == .glass {
-                        Text("已按系统减弱透明度设置使用实色背景。").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }.navigationTitle("外观").navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private struct AboutSettingsView: View {
-    var body: some View {
-        PageScroll(maxWidth: 650) {
-            PocketCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "原型")
-                    Text("面向中国石油大学（华东）的非官方校园工具。校园账号登录由学校统一认证页面处理。")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Link("项目主页", destination: URL(string: "https://github.com/UPC-Open-Dev/UPCPocket-iOS")!)
-                }
-            }
-        }.navigationTitle("关于 UPC Pocket").navigationBarTitleDisplayMode(.inline)
+        }
+        .contentShape(Rectangle())
     }
 }

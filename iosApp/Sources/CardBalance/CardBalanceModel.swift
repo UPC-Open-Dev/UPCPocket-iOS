@@ -160,12 +160,17 @@ final class CardBalanceModel {
     private(set) var issue: String?
 
     @ObservationIgnored private let service: any CardBalanceService
+    @ObservationIgnored private let diagnostics: DiagnosticSettingsModel?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var activeRevision: Int?
     @ObservationIgnored private var activeAccountVersion: String?
 
-    init(service: (any CardBalanceService)? = nil) {
+    init(
+        service: (any CardBalanceService)? = nil,
+        diagnostics: DiagnosticSettingsModel? = nil
+    ) {
         self.service = service ?? SharedCardBalanceService()
+        self.diagnostics = diagnostics
     }
 
     var formattedTotalOrDash: String {
@@ -310,10 +315,23 @@ final class CardBalanceModel {
             snapshot = payload.snapshot
             history = payload.history
             issue = nil
+            diagnostics?.record(
+                module: .card,
+                action: .queryComplete,
+                result: .ok,
+                itemCount: payload.history.count
+            )
         case .failure(.superseded):
             issue = "账号已变更，请重新查询。"
+            diagnostics?.record(module: .card, action: .queryFail, result: .cancelled, reason: .stale)
         case .failure(let err):
             issue = balanceErrorMessage(err)
+            diagnostics?.record(
+                module: .card,
+                action: .queryFail,
+                result: err == .timeout ? .timeout : .fail,
+                reason: DiagnosticReason(issue: err)
+            )
         }
     }
 

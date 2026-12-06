@@ -11,25 +11,29 @@ struct UPCPocketApp: App {
     @State private var planner = LocalPlanner()
     @State private var imported: ImportedTimetableStore
 
-    @State private var power = PowerModel()
+    @State private var power: PowerModel
     @State private var library = LibraryModel()
     @State private var chaoxing: ChaoxingModel
     @State private var cardBalance: CardBalanceModel
     @State private var grades: GradesModel
     @State private var curriculumTarget: CurriculumTargetStore
     @State private var appearance: AppearanceModel
+    @State private var homePreferences = HomePreferencesModel()
+    @State private var diagnostics: DiagnosticSettingsModel
     @State private var widgetBridge: TimetableWidgetBridge
 
     init() {
         TaskReminders.installPresenter()
-        let timetableModel = TimetableModel(service: SchoolKitService())
+        let diagnosticsModel = DiagnosticSettingsModel()
+        let timetableModel = TimetableModel(service: SchoolKitService(), diagnostics: diagnosticsModel)
         let importedStore = ImportedTimetableStore()
         let appearanceModel = AppearanceModel()
-        let bridge = TimetableWidgetBridge()
+        let bridge = TimetableWidgetBridge(diagnostics: diagnosticsModel)
         let account = SchoolAccountModel()
-        let balance = CardBalanceModel()
+        let balance = CardBalanceModel(diagnostics: diagnosticsModel)
         let seat = ChaoxingModel()
-        let gradesModel = GradesModel(snapshotStore: GradesSnapshotStore())
+        let gradesModel = GradesModel(snapshotStore: GradesSnapshotStore(), diagnostics: diagnosticsModel)
+        let powerModel = PowerModel(diagnostics: diagnosticsModel)
         let targetStore = CurriculumTargetStore()
         account.onAccountCleanup = {
             seat.signOut()
@@ -42,7 +46,9 @@ struct UPCPocketApp: App {
                 timetable: timetableModel,
                 palette: appearanceModel.palette
             )
+            diagnosticsModel.clearForAccountChange()
         }
+        _diagnostics = State(initialValue: diagnosticsModel)
         _timetable = State(initialValue: timetableModel)
         _imported = State(initialValue: importedStore)
         _appearance = State(initialValue: appearanceModel)
@@ -51,6 +57,7 @@ struct UPCPocketApp: App {
         _cardBalance = State(initialValue: balance)
         _chaoxing = State(initialValue: seat)
         _grades = State(initialValue: gradesModel)
+        _power = State(initialValue: powerModel)
         _curriculumTarget = State(initialValue: targetStore)
     }
 
@@ -61,6 +68,8 @@ struct UPCPocketApp: App {
                            grades: grades, curriculumTarget: curriculumTarget, imported: imported,
                            widgetBridge: widgetBridge)
                 .environment(\.appearance, appearance)
+                .environment(\.homePreferences, homePreferences)
+                .environment(\.diagnostics, diagnostics)
                 .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
         }
@@ -101,7 +110,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, schoolAccount, classrooms, directory, campusMap, floorPlan, curriculum
+    case settings, homeSettings, schoolAccount, classrooms, directory, campusMap, floorPlan, curriculum
     case sportsVenue(SportsVenue), library, power(URL, CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
     case cardBalance(URL)
@@ -109,6 +118,7 @@ private enum CampusPage: Hashable {
 
 struct CampusRootView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.diagnostics) private var diagnostics
     @Environment(SchoolAccountModel.self) private var schoolAccount
     let timetable: TimetableModel
     let classrooms: ClassroomModel
@@ -149,8 +159,10 @@ struct CampusRootView: View {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
-        .tint(appearance.accent.color)
+        .tint(appearance.resolvedAccentColor)
         .task {
+            await appearance.restoreCustomBackgrounds()
+            await diagnostics.restore()
             schoolAccount.restore()
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
@@ -229,6 +241,8 @@ struct CampusRootView: View {
         switch page {
         case .settings:
             SettingsView(timetable: timetable, classrooms: classrooms, openAccount: { path.append(.schoolAccount) })
+        case .homeSettings:
+            HomeSettingsView()
         case .schoolAccount:
             SchoolAccountView(timetable: timetable)
         case .grades:
@@ -282,7 +296,7 @@ struct CampusRootView: View {
         case .home:
             HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
                      cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
-                     openService: openService, openOfficial: { browser.open($0) })
+                     openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) })
         case .timetable:
             TimetableView(model: timetable, planner: planner, imported: imported,
                           openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay)
@@ -393,25 +407,38 @@ struct CampusRootView: View {
 }
 
 private struct CampusTabBar: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabNamespace
     let selection: CampusDestination
     let select: (CampusDestination) -> Void
 
     var body: some View {
+        let accent = appearance.resolvedAccentColor
         HStack(spacing: 4) {
             ForEach(CampusDestination.allCases) { item in
                 let selected = selection == item
                 Button {
-                    select(item)
+                    PocketHaptics.selection()
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        select(item)
+                    }
                 } label: {
                     Image(systemName: selected ? item.selectedIcon : item.icon)
                         .font(.system(size: 23, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        .foregroundStyle(selected ? accent : Color.secondary)
                         .frame(width: 56, height: 44)
-                        .background(selected ? Color.primary.opacity(0.17) : .clear, in: Capsule())
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(accent.opacity(0.16))
+                                    .matchedGeometryEffect(id: "campusTabSelection", in: tabNamespace)
+                            }
+                        }
                         .frame(maxWidth: .infinity)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.94, pressedOpacity: 0.95))
                 .accessibilityLabel(item.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }

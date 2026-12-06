@@ -91,6 +91,7 @@ final class GradesModel {
     private let service: any GradesService
     private let snapshotStore: (any GradesSnapshotStorage)?
     private let nowMillis: () -> Int64
+    private let diagnostics: DiagnosticSettingsModel?
     private var generation = 0
     private var accountRevision: Int?
     private var accountState: (@MainActor () -> (revision: Int, changing: Bool))?
@@ -126,11 +127,13 @@ final class GradesModel {
     init(
         service: (any GradesService)? = nil,
         snapshotStore: (any GradesSnapshotStorage)? = nil,
-        nowMillis: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+        nowMillis: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
+        diagnostics: DiagnosticSettingsModel? = nil
     ) {
         self.service = service ?? GradesKitService()
         self.snapshotStore = snapshotStore
         self.nowMillis = nowMillis
+        self.diagnostics = diagnostics
     }
 
     func bindAccountState(
@@ -355,8 +358,20 @@ final class GradesModel {
                     }
                 }
             }
+            diagnostics?.record(
+                module: .grades,
+                action: .queryComplete,
+                result: merged.incomplete ? .partial : .ok,
+                itemCount: merged.report.terms.count
+            )
         case .failure(let error):
             issue = error
+            diagnostics?.record(
+                module: .grades,
+                action: .queryFail,
+                result: error == .timeout ? .timeout : .fail,
+                reason: DiagnosticReason(issue: error)
+            )
         }
     }
 

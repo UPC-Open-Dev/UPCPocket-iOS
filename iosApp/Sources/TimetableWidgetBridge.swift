@@ -4,14 +4,17 @@ import Foundation
 final class TimetableWidgetBridge {
     private let store: TimetableWidgetStore
     private let reloadWidgets: () -> Void
+    private let diagnostics: DiagnosticSettingsModel?
     private var lastSyncedContent: TimetableWidgetPayload?
 
     init(
         store: TimetableWidgetStore = TimetableWidgetStore(),
-        reloadWidgets: @escaping () -> Void = { TimetableWidgetStore.reloadAllTimetableWidgets() }
+        reloadWidgets: @escaping () -> Void = { TimetableWidgetStore.reloadAllTimetableWidgets() },
+        diagnostics: DiagnosticSettingsModel? = nil
     ) {
         self.store = store
         self.reloadWidgets = reloadWidgets
+        self.diagnostics = diagnostics
     }
 
     func sync(
@@ -196,7 +199,14 @@ final class TimetableWidgetBridge {
             return
         }
         lastSyncedContent = payload
-        if store.save(payload) {
+        let saved = store.save(payload)
+        diagnostics?.record(
+            module: .widget,
+            action: .widgetSync,
+            result: saved ? .ok : .skipped,
+            itemCount: payload.days.count
+        )
+        if saved {
             reloadWidgets()
         }
     }
