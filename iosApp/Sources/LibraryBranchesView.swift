@@ -24,10 +24,6 @@ enum LibraryBranch: CaseIterable, Identifiable {
             URL(string: CampusGuideBridge.shared.qiushiLibrarySeats)!
         }
     }
-
-    func usesNativeBooking(enabled: Bool) -> Bool {
-        self == .tangdaowan && enabled
-    }
 }
 
 struct LibraryBranchesView: View {
@@ -38,19 +34,13 @@ struct LibraryBranchesView: View {
         PageScroll(maxWidth: 600) {
             VStack(spacing: 12) {
                 ForEach(LibraryBranch.allCases) { branch in
-                    if branch.usesNativeBooking(enabled: model.enabled) {
+                    if branch == .tangdaowan {
                         NavigationLink {
-                            LibraryView(model: model)
+                            LibraryView(model: model, openOfficial: { open(branch.reservationURL) })
                         } label: {
                             branchCard(branch, icon: "chevron.right")
                         }
                         .buttonStyle(.plain)
-                    } else if branch == .tangdaowan {
-                        NavigationLink {
-                            LibraryReadOnlyView(openOfficial: { open(branch.reservationURL) })
-                        } label: {
-                            branchCard(branch, icon: "chevron.right")
-                        }.buttonStyle(.plain)
                     } else {
                         Button {
                             open(branch.reservationURL)

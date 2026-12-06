@@ -2,7 +2,6 @@ name: UPCPocket
 configs:
   Debug: debug
   Release: release
-  LibraryPilot: release
 options:
   deploymentTarget:
     iOS: '17.0'
@@ -44,11 +43,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: '1.2'
         CURRENT_PROJECT_VERSION: '4'
-      configs:
-        LibraryPilot:
-          PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]: com.upcpocket.ios.library-pilot
-          INFOPLIST_KEY_CFBundleDisplayName: UPCPocket 图书馆测试
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]: $(inherited) CAMPUS_LIBRARY_PILOT
     dependencies:
       - framework: Frameworks/UPCPocketKit.xcframework
         embed: false
@@ -72,9 +66,3 @@ schemes:
     test:
       targets:
         - UPCPocketTests
-  UPCPocketLibraryPilot:
-    build:
-      targets:
-        UPCPocket: all
-    run:
-      config: LibraryPilot

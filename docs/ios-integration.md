@@ -150,9 +150,11 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 从 e站通打开「待处理与在办」，点「同步个人办件」。普通登录使用已保存的学校账号。校方需要交互时由临时网页接续验证，再读取当前所选分类。宿主为本页创建独立 `EStationPersonalRepository`，验证 e站通回跳及 `/site/message/count`，并用通过探针的业务会话分页读取本人待处理和在办记录。记录按当次校方会话归属，只保存在本页内存。本人实际办事和提交通过校方门户。 [iOS 个人办件实现](../shared/src/commonMain/kotlin/com/upcpocket/shared/estation/EStationPersonal.kt) · [Android 个人办件认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthenticator.kt) · [iOS 复用来源](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/22)
 
-## 唐岛湾图书馆查询
+## 唐岛湾图书馆预约
 
-普通构建从「图书馆座位预约 → 唐岛湾图书馆」查看馆舍、日期和房间。用户点「同步图书馆」后，`TangdaowanLoginRepository` 使用已保存的学校账号，核验图书馆 CAS 回跳并取得本次应用令牌。校方要求交互时，非持久网页接续登录。Swift 交换业务令牌，核对服务器返回的登录名和当前学校账号后读取馆舍与房间。离页或账号失效时取消查询并清空本次会话。预约请从「打开官方预约网页」进入。 [Android 唐岛湾认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcLibraryAuthenticator.kt) · [iOS 只读查询](../iosApp/Sources/Library/LibraryReadOnlyModel.swift)
+从「图书馆座位预约 → 唐岛湾图书馆」点「同步图书馆」。`TangdaowanLoginRepository` 使用已保存的学校账号，经校方 CAS 回跳取得应用令牌。校方要求交互时，由非持久网页继续。Swift 交换座位系统令牌，并在查询前核对服务器返回的登录名。离页、切换账号或业务会话失效时清空本次结果，丢弃迟到响应。 [Android 唐岛湾认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcLibraryAuthenticator.kt) · [iOS 会话与预约](../iosApp/Sources/Library/LibraryModel.swift)
+
+按馆舍、日期和房间选择座位，可按座号搜索或按座位图浏览。预约和取消均需确认。预约提交前重新读取座位、时段和验证码要求，提交后通过当前预约与历史核对结果。网络中断或结果不明确时，请在「我的预约」核对，未确认的相同预约会阻止重复提交。需要校方预约验证码时，可通过「打开官方预约网页」继续。古镇口东区和求是馆使用各自的超星预约页。 [Android 唐岛湾座位协议](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/library/src/main/kotlin/com/upcpocket/app/data/library) · [Android 超星座位协议](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/library/src/main/kotlin/com/upcpocket/app/data/chaoxing)
 
 ## 本科教务考试安排
 

@@ -2,13 +2,18 @@ import SwiftUI
 import UIKit
 
 struct LibraryView: View {
+    @Environment(SchoolAccountModel.self) private var account
     let model: LibraryModel
+    let openOfficial: () -> Void
     @State private var mode: Mode = .book
     @State private var seatMode: SeatMode = .number
     @State private var search = ""
-    @State private var showLogin = false
-    @State private var showSignOut = false
-    @State private var confirmation: LibraryWrite?
+    @State private var confirmation: Confirmation?
+
+    private struct Confirmation {
+        let action: LibraryWrite
+        let sessionID: UUID
+    }
 
     private enum Mode: String, CaseIterable {
         case book = "选座预约"
@@ -22,51 +27,50 @@ struct LibraryView: View {
 
     var body: some View {
         Group {
-            if !model.enabled {
-                ContentUnavailableView("图书馆座位预约", systemImage: "books.vertical",
-                                       description: Text("此版本尚未开放校园图书馆预约。"))
-            } else if model.user == nil {
-                signIn
-            } else {
+            if model.isAuthorized {
                 content
+            } else {
+                signIn
             }
         }
-        .navigationTitle("图书馆座位预约")
+        .navigationTitle("唐岛湾图书馆")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if model.user != nil || model.rememberedAccount != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("退出登录", systemImage: "rectangle.portrait.and.arrow.right") { showSignOut = true }
-                        .disabled(model.isWriting || model.isSigningIn)
+            Menu("图书馆选项", systemImage: "ellipsis.circle") {
+                Button("打开官方预约网页", action: openOfficial)
+                if model.isAuthorized {
+                    Button("退出本次图书馆登录", role: .destructive) { model.clear() }
+                        .disabled(model.isWriting)
                 }
             }
         }
-        .task { if model.user == nil { await model.restore() } }
-        .task(id: model.user?.id) {
-            guard model.user != nil else { return }
+        .task(id: model.sessionID) {
+            guard model.isAuthorized else { return }
             if model.filters == nil { await model.loadFilters() }
             if mode == .reservations { await model.refreshReservations() }
         }
         .task(id: mode) {
             if mode == .reservations { await model.refreshReservations() }
         }
-        .sheet(isPresented: $showLogin) { LibraryLoginView(model: model) }
-        .confirmationDialog("退出图书馆登录？", isPresented: $showSignOut, titleVisibility: .visible) {
-            Button("退出并清除本机登录", role: .destructive) { model.signOut() }
-            Button("取消", role: .cancel) {}
+        .sheet(isPresented: Binding(get: { model.webAttempt != nil }, set: { _ in })) { webLogin }
+        .onChange(of: model.isAuthorized) { _, authorized in
+            if !authorized { resetSelection() }
         }
+        .onChange(of: account.revision) { _, _ in model.clear() }
+        .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
+        .onDisappear { model.clear(); resetSelection() }
         .alert(confirmationTitle, isPresented: Binding(
             get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-        ), presenting: confirmation) { action in
-            switch action {
+        ), presenting: confirmation) { confirmation in
+            switch confirmation.action {
             case .reserve:
-                Button("确认预约") { submit(action) }
+                Button("确认预约") { submit(confirmation) }
             case .cancel:
-                Button("确认取消预约", role: .destructive) { submit(action) }
+                Button("确认取消预约", role: .destructive) { submit(confirmation) }
             }
             Button("返回", role: .cancel) {}
-        } message: { action in
-            Text(action.summary)
+        } message: { confirmation in
+            Text(confirmation.action.summary)
         }
     }
 
@@ -75,15 +79,43 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 14) {
                 StatePanel(title: "唐岛湾图书馆", detail: "登录后可选座、预约和管理本人预约。", icon: "books.vertical")
                 if model.isSigningIn {
-                    ProgressView("正在验证本机保存的登录")
+                    ProgressView("正在登录图书馆")
                 } else {
-                    if let account = model.rememberedAccount { Text("本机账号：\(account.username)").font(.subheadline) }
                     if let error = model.error { Text(error).font(.subheadline).foregroundStyle(.secondary) }
-                    Button("校园登录", systemImage: "person.crop.circle") { showLogin = true }
+                    Button("同步图书馆", systemImage: "person.crop.circle") { model.start(account: account) }
                         .buttonStyle(.borderedProminent)
+                        .disabled(account.isChanging || model.isWriting)
                 }
+                Button("打开官方预约网页", action: openOfficial).buttonStyle(.bordered)
             }
         }
+    }
+
+    private var webLogin: some View {
+        NavigationStack {
+            VStack {
+                if let attempt = model.webAttempt {
+                    if let error = model.webError {
+                        StatePanel(title: "校方登录", detail: error, icon: "exclamationmark.circle", actionLabel: "重新打开登录页") {
+                            model.reloadWeb(attempt: attempt)
+                        }
+                    }
+                    LibraryLoginWebView(failed: { model.webFailed($0, attempt: attempt) }) { token, alreadySeatToken in
+                        model.acceptWeb(token, alreadySeatToken: alreadySeatToken, attempt: attempt)
+                    }.id(attempt.id)
+                }
+            }
+            .navigationTitle("图书馆校园登录")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { model.clear() } } }
+        }
+        .interactiveDismissDisabled()
+    }
+
+    private func resetSelection() {
+        confirmation = nil
+        search = ""
+        mode = .book
+        seatMode = .number
     }
 
     private var isIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -212,7 +244,7 @@ struct LibraryView: View {
                     timeMenu("结束时间", selection: model.end, options: model.endTimes) { model.chooseEnd($0) }
                 }
                 Button("确认预约…", systemImage: "calendar.badge.plus") {
-                    if let booking = model.booking { confirmation = .reserve(booking) }
+                    if let booking = model.booking { confirm(.reserve(booking)) }
                 }
                 .disabled(model.booking == nil || model.isLoading || model.isWriting || model.isBookingAwaitingVerification)
                 if model.isBookingAwaitingVerification {
@@ -233,8 +265,8 @@ struct LibraryView: View {
                 Label(conflict, systemImage: "exclamationmark.circle")
             }
             let list = model.activeReservations
-            if list.isEmpty && model.reservationConflict == nil && model.reservationError == nil
-                && !model.isLoadingReservations && !model.isLoadingHistory {
+            if list.isEmpty && model.reservations != nil && model.history != nil
+                && model.reservationConflict == nil && model.reservationError == nil && model.historyError == nil {
                 Text("暂无进行中的预约。").foregroundStyle(.secondary)
             }
             let confirmedID = model.confirmedReservation?.id
@@ -246,7 +278,7 @@ struct LibraryView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if reservation.cancellable {
-                        Button("取消预约…", role: .destructive) { confirmation = .cancel(reservation) }
+                        Button("取消预约…", role: .destructive) { confirm(.cancel(reservation)) }
                             .disabled(model.isWriting)
                     }
                 }
@@ -299,15 +331,20 @@ struct LibraryView: View {
     }
 
     private var confirmationTitle: String {
-        if case .cancel = confirmation { return "取消这笔预约？" }
+        if case .cancel = confirmation?.action { return "取消这笔预约？" }
         return "提交座位预约？"
     }
 
-    private func submit(_ action: LibraryWrite) {
+    private func confirm(_ action: LibraryWrite) {
+        guard let sessionID = model.sessionID else { return }
+        confirmation = Confirmation(action: action, sessionID: sessionID)
+    }
+
+    private func submit(_ confirmation: Confirmation) {
         Task {
-            async let result: Void = model.perform(action)
-            mode = .reservations
-            await result
+            guard model.sessionID == confirmation.sessionID else { return }
+            await model.perform(confirmation.action)
+            if model.sessionID == confirmation.sessionID { mode = .reservations }
         }
     }
 
@@ -511,10 +548,12 @@ struct LibrarySeatMapGeometry {
 
 #if OFFLINE_UI_TESTING && targetEnvironment(simulator)
 struct LibraryMapTestFixture: View {
-    @State private var model = LibraryModel(enabled: true, repository: LibraryRepository(enabled: true) { request in
+    @State private var model = LibraryModel(repository: LibraryRepository { request in
         guard let url = request.url else { throw LibraryIssue.invalidResponse }
         let data: Any
         switch url.path {
+        case "/rest/ssoAuth":
+            data = ["token": "synthetic-map-seat"]
         case "/rest/v2/user":
             data = ["id": "map-fixture", "username": "map-fixture", "name": "合成测试"]
         case "/rest/v2/free/filters":
@@ -537,27 +576,42 @@ struct LibraryMapTestFixture: View {
         else { throw LibraryIssue.invalidResponse }
         let bytes = try JSONSerialization.data(withJSONObject: ["status": "success", "data": data])
         return (bytes, response)
-    })
+    }, loginService: MapFixtureLoginService())
+    @State private var account = SchoolAccountModel(vault: MapFixtureAccountVault())
     @State private var ready = false
 
     var body: some View {
         NavigationStack {
             if ready {
-                LibraryView(model: model)
+                LibraryView(model: model, openOfficial: {})
+                    .environment(account)
             } else {
                 ProgressView()
             }
         }
         .task {
-            do {
-                try await model.signIn(token: "synthetic-map", alreadySeatToken: true, remember: false)
-                await model.loadFilters()
-                if let room = model.rooms?.first { await model.selectRoom(room) }
-                ready = true
-            } catch {
-                return
-            }
+            account.restore()
+            model.start(account: account)
+            while model.isSigningIn && !Task.isCancelled { await Task.yield() }
+            await model.loadFilters()
+            if let room = model.rooms?.first { await model.selectRoom(room) }
+            ready = model.isAuthorized
         }
     }
 }
+
+@MainActor private struct MapFixtureLoginService: LibraryLoginService {
+    func begin() async -> Result<LibraryLogin, PocketIssue> {
+        .success(LibraryLogin(complete: { _, _ in .success("synthetic-map") }, cancel: {}, end: {}))
+    }
+}
+
+@MainActor private struct MapFixtureAccountVault: SchoolAccountVault {
+    func read() throws -> SchoolAccountRecord? {
+        SchoolAccountRecord(credential: SchoolAccountCredential(username: "map-fixture", password: "fixture"), version: "fixture")
+    }
+    func write(_ record: SchoolAccountRecord) throws {}
+    func delete() throws {}
+}
+
 #endif

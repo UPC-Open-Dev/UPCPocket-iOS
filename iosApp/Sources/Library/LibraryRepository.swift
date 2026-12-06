@@ -1,24 +1,15 @@
 import CryptoKit
 import Foundation
 
-enum LibraryAccess {
-    #if CAMPUS_LIBRARY_PILOT && targetEnvironment(simulator)
-    static let isEnabled = true
-    #else
-    static let isEnabled = false
-    #endif
-}
-
 enum LibraryIssue: LocalizedError, Equatable {
-    case disabled, signInRequired, accountChanged, invalidResponse, unavailable, selectionChanged
+    case signInRequired, accountChanged, invalidResponse, unavailable, selectionChanged
     case captchaRequired, writeUnknown, duplicateWrite, storage
     case rejected(String)
 
     var errorDescription: String? {
         switch self {
-        case .disabled: "此构建尚未开放图书馆预约。"
         case .signInRequired: "图书馆登录已失效，请重新登录。"
-        case .accountChanged: "本次登录与本机保存的图书馆账号不一致。请先退出，再切换账号。"
+        case .accountChanged: "图书馆登录与已保存的学校账号不一致，请使用本人账号。"
         case .invalidResponse: "无法确认图书馆返回的数据。"
         case .unavailable: "暂时无法连接图书馆座位系统。"
         case .selectionChanged: "座位或时段已变化，请重新选座。"
@@ -198,115 +189,47 @@ struct LibraryBooking: Hashable, Codable {
 
 
 @MainActor
-protocol LibraryServing {
-    func authenticate(_ token: String, alreadySeatToken: Bool) async throws -> LibrarySession
-    func filters(_ token: String) async throws -> LibraryFilters
-    func rooms(_ token: String, building: String, date: String) async throws -> [LibraryRoom]
-    func layout(_ token: String, room: String, date: String) async throws -> LibraryLayout
-    func startTimes(_ token: String, seat: String, date: String) async throws -> [LibraryTime]
-    func endTimes(_ token: String, seat: String, date: String, start: String) async throws -> [LibraryTime]
-    func reservations(_ token: String, timeout: TimeInterval) async throws -> [LibraryReservation]
-    func history(_ token: String, page: Int) async throws -> LibraryHistoryPage
-    func requiresCaptcha(_ token: String) async throws -> Bool
-    func reserve(_ session: LibrarySession, booking: LibraryBooking) async throws
-    func cancel(_ token: String, reservation: String) async throws
-}
+struct LibraryRepository {
+    typealias Transport = @MainActor (URLRequest) async throws -> (Data, HTTPURLResponse)
 
-extension LibraryServing {
-    func reservations(_ token: String) async throws -> [LibraryReservation] {
-        try await reservations(token, timeout: 20)
-    }
-}
-
-@MainActor
-private final class LibraryReadScope {
-    private var active = true
-    private weak var authorization: SchoolAccountAuthorizationToken?
-    private let requiresAuthorization: Bool
-    private var tokenDigest: SHA256.Digest?
-    var buildingIDs: Set<String> = []
-    var dates: Set<String> = []
-
-    init(authorization: SchoolAccountAuthorizationToken?) {
-        self.authorization = authorization
-        self.requiresAuthorization = authorization != nil
-    }
-    func reset() { tokenDigest = nil; buildingIDs = []; dates = [] }
-    func invalidate() { active = false; reset() }
-    func check() -> Bool {
-        guard active else { return false }
-        if requiresAuthorization && authorization?.isValid() != true { invalidate(); return false }
-        return true
-    }
-    func install(_ filters: LibraryFilters, token: String) throws {
-        try Task.checkCancellation()
-        guard check() else { throw LibraryIssue.selectionChanged }
-        let update = {
-            self.tokenDigest = SHA256.hash(data: Data(token.utf8))
-            self.buildingIDs = Set(filters.buildings.map(\.id))
-            self.dates = Set(filters.dates)
-        }
-        if requiresAuthorization {
-            guard let authorization, authorization.performIfValid(update) else {
-                invalidate(); throw LibraryIssue.selectionChanged
-            }
-        } else { update() }
-    }
-    func allows(_ method: String, _ path: [String], token: String) -> Bool {
-        guard check() else { return false }
-        if method == "POST" && path == ["rest", "ssoAuth"] { return true }
-        if method == "GET" && (path == ["rest", "v2", "user"] || path == ["rest", "v2", "free", "filters"]) { return true }
-        return method == "GET" && path.count == 6 && Array(path.prefix(4)) == ["rest", "v2", "room", "stats2"] &&
-            tokenDigest == SHA256.hash(data: Data(token.utf8)) && buildingIDs.contains(path[4]) && dates.contains(path[5])
-    }
-}
-
-@MainActor
-struct LibraryRepository: LibraryServing {
-    typealias Transport = (URLRequest) async throws -> (Data, HTTPURLResponse)
-
-    private let enabled: Bool
     private let transport: Transport
-    private let readScope: LibraryReadScope?
+    private let account: SchoolAccountAuthorizationToken?
+    private let page: SchoolAccountAuthorizationToken?
     private static let host = "libspace.upc.edu.cn"
     private static let limit = 2 * 1024 * 1024
     // Public request-signing configuration from libseat's client, also used by Android UpcLibrarySigning.
     private static let signingKey = SymmetricKey(data: Data([0x6c, 0x65, 0x6f, 0x73, 0x33, 0x63, 0x72, 0x33, 0x74]))
 
-    init(enabled: Bool = LibraryAccess.isEnabled, transport: Transport? = nil, readOnly: Bool = false,
-         authorization: SchoolAccountAuthorizationToken? = nil) {
-        self.enabled = enabled
-        self.transport = transport ?? Self.send
-        self.readScope = readOnly ? LibraryReadScope(authorization: authorization) : nil
+    init(transport: Transport? = nil) {
+        self.init(transport: transport ?? Self.send, account: nil, page: nil)
     }
 
-    func invalidateReadScope() { readScope?.invalidate() }
+    private init(transport: @escaping Transport, account: SchoolAccountAuthorizationToken?, page: SchoolAccountAuthorizationToken?) {
+        self.transport = transport
+        self.account = account
+        self.page = page
+    }
+
+    func scoped(account: SchoolAccountAuthorizationToken, page: SchoolAccountAuthorizationToken) -> Self {
+        Self(transport: transport, account: account, page: page)
+    }
+
+    private func checkAuthorization() throws {
+        try Task.checkCancellation()
+        guard account?.isValid() != false, page?.isValid() != false else { throw CancellationError() }
+    }
 
     func authenticate(_ token: String, alreadySeatToken: Bool) async throws -> LibrarySession {
-        try await authenticateReadOnly(token, alreadySeatToken: alreadySeatToken, isCurrent: { true })
-    }
-
-    func authenticateReadOnly(_ token: String, alreadySeatToken: Bool, isCurrent: () -> Bool) async throws -> LibrarySession {
-        readScope?.reset()
-        func checkCurrent() throws {
-            try Task.checkCancellation()
-            guard isCurrent() else { throw LibraryIssue.selectionChanged }
-        }
-        try checkCurrent()
-        if let readScope, !readScope.check() { throw LibraryIssue.selectionChanged }
         let seatToken: String
         if alreadySeatToken {
             seatToken = token
         } else {
             let body = try await request("POST", ["rest", "ssoAuth"], token: token, form: ["token": token])
-            try checkCurrent()
             seatToken = try Self.required(body as? [String: Any], "token")
         }
-        try checkCurrent()
         guard let user = try await request("GET", ["rest", "v2", "user"], token: seatToken) as? [String: Any] else {
             throw LibraryIssue.invalidResponse
         }
-        try checkCurrent()
         let username = try Self.required(user, "username")
         return LibrarySession(
             user: LibraryUser(id: try Self.required(user, "id"), username: username, name: Self.text(user["name"]) ?? username),
@@ -328,9 +251,7 @@ struct LibraryRepository: LibraryServing {
                                    name: try Self.required(entry as? [String: Any], "name"))
         }
         guard Set(parsed.map(\.id)).count == parsed.count else { throw LibraryIssue.invalidResponse }
-        let filters = LibraryFilters(dates: Array(Set(dates)).sorted(), buildings: parsed)
-        try readScope?.install(filters, token: token)
-        return filters
+        return LibraryFilters(dates: Array(Set(dates)).sorted(), buildings: parsed)
     }
 
     func rooms(_ token: String, building: String, date: String) async throws -> [LibraryRoom] {
@@ -378,7 +299,7 @@ struct LibraryRepository: LibraryServing {
         try Self.times(await request("GET", ["rest", "v2", "endTimesForSeat", seat, date, start], token: token), "endTimes")
     }
 
-    func reservations(_ token: String, timeout: TimeInterval) async throws -> [LibraryReservation] {
+    func reservations(_ token: String, timeout: TimeInterval = 20) async throws -> [LibraryReservation] {
         let body = try await request("GET", ["rest", "v2", "user", "reservations"], token: token,
                                      timeout: timeout, requiresData: true)
         if body is NSNull { return [] }
@@ -514,8 +435,7 @@ struct LibraryRepository: LibraryServing {
     private func request(_ method: String, _ path: [String], token: String, form: [String: String]? = nil,
                          tokenInQuery: Bool = true, query: [String: String] = [:], write: Bool = false,
                          timeout: TimeInterval = 20, requiresData: Bool = false) async throws -> Any {
-        guard enabled else { throw LibraryIssue.disabled }
-        if let readScope, !readScope.allows(method, path, token: token) { throw LibraryIssue.disabled }
+        try checkAuthorization()
         guard !token.isEmpty, token.utf8.count <= 4096,
               token.utf8.allSatisfy({ (33...126).contains($0) }),
               path.allSatisfy(Self.isPathComponent) else { throw LibraryIssue.invalidResponse }
@@ -544,21 +464,25 @@ struct LibraryRepository: LibraryServing {
 
         let (bytes, response): (Data, HTTPURLResponse)
         do {
-            (bytes, response) = try await transport(request)
+            if !write, let account, let page {
+                let prepared = request
+                (bytes, response) = try await account.authorizedRead {
+                    try await page.authorizedRead { try await transport(prepared) }
+                }
+            } else {
+                (bytes, response) = try await transport(request)
+            }
+            try checkAuthorization()
         } catch {
             if write { throw LibraryIssue.writeUnknown }
             if error is CancellationError { throw error }
             throw (error as? LibraryIssue) ?? LibraryIssue.unavailable
         }
-        if let readScope {
-            try Task.checkCancellation()
-            guard readScope.check() else { throw LibraryIssue.selectionChanged }
-        }
         if [401, 403].contains(response.statusCode) { throw LibraryIssue.signInRequired }
         guard (200..<300).contains(response.statusCode), bytes.count <= Self.limit else {
             throw write ? LibraryIssue.writeUnknown : LibraryIssue.unavailable
         }
-        let requireSuccess = readScope != nil && method == "POST" && path == ["rest", "ssoAuth"]
+        let requireSuccess = path == ["rest", "ssoAuth"]
         return try Self.parseEnvelope(bytes, write: write, requiresData: requiresData, requireExplicitSuccess: requireSuccess)
     }
 

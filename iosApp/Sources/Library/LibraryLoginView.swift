@@ -52,60 +52,6 @@ enum LibraryLoginPolicy {
     }
 }
 
-struct LibraryLoginView: View {
-    let model: LibraryModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var remember = false
-    @State private var error: String?
-    @State private var page = UUID()
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Toggle("在此设备上记住图书馆登录", isOn: $remember)
-                    .padding()
-                    .disabled(model.isSigningIn)
-                if let error {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(error).font(.subheadline)
-                        Button("重新打开登录页") {
-                            self.error = nil
-                            page = UUID()
-                        }
-                    }
-                    .padding()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                LibraryLoginWebView(failed: { error = $0 }) { token, alreadySeatToken in
-                    let remember = remember
-                    Task {
-                        do {
-                            try await model.signIn(token: token, alreadySeatToken: alreadySeatToken, remember: remember)
-                            dismiss()
-                        } catch {
-                            self.error = error.localizedDescription
-                        }
-                    }
-                }
-                .id(page)
-                .overlay {
-                    if model.isSigningIn {
-                        VerificationOverlay(title: "正在验证图书馆账号")
-                    }
-                }
-            }
-            .navigationTitle("图书馆校园登录")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }.disabled(model.isSigningIn)
-                }
-            }
-        }
-        .interactiveDismissDisabled(model.isSigningIn)
-    }
-}
-
 struct LibraryLoginWebView: UIViewRepresentable {
     let failed: @MainActor (String) -> Void
     let token: @MainActor (String, Bool) -> Void
