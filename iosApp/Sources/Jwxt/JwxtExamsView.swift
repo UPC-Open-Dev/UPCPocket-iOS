@@ -34,14 +34,14 @@ struct JwxtExamsView: View {
 
     private var sections: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(ExamSection.allCases) { section in
                     Button {
                         Task { await model.open(section) }
                     } label: {
                         Text(section.rawValue)
                             .font(.subheadline.weight(model.section == section ? .semibold : .regular))
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, 8)
                             .frame(minHeight: 44)
                             .background(model.section == section ? Color.accentColor.opacity(0.16) : Color.clear, in: Capsule())
                     }
