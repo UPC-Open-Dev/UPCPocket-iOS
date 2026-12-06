@@ -131,18 +131,21 @@ final class PowerModel {
     private(set) var lastRoom: String
     @ObservationIgnored private let storage: any PowerStorage
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let diagnostics: DiagnosticSettingsModel?
     @ObservationIgnored private var generation = UUID()
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, diagnostics: DiagnosticSettingsModel? = nil) {
         self.storage = SharedPowerStorage()
         self.defaults = defaults
+        self.diagnostics = diagnostics
         self.lastBuilding = defaults.string(forKey: Self.lastBuildingKey) ?? ""
         self.lastRoom = defaults.string(forKey: Self.lastRoomKey) ?? ""
     }
 
-    init(storage: any PowerStorage, defaults: UserDefaults = .standard) {
+    init(storage: any PowerStorage, defaults: UserDefaults = .standard, diagnostics: DiagnosticSettingsModel? = nil) {
         self.storage = storage
         self.defaults = defaults
+        self.diagnostics = diagnostics
         self.lastBuilding = defaults.string(forKey: Self.lastBuildingKey) ?? ""
         self.lastRoom = defaults.string(forKey: Self.lastRoomKey) ?? ""
     }
@@ -210,14 +213,23 @@ final class PowerModel {
                 queryIssue = nil
                 issue = nil
                 saveSelection(building: reading.building, room: reading.room)
+                diagnostics?.record(module: .power, action: .queryComplete, result: .ok)
             } else if !output.candidates.isEmpty {
                 candidates = output.candidates
                 queryIssue = "匹配到多个房间，请选择具体房间继续查询。"
+                diagnostics?.record(module: .power, action: .queryComplete, result: .partial, itemCount: output.candidates.count)
             } else {
                 queryIssue = "未查到该房间电量记录，请核对楼栋与房间号。"
+                diagnostics?.record(module: .power, action: .queryComplete, result: .ok, reason: .empty)
             }
         case .failure(let error):
             queryIssue = error == .invalidInput ? "请选择楼栋并填写房间号。" : error.detail
+            diagnostics?.record(
+                module: .power,
+                action: .queryFail,
+                result: error == .timeout ? .timeout : .fail,
+                reason: DiagnosticReason(issue: error)
+            )
         }
     }
 

@@ -78,3 +78,9 @@ iOS 版包含独立 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.wid
 - **本周课表**：支持桌面大/超大号组件，展示本周日至周六七天课程概览。
 
 主 App 启动、前后台切换以及课表、导入课表、配色或账号状态变化时，会将本周日至下周六共 14 天只读快照写入 App Group 容器（`group.com.upcpocket.ios`，或按实际 `UPCPocketAppGroupIdentifier` / 主包 Bundle ID 推导）中的 `Library/Application Support/UPCPocketWidget/timetable-widget-v1.json`。点按组件通过 `upcpocket://timetable?day=YYYY-MM-DD` 打开对应日期课表，未配置账号时通过 `upcpocket://account` 前往「学校账号」。换号或删除保存账号时会立即清除已缓存的校园课表组件快照；无 App Group 授权侧载或改用其他 Bundle ID 时会跳过容器写入并保留缺省引导提示。 [Widget 桥接实现](Sources/TimetableWidgetBridge.swift) · [Widget 扩展入口](Widgets/UPCPocketWidgets.swift)
+
+## 首页个性化、外观与本机诊断
+
+- **首页设置**（设置 → 首页设置）：支持控制「时段横幅」开关（启用全局背景图时自动隐藏插画头图）、「座右铭」开关及模式切换（随农历/公历节日与早晚时段变化的每日诗句，或最多 60 字的自定义座右铭）、「首页纪念日」（上海日历日期与倒计时/正计时显示），以及四个首页模块（今日日程、校园账户、常用服务、教学周）的显隐开关、顺序调整和首页顶部快速排序模式。 [首页偏好模型](Sources/HomePreferences.swift) · [节日诗词表](Sources/HomeHeroPoems.swift)
+- **自定义外观与背景**（设置 → 外观）：除浅/深色、轻量玻璃/质感与 8 组强调色外，支持「取色卡」模式（系统色板、HEX 输入、12 色快捷色卡与从背景图自动提取配色），以及通过系统 `PhotosPicker` 免权限选取「全局背景」与「校园卡背景」（下采样存放在应用私有目录、排除系统备份并支持 15%–90% 可见度调节）。 [外观模型](Sources/AppearanceModel.swift) · [背景存储](Sources/CustomBackgroundStore.swift)
+- **关于与本机脱敏诊断**（设置 → 关于 UPC Pocket）：汇总使用指南、数据边界与随包开源许可全文查看；提供默认关闭的本机诊断记录开关，仅存储固定枚举状态码与耗时/计数（最多 24 小时 / 1 MiB），不含 URL、Cookie、账号、正文或报错原文，可在应用内预览或导出文本报告，换号/删号或关闭开关时立即清空。 [诊断存储](Sources/Diagnostics/DiagnosticStore.swift) · [关于页](Sources/AboutSettingsView.swift)

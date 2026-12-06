@@ -1,0 +1,494 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+
+struct AppearanceSettingsView: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var pickedGlobalItem: PhotosPickerItem?
+    @State private var pickedCardItem: PhotosPickerItem?
+    @State private var pickerReadError: String?
+    @State private var cardPickerReadError: String?
+    @State private var hexInput = ""
+    @State private var hexValidationError: String?
+
+    var body: some View {
+        PageScroll(maxWidth: 680) {
+            VStack(alignment: .leading, spacing: 14) {
+                previewCard
+                displayAndSurfaceCard
+                accentColorCard
+                customBackgroundCard
+                timetablePaletteCard
+            }
+        }
+        .navigationTitle("外观")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            hexInput = appearance.customAccentHex
+        }
+        .onChange(of: appearance.customAccentHex) { _, updated in
+            if hexValidationError == nil {
+                hexInput = updated
+            }
+        }
+        .onChange(of: pickedGlobalItem) { _, item in
+            guard let item else { return }
+            pickedGlobalItem = nil
+            pickerReadError = nil
+            Task {
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self) {
+                        await appearance.importBackground(data: data, slot: .global)
+                        if appearance.backgroundError == nil {
+                            PocketHaptics.success()
+                        } else {
+                            PocketHaptics.warning()
+                        }
+                    } else {
+                        pickerReadError = "无法读取所选图片，请换一张重试"
+                        PocketHaptics.warning()
+                    }
+                } catch {
+                    pickerReadError = "无法读取所选图片，请换一张重试"
+                    PocketHaptics.warning()
+                }
+            }
+        }
+        .onChange(of: pickedCardItem) { _, item in
+            guard let item else { return }
+            pickedCardItem = nil
+            cardPickerReadError = nil
+            Task {
+                do {
+                    if let data = try await item.loadTransferable(type: Data.self) {
+                        await appearance.importBackground(data: data, slot: .campusCard)
+                        if appearance.cardBackgroundError == nil {
+                            PocketHaptics.success()
+                        } else {
+                            PocketHaptics.warning()
+                        }
+                    } else {
+                        cardPickerReadError = "无法读取所选图片，请换一张重试"
+                        PocketHaptics.warning()
+                    }
+                } catch {
+                    cardPickerReadError = "无法读取所选图片，请换一张重试"
+                    PocketHaptics.warning()
+                }
+            }
+        }
+    }
+
+    private var previewCard: some View {
+        let accent = appearance.resolvedAccentColor
+        let tintShape = RoundedRectangle(cornerRadius: 20)
+        return ZStack(alignment: .bottomLeading) {
+            PocketStyle.background
+            if let bg = appearance.customBackgroundImage {
+                GeometryReader { proxy in
+                    Image(uiImage: bg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .opacity(appearance.customBackgroundOpacity)
+                }
+                .overlay {
+                    (scheme == .dark ? Color.black : PocketStyle.background).opacity(0.32)
+                }
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Circle().fill(accent).frame(width: 10, height: 10)
+                    Text("实时预览")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(appearance.surface.title)
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(accent.opacity(0.16), in: Capsule())
+                        .foregroundStyle(accent)
+                }
+                HStack(spacing: 10) {
+                    PocketIconBadge(icon: "sparkles", tint: accent, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("UPC Pocket").font(.subheadline.weight(.semibold))
+                        Text("当前配色、材质与背景效果").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 16), fallback: .card, usesGlass: true))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08))
+                }
+            }
+            .padding(14)
+        }
+        .frame(height: 126)
+        .clipShape(tintShape)
+        .overlay { tintShape.strokeBorder(Color.primary.opacity(0.08)) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("外观效果实时预览")
+    }
+
+    private var displayAndSurfaceCard: some View {
+        @Bindable var settings = appearance
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 14) {
+                sectionTitle("显示模式", icon: "circle.lefthalf.filled", color: appearance.resolvedAccentColor)
+                Picker("显示模式", selection: $settings.mode) {
+                    ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+
+                Divider()
+
+                sectionTitle("表面样式", icon: "square.on.square", color: appearance.resolvedAccentColor)
+                Picker("表面样式", selection: $settings.surface) {
+                    ForEach(AppearanceSurface.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+
+                if reduceTransparency && appearance.surface == .glass {
+                    Text("已按系统「减弱透明度」辅助设置自动使用实色卡片背景。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var accentColorCard: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+        let colorPickerBinding = Binding<Color>(
+            get: { AppearanceAccentHelper.rawColor(hex: appearance.customAccentHex) },
+            set: { newColor in
+                if let hex = AppearanceAccentHelper.hexString(from: newColor) {
+                    appearance.customAccentHex = hex
+                    hexInput = hex
+                    hexValidationError = nil
+                }
+            }
+        )
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    sectionTitle("强调色", icon: "paintpalette", color: appearance.resolvedAccentColor)
+                    Spacer()
+                    if appearance.accent == .custom {
+                        Text(appearance.customAccentHex)
+                            .font(.caption.monospaced().weight(.semibold))
+                            .foregroundStyle(appearance.resolvedAccentColor)
+                    }
+                }
+
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(AppearanceAccent.allCases) { item in
+                        let selected = appearance.accent == item
+                        let previewColor = item == .custom
+                            ? AppearanceAccentHelper.adaptiveAccentColor(hex: appearance.customAccentHex)
+                            : item.color
+                        Button {
+                            PocketHaptics.selection()
+                            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                                appearance.accent = item
+                            }
+                        } label: {
+                            VStack(spacing: 6) {
+                                ZStack {
+                                    Circle()
+                                        .fill(previewColor)
+                                        .frame(width: 32, height: 32)
+                                    if item == .custom {
+                                        Circle()
+                                            .strokeBorder(.white.opacity(0.65), lineWidth: 1.5)
+                                            .frame(width: 24, height: 24)
+                                    }
+                                    if selected {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.white)
+                                    }
+                                }
+                                Text(item.title)
+                                    .font(.caption.weight(selected ? .semibold : .regular))
+                                    .foregroundStyle(selected ? appearance.resolvedAccentColor : .secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(
+                                selected ? previewColor.opacity(0.12) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 12)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(selected ? previewColor.opacity(0.50) : Color.primary.opacity(0.06))
+                            }
+                        }
+                        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.95))
+                        .accessibilityLabel("强调色 \(item.title)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+
+                if appearance.accent == .custom {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 12) {
+                        ColorPicker("自定义强调色", selection: colorPickerBinding, supportsOpacity: false)
+                            .font(.subheadline.weight(.medium))
+
+                        HStack(spacing: 8) {
+                            TextField("#1A73E8", text: $hexInput)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .font(.body.monospaced())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                                .onSubmit(applyHexInput)
+                            Button("应用", action: applyHexInput)
+                                .buttonStyle(.borderedProminent)
+                        }
+                        if let hexValidationError {
+                            Text(hexValidationError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("快捷色卡")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 6), spacing: 8) {
+                                ForEach(AppearanceAccentHelper.curatedHexes, id: \.self) { hex in
+                                    swatchDot(hex: hex)
+                                }
+                            }
+                        }
+
+                        if !appearance.extractedBackgroundHexes.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("从背景图取色")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 12) {
+                                    ForEach(appearance.extractedBackgroundHexes, id: \.self) { hex in
+                                        swatchDot(hex: hex)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+        }
+    }
+
+    private func swatchDot(hex: String) -> some View {
+        let selected = appearance.customAccentHex.caseInsensitiveCompare(hex) == .orderedSame
+        let color = AppearanceAccentHelper.rawColor(hex: hex)
+        return Button {
+            PocketHaptics.selection()
+            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                appearance.customAccentHex = hex
+                hexInput = hex
+                hexValidationError = nil
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(color)
+                    .frame(width: 30, height: 30)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .overlay {
+                Circle()
+                    .strokeBorder(selected ? Color.primary : Color.primary.opacity(0.15), lineWidth: selected ? 2 : 1)
+            }
+        }
+        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.92))
+        .accessibilityLabel("色卡 \(hex)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func applyHexInput() {
+        guard let normalized = AppearanceAccentHelper.normalizeHex(hexInput) else {
+            hexValidationError = "请输入 6 位色值，例如 #1A73E8"
+            PocketHaptics.warning()
+            return
+        }
+        hexValidationError = nil
+        hexInput = normalized
+        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+            appearance.customAccentHex = normalized
+        }
+        PocketHaptics.success()
+    }
+
+    private var customBackgroundCard: some View {
+        @Bindable var settings = appearance
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 16) {
+                sectionTitle("自定义背景", icon: "photo.on.rectangle", color: appearance.resolvedAccentColor)
+
+                backgroundSlotSection(
+                    title: "全局背景",
+                    subtitle: "作用于全应用页面底图（启用后首页将自动隐藏插画头图，仅通过系统相册选取）",
+                    badgeTitle: "已启用全局背景",
+                    image: appearance.customBackgroundImage,
+                    isImporting: appearance.isImportingBackground,
+                    opacity: $settings.customBackgroundOpacity,
+                    errorMessage: pickerReadError ?? appearance.backgroundError,
+                    pickerItem: $pickedGlobalItem,
+                    clearAction: {
+                        pickerReadError = nil
+                        Task { await appearance.clearBackground(slot: .global) }
+                    }
+                )
+
+                Divider()
+
+                backgroundSlotSection(
+                    title: "校园卡背景",
+                    subtitle: "作用于校园卡余额主卡片内部背景",
+                    badgeTitle: "已启用校园卡背景",
+                    image: appearance.customCardBackgroundImage,
+                    isImporting: appearance.isImportingCardBackground,
+                    opacity: $settings.customCardBackgroundOpacity,
+                    errorMessage: cardPickerReadError ?? appearance.cardBackgroundError,
+                    pickerItem: $pickedCardItem,
+                    clearAction: {
+                        cardPickerReadError = nil
+                        Task { await appearance.clearBackground(slot: .campusCard) }
+                    }
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func backgroundSlotSection(
+        title: String,
+        subtitle: String,
+        badgeTitle: String,
+        image: UIImage?,
+        isImporting: Bool,
+        opacity: Binding<Double>,
+        errorMessage: String?,
+        pickerItem: Binding<PhotosPickerItem?>,
+        clearAction: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+
+            if let image {
+                let shape = RoundedRectangle(cornerRadius: 14)
+                ZStack(alignment: .bottomLeading) {
+                    PocketStyle.card
+                    GeometryReader { proxy in
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .clipped()
+                            .opacity(opacity.wrappedValue)
+                    }
+                    Text(badgeTitle)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(8)
+                }
+                .frame(height: 128)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(Color.primary.opacity(0.10)) }
+
+                VStack(spacing: 4) {
+                    HStack {
+                        Text("背景可见度").font(.subheadline)
+                        Spacer()
+                        Text("\(Int((opacity.wrappedValue * 100).rounded()))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: opacity,
+                        in: AppearanceModel.minCustomBackgroundOpacity...AppearanceModel.maxCustomBackgroundOpacity
+                    )
+                }
+            }
+
+            HStack(spacing: 10) {
+                PhotosPicker(selection: pickerItem, matching: .images, photoLibrary: .shared()) {
+                    HStack(spacing: 6) {
+                        if isImporting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "photo")
+                        }
+                        Text(image == nil ? "选择图片" : "更换图片")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isImporting)
+
+                if image != nil {
+                    Button("恢复默认", role: .destructive, action: clearAction)
+                        .buttonStyle(.bordered)
+                        .disabled(isImporting)
+                }
+            }
+
+            if let errorMessage, !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var timetablePaletteCard: some View {
+        @Bindable var settings = appearance
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionTitle("课表配色", icon: "square.grid.2x2", color: appearance.resolvedAccentColor)
+                Picker("课表配色", selection: $settings.palette) {
+                    ForEach(AppearancePalette.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                HStack(spacing: 4) {
+                    let colors = appearance.palette.colors
+                    ForEach(colors.indices, id: \.self) { index in
+                        Capsule().fill(colors[index]).frame(height: 8)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            PocketIconBadge(icon: icon, tint: color, size: 32)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+}

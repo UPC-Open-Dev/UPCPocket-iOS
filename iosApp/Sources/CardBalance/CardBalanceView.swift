@@ -2,6 +2,10 @@ import Charts
 import SwiftUI
 
 struct CardBalanceView: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(SchoolAccountModel.self) private var account
     let model: CardBalanceModel
     let openAccount: () -> Void
@@ -53,51 +57,75 @@ struct CardBalanceView: View {
     }
 
     private var heroCard: some View {
-        PocketCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 10) {
-                    PocketIconBadge(icon: "creditcard.fill", tint: .blue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("校园卡总余额").font(.headline)
-                        Text("校方直连查询 · 仅含真实快照")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+        let shape = RoundedRectangle(cornerRadius: 22)
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                PocketIconBadge(icon: "creditcard.fill", tint: appearance.resolvedAccentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("校园卡总余额").font(.headline)
+                    Text("校方直连查询 · 仅含真实快照")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
+                Spacer()
+            }
 
-                switch model.gate {
-                case .ready:
-                    readyBalanceBody
-                case .loading:
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("正在读取学校账号状态…").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                case .missing:
-                    gatePrompt(
-                        title: "需先保存学校账号",
-                        detail: "校园卡余额查询会使用设置中保存的本人学号。保存后即可一键刷新余额并记录变化曲线。"
-                    )
-                case .invalidStudentID:
-                    gatePrompt(
-                        title: "账号格式不适用于一卡通查询",
-                        detail: "当前保存的账号用户名不符合学号格式，可到学校账号设置核对，或前往官网查询。"
-                    )
-                case .corrupted, .unavailable:
-                    gatePrompt(
-                        title: "学校账号当前不可用",
-                        detail: "请先在学校账号设置中确认或恢复钥匙串访问，也可直接打开校园卡官网。"
-                    )
+            switch model.gate {
+            case .ready:
+                readyBalanceBody
+            case .loading:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在读取学校账号状态…").font(.subheadline).foregroundStyle(.secondary)
                 }
+            case .missing:
+                gatePrompt(
+                    title: "需先保存学校账号",
+                    detail: "校园卡余额查询会使用设置中保存的本人学号。保存后即可一键刷新余额并记录变化曲线。"
+                )
+            case .invalidStudentID:
+                gatePrompt(
+                    title: "账号格式不适用于一卡通查询",
+                    detail: "当前保存的账号用户名不符合学号格式，可到学校账号设置核对，或前往官网查询。"
+                )
+            case .corrupted, .unavailable:
+                gatePrompt(
+                    title: "学校账号当前不可用",
+                    detail: "请先在学校账号设置中确认或恢复钥匙串访问，也可直接打开校园卡官网。"
+                )
+            }
 
-                if let issue = model.issue {
-                    Text(issue)
-                        .font(.subheadline)
-                        .foregroundStyle(.red)
-                }
+            if let issue = model.issue {
+                Text(issue)
+                    .font(.subheadline)
+                    .foregroundStyle(.red)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .modifier(PocketSurface(shape: shape, fallback: .card, usesGlass: true))
+        .background {
+            if let bg = appearance.customCardBackgroundImage {
+                GeometryReader { proxy in
+                    Image(uiImage: bg)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                        .opacity(appearance.customCardBackgroundOpacity)
+                }
+                .overlay {
+                    let scrimColor = scheme == .dark ? Color.black : PocketStyle.card
+                    let scrimOpacity = scheme == .dark
+                        ? (reduceTransparency ? 0.56 : 0.34)
+                        : (reduceTransparency ? 0.60 : 0.36)
+                    scrimColor.opacity(scrimOpacity)
+                }
+                .clipShape(shape)
+            }
+        }
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
+        .shadow(color: .black.opacity(scheme == .dark ? 0.14 : 0.06), radius: 12, x: 0, y: 4)
     }
 
     @ViewBuilder
@@ -107,6 +135,7 @@ struct CardBalanceView: View {
                 Text("¥\(snap.totalBalanceText)")
                     .font(.system(size: 36, weight: .bold, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
 
                 GeometryReader { proxy in
                     let totalWidth = max(1, proxy.size.width)
@@ -118,6 +147,7 @@ struct CardBalanceView: View {
                         RoundedRectangle(cornerRadius: 4)
                             .fill(Color.teal.opacity(0.65))
                     }
+                    .animation(PocketMotion.animation(PocketMotion.snappy, reduceMotion: reduceMotion), value: snap.mainRatio)
                 }
                 .frame(height: 8)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -144,6 +174,7 @@ struct CardBalanceView: View {
 
         HStack(spacing: 10) {
             Button {
+                PocketHaptics.impactLight()
                 Task { await model.refresh(account: account) }
             } label: {
                 HStack {

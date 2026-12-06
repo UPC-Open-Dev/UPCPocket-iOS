@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FocusView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: LocalPlanner
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("focus.nextPhase") private var phase: FocusPhase = .work
@@ -36,9 +37,10 @@ struct FocusView: View {
                         let seconds = timer == nil ? minutes * 60 : model.remaining(now: context.date)
                         dial(label: timer == nil ? "下一个：\(activePhase.label)" : activePhase.label,
                              seconds: seconds, total: minutes * 60,
-                             color: activePhase == .work ? appearance.accent.color : .teal,
+                             color: activePhase == .work ? appearance.resolvedAccentColor : .teal,
                              tag: (timer == nil ? model.selectedTagName : timer?.tagName) ?? "未分类")
                         Button {
+                            PocketHaptics.impactLight()
                             if let timer {
                                 if timer.pausedSeconds != nil { model.resume() } else { model.pause() }
                             } else {
@@ -52,7 +54,7 @@ struct FocusView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
-                        .tint(appearance.accent.selection)
+                        .tint(appearance.resolvedSelectionColor)
                         .disabled(model.storageIssue != nil)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
@@ -164,16 +166,19 @@ struct FocusView: View {
 
     @ViewBuilder private var timerActions: some View {
         Button {
+            PocketHaptics.selection()
             model.skipFocus(workMinutes: workMinutes, restMinutes: restMinutes)
         } label: {
             Label("跳过", systemImage: "forward.end.fill").frame(maxWidth: .infinity)
         }
         Button {
+            PocketHaptics.selection()
             model.extendFocus()
         } label: {
             Text("+5 分钟").frame(maxWidth: .infinity)
         }
         Button {
+            PocketHaptics.warning()
             if let current = model.timer { phase = current.phase == .work ? .rest : .work }
             model.stopFocus()
         } label: {
@@ -214,11 +219,13 @@ struct FocusView: View {
                     .trim(from: 0, to: CGFloat(progress))
                     .stroke(color.gradient, style: StrokeStyle(lineWidth: 14, lineCap: .round))
                     .rotationEffect(.degrees(-90))
+                    .animation(PocketMotion.animation(PocketMotion.snappy, reduceMotion: reduceMotion), value: progress)
             }
             VStack(spacing: 6) {
                 Text(label).font(.headline).foregroundStyle(color)
                 Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
                     .font(.system(size: 44, weight: .bold).monospacedDigit())
+                    .contentTransition(.numericText(countsDown: true))
                 Text(tag).font(.subheadline).foregroundStyle(.secondary)
             }
         }

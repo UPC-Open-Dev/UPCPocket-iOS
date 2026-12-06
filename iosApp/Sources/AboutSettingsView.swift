@@ -1,0 +1,427 @@
+import SwiftUI
+
+struct AboutSettingsView: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.diagnostics) private var diagnostics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var previewReport: DiagnosticPreviewItem?
+    @State private var exportedFile: DiagnosticExportItem?
+    @State private var diagnosticBusy = false
+    @State private var diagnosticNotice: String?
+
+    private var appVersionText: String {
+        let info = Bundle.main.infoDictionary
+        let short = (info?["CFBundleShortVersionString"] as? String) ?? "1.2"
+        let build = (info?["CFBundleVersion"] as? String) ?? "1"
+        return "\(short) (\(build))"
+    }
+
+    var body: some View {
+        PageScroll(maxWidth: 680) {
+            VStack(alignment: .leading, spacing: 14) {
+                heroCard
+                usageGuideCard
+                capabilitiesCard
+                privacyCard
+                diagnosticsCard
+                sourcesAndBoundariesCard
+                openSourceCard
+            }
+        }
+        .navigationTitle("关于 UPC Pocket")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $previewReport) { item in
+            DiagnosticReportPreviewSheet(text: item.text)
+        }
+        .sheet(item: $exportedFile) { item in
+            DiagnosticExportShareSheet(fileURL: item.url)
+        }
+        .task {
+            await diagnostics.refreshCount()
+        }
+    }
+
+    private var heroCard: some View {
+        let accent = appearance.resolvedAccentColor
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    PocketIconBadge(icon: "graduationcap.fill", tint: accent, size: 46)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("UPC Pocket")
+                            .font(.title3.weight(.bold))
+                        Text("中国石油大学（华东）非官方校园工具")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                HStack(spacing: 8) {
+                    infoPill("版本 \(appVersionText)", tint: accent)
+                    infoPill("iPhone · iPad", tint: .teal)
+                }
+            }
+        }
+    }
+
+    private var usageGuideCard: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
+                bullet("学校账号：在设置首项保存学号与密码；首次或改密、换号后请重新同步课表。")
+                bullet("课表与导入：支持学期选周与文件/粘贴导入，点按课程可查看教室、教师及单双周安排；遇到校方验证可切至校方网页继续。")
+                bullet("桌面组件：支持「今日课表」（含锁屏矩形/行内组件）、「今明课表」与「本周课表」，点按组件可直接跳至对应日期课表。")
+                bullet("常用查询：校园卡余额与唐岛湾宿舍电量均按需请求校方页面，空闲教室与图书馆三馆区预约沿用校方实时协议。")
+            }
+        }
+    }
+
+    private var capabilitiesCard: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader("当前可用能力", icon: "checkmark.seal", color: .teal)
+                bullet("首页个性化：支持模块显示与排序、时段校园横幅、节日诗词或自定义座右铭、纪念日计时及隐私遮罩。")
+                bullet("外观与背景：支持浅/深色、轻量玻璃/质感表面、8 组强调色与取色卡、全局及校园卡背景图与透明度。")
+                bullet("课表与成绩：离线学期缓存、WidgetKit 14 天只读快照、AES-GCM 加密成绩离线快照与培养方案学分进度。")
+                bullet("校园日常：本机待办与一次性提醒、番茄钟与统计、e站通三栏一体化、教务查询、离线校园地图、卓越楼平面图、通讯录与教师名录。")
+            }
+        }
+    }
+
+    private var privacyCard: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader("数据与隐私", icon: "lock.shield", color: .indigo)
+                bullet("学校账号保存在系统钥匙串并标记仅本机可用，不参与系统备份；切换、改密或删除账号后会立即清理各个人业务缓存。")
+                bullet("成绩离线快照使用 AES-GCM 与钥匙串随机密钥加密；背景图、个人日程与课表快照仅保存在本机沙盒。")
+                bullet("所有请求直连校方官方服务，不经由任何第三方统计、遥测或代理服务器。")
+                bullet("本 App 无后台自动轮询、无自动抢课/自动签到。")
+            }
+        }
+    }
+
+    private var diagnosticsCard: some View {
+        let accent = appearance.resolvedAccentColor
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionHeader("本机脱敏诊断", icon: "waveform.path.ecg", color: accent)
+
+                Toggle(isOn: Binding(
+                    get: { diagnostics.enabled },
+                    set: { value in
+                        diagnosticBusy = true
+                        diagnosticNotice = nil
+                        Task {
+                            await diagnostics.setEnabled(value)
+                            diagnosticBusy = false
+                            PocketHaptics.selection()
+                        }
+                    }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("启用本机诊断记录").font(.subheadline.weight(.semibold))
+                        Text("默认关闭。仅保存固定枚举操作状态码，不包含 URL、Cookie、正文、账号、课表或报错原文。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(diagnostics.busy || diagnosticBusy)
+                .tint(accent)
+
+                HStack {
+                    Text(diagnostics.enabled ? "记录已开启（最多保留 24 小时 / 1 MiB）" : "记录已关闭")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("已记录 \(diagnostics.recordCount) 条")
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                if let message = diagnosticNotice ?? diagnostics.message {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        diagnosticBusy = true
+                        diagnosticNotice = nil
+                        Task {
+                            let text = await diagnostics.buildSanitizedReport()
+                            diagnosticBusy = false
+                            if let text {
+                                previewReport = DiagnosticPreviewItem(text: text)
+                            } else {
+                                diagnosticNotice = "当前没有可预览的诊断记录。"
+                                PocketHaptics.warning()
+                            }
+                        }
+                    } label: {
+                        Text("预览报告")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(diagnosticBusy || diagnostics.busy || diagnostics.recordCount == 0)
+
+                    Button {
+                        diagnosticBusy = true
+                        diagnosticNotice = nil
+                        Task {
+                            let url = await diagnostics.exportReportFile()
+                            diagnosticBusy = false
+                            if let url {
+                                exportedFile = DiagnosticExportItem(url: url)
+                                PocketHaptics.success()
+                            } else {
+                                diagnosticNotice = "当前没有可导出的诊断记录。"
+                                PocketHaptics.warning()
+                            }
+                        }
+                    } label: {
+                        Text("导出分享")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(diagnosticBusy || diagnostics.busy || diagnostics.recordCount == 0)
+
+                    Button("清除", role: .destructive) {
+                        diagnosticBusy = true
+                        diagnosticNotice = nil
+                        Task {
+                            await diagnostics.clearNow()
+                            diagnosticBusy = false
+                            PocketHaptics.selection()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(diagnosticBusy || diagnostics.busy)
+                }
+            }
+        }
+    }
+
+    private var sourcesAndBoundariesCard: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader("数据来源与使用边界", icon: "exclamationmark.triangle", color: .orange)
+                bullet("校方服务：课表、成绩、教务、空闲教室、一卡通余额、唐岛湾电费与图书馆座位均由校方接口提供；网络波动或验证码策略变化时请以校方网页为准。")
+                bullet("古镇口西区电费通过 HTTPS 风险提示后在系统 Safari 打开学校官方页面，仅在本人确认后由浏览器提交学号。")
+                bullet("培养方案进度仅根据随包公开培养方案 JSON 与本机成绩快照本地估算，不作为官方毕业资格审核依据。")
+            }
+        }
+    }
+
+    private var openSourceCard: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 10) {
+                sectionHeader("开源与致谢", icon: "chevron.left.forwardslash.chevron.right", color: .purple)
+                Text("本项目遵循 AGPL-3.0-only 开源许可；设计、协议与离线资源借鉴自上游 ZZUPocket（MIT）及 UPC Pocket Android 主线实现。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                Divider()
+
+                Link(destination: URL(string: "https://github.com/UPC-Open-Dev/UPCPocket-iOS")!) {
+                    linkRow("UPCPocket-iOS 仓库", icon: "link")
+                }
+                Link(destination: URL(string: "https://github.com/dlam12138/UPCPocket")!) {
+                    linkRow("UPC Pocket Android 原版", icon: "link")
+                }
+                Link(destination: URL(string: "https://github.com/3beuml/ZZUPocket")!) {
+                    linkRow("上游参考 ZZUPocket (MIT)", icon: "link")
+                }
+
+                Divider()
+
+                NavigationLink {
+                    OpenSourceLicensesView()
+                } label: {
+                    HStack {
+                        Label("随包开源许可证文本", systemImage: "doc.text")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func sectionHeader(_ title: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            PocketIconBadge(icon: icon, tint: color, size: 32)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private func infoPill(_ title: String, tint: Color) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.14), in: Capsule())
+            .foregroundStyle(tint)
+    }
+
+    private func bullet(_ text: String) -> some View {
+        Text("· \(text)")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    private func linkRow(_ title: String, icon: String) -> some View {
+        HStack {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.medium))
+            Spacer()
+            Image(systemName: "arrow.up.right.square")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct DiagnosticPreviewItem: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+private struct DiagnosticExportItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct DiagnosticReportPreviewSheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("以下报告已脱敏，不含账号、学号、密码、URL、网页正文、课表名称或系统报错原文：")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(text)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .padding()
+            }
+            .navigationTitle("脱敏诊断报告")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(copied ? "已复制" : "复制") {
+                        UIPasteboard.general.string = text
+                        copied = true
+                        PocketHaptics.success()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct DiagnosticExportShareSheet: View {
+    let fileURL: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            PageScroll(maxWidth: 520) {
+                PocketCard {
+                    VStack(alignment: .leading, spacing: 14) {
+                        PocketIconBadge(icon: "doc.zipper", tint: .blue, size: 42)
+                        Text("脱敏诊断报告已就绪").font(.headline)
+                        Text("文件：\(fileURL.lastPathComponent)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                        Text("报告仅包含应用/系统元信息与固定枚举状态码，可在系统分享前再次核对内容。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        ShareLink(item: fileURL) {
+                            Label("分享诊断报告", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .navigationTitle("导出诊断报告")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct OpenSourceLicensesView: View {
+    private struct BundleLicense: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let content: String
+    }
+
+    private var entries: [BundleLicense] {
+        let specs: [(title: String, subtitle: String, name: String, ext: String?)] = [
+            ("UPC Pocket 主许可证", "GNU AGPL-3.0-only", "LICENSE", nil),
+            ("UPCPocket Core 参考协议", "MIT License", "UPCPocketCore-MIT", "txt"),
+            ("通讯录资源许可", "Apache / 项目开源协议", "DirectoryLicense", "txt"),
+            ("首页头图插画许可", "资源署名与使用许可", "AndroidBannerLicense", "txt"),
+        ]
+        return specs.compactMap { spec in
+            let url = spec.ext.flatMap { Bundle.main.url(forResource: spec.name, withExtension: $0) }
+                ?? Bundle.main.url(forResource: spec.name, withExtension: nil)
+            guard let url, let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return BundleLicense(id: spec.name, title: spec.title, subtitle: spec.subtitle, content: trimmed)
+        }
+    }
+
+    var body: some View {
+        PageScroll(maxWidth: 720) {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(entries) { entry in
+                    PocketCard {
+                        DisclosureGroup {
+                            Text(entry.content)
+                                .font(.caption2.monospaced())
+                                .textSelection(.enabled)
+                                .padding(.top, 8)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.title).font(.headline).foregroundStyle(.primary)
+                                Text(entry.subtitle).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if entries.isEmpty {
+                    StatePanel(title: "未读取到随包许可文件", detail: "请检查应用安装包资源目录。", icon: "doc.text")
+                }
+            }
+        }
+        .navigationTitle("开源许可证")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
