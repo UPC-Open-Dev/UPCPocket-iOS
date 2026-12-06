@@ -11,14 +11,16 @@ struct DirectoryView: View {
     @State private var campus: CampusChoice
     @State private var keyword = ""
     @State private var section = Section.offices
+    private let openMapTarget: ((CampusChoice, String, String) -> Void)?
     private static let directory: CampusDirectory? = {
         guard let url = Bundle.main.url(forResource: "DirectoryData", withExtension: "json"),
               let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return CampusDirectory.companion.parse(raw: raw)
     }()
 
-    init(preferredCampus: CampusChoice) {
+    init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
         _campus = State(initialValue: preferredCampus)
+        self.openMapTarget = openMapTarget
     }
 
     var body: some View {
@@ -92,6 +94,15 @@ struct DirectoryView: View {
                         .foregroundStyle(.secondary)
                 }
                 if !office.address.isEmpty { Label(office.address, systemImage: "mappin") }
+                if let target = office.mapTarget, let openMapTarget {
+                    Button {
+                        let choice: CampusChoice = target.campus == "gzk" ? .guzhenkou : .tangdaowan
+                        openMapTarget(choice, target.placeId, target.name)
+                    } label: {
+                        Label("在校园地图查看（\(target.name)）", systemImage: "map")
+                    }
+                    .pocketSecondaryButton()
+                }
                 if office.phones.isEmpty {
                     Text("暂未公开办公电话，请参考地址、职责或官网来源")
                         .font(.footnote)

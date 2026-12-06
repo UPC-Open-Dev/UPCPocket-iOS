@@ -28,7 +28,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科招生计划、宣传、录取和咨询，主办相关中学生夏令营，提供毕业生电子档案和报考登记表相关咨询",
-      "category": "本科招生"
+      "category": "本科招生",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "language-578675b9ba",
@@ -73,7 +78,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学校综合协调、综合值班和公务来访。校际团体研学可先联系校办询问",
-      "category": "综合咨询"
+      "category": "综合咨询",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "security-9839f08f47",
@@ -119,7 +129,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "办理户籍手续和户口迁移相关咨询",
-      "category": "户籍"
+      "category": "户籍",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "activities",
+        "name": "大学生活动中心"
+      }
     },
     {
       "id": "education-development-83a6562d31",
@@ -141,7 +156,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "高中毕业后留学培训项目咨询与现场报名",
-      "category": "留学培训"
+      "category": "留学培训",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training",
+        "name": "留培楼"
+      }
     },
     {
       "id": "education-development-461d144b6a",
@@ -162,7 +182,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "合作办学项目咨询，含中外合作工程管理硕士",
-      "category": "合作办学"
+      "category": "合作办学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training-building",
+        "name": "培训楼"
+      }
     },
     {
       "id": "archives-1b70258c77",
@@ -185,7 +210,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "查阅录取名册、往届成绩、毕业及学位登记材料",
-      "category": "档案"
+      "category": "档案",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "library",
+        "name": "图书馆"
+      }
     },
     {
       "id": "graduate-school-c07b2006a0",
@@ -213,7 +243,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生政策、报名、初复试及录取咨询",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "academic-affairs-eb873ff7d4",
@@ -237,7 +272,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "调课、排课、选课和教学运行。咨询补缓考、四六级和计算机等级考试",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "academic-affairs-16830f7cf1",
@@ -262,7 +302,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学籍、学历、学位、在读证明、成绩管理、转专业、辅修及学生证业务",
-      "category": "教学与学籍"
+      "category": "教学与学籍",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "employment-56b3e69c8e",
@@ -287,7 +332,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "就业资讯、企业招聘及招聘会咨询",
-      "category": "就业"
+      "category": "就业",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "employment-center",
+        "name": "学生就业指导中心"
+      }
     },
     {
       "id": "employment-fb99969484",
@@ -366,7 +416,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "接收、整理和归档在校生档案，组织毕业档案转递",
-      "category": "档案"
+      "category": "档案",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "hospital",
+        "name": "校医院"
+      }
     },
     {
       "id": "student-affairs-c4a7808936",
@@ -392,7 +447,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "奖助学金、国家助学贷款、绿色通道、困难资助",
-      "category": "资助"
+      "category": "资助",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "activities",
+        "name": "大学生活动中心"
+      }
     },
     {
       "id": "student-affairs-a479f44cf9",
@@ -414,7 +474,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "奖助学金、国家助学贷款、绿色通道、困难资助",
-      "category": "资助"
+      "category": "资助",
+      "mapTarget": {
+        "campus": "gzk",
+        "placeId": "osm-w1510504265",
+        "name": "学3"
+      }
     },
     {
       "id": "international-cooperation-47d6801e39",
@@ -448,7 +513,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "在校生海外学习、寒暑期交流、国家公派及学生团组审批",
-      "category": "境外交流"
+      "category": "境外交流",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "student-union-d781d0f34b",
@@ -472,7 +542,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "组织大学生社会实践和志愿活动，咨询社会实践材料",
-      "category": "社会实践"
+      "category": "社会实践",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "activities",
+        "name": "大学生活动中心"
+      }
     },
     {
       "id": "venues-25e3af229c",
@@ -495,7 +570,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "体育馆、网球场等场地开放、预约和使用咨询",
-      "category": "场馆服务"
+      "category": "场馆服务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "sport",
+        "name": "体育馆"
+      }
     },
     {
       "id": "finance-4306883d88",
@@ -517,7 +597,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学费、住宿费、缴费和银行卡相关咨询",
-      "category": "财务"
+      "category": "财务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "geosciences-f15050b16a",
@@ -540,7 +625,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "地质学、油气资源勘查、地球物理和测井教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-c",
+        "name": "工科楼C座"
+      }
     },
     {
       "id": "geosciences-61bbc690c9",
@@ -565,7 +655,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-c",
+        "name": "工科楼C座"
+      }
     },
     {
       "id": "geosciences-41f6febd03",
@@ -587,7 +682,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-c",
+        "name": "工科楼C座"
+      }
     },
     {
       "id": "geosciences-8255e7683e",
@@ -610,7 +710,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生与教务事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-c",
+        "name": "工科楼C座"
+      }
     },
     {
       "id": "petroleum-6a6f4b145b",
@@ -633,7 +738,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "石油天然气工程、海洋油气工程等教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-b",
+        "name": "工科楼B座"
+      }
     },
     {
       "id": "petroleum-f7e42a48e4",
@@ -655,7 +765,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科生教育与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-b",
+        "name": "工科楼B座"
+      }
     },
     {
       "id": "petroleum-2d875b91b5",
@@ -677,7 +792,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-b",
+        "name": "工科楼B座"
+      }
     },
     {
       "id": "petroleum-e89df24410",
@@ -700,7 +820,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生与教务事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-b",
+        "name": "工科楼B座"
+      }
     },
     {
       "id": "chemistry-61bc2e94f7",
@@ -923,7 +1048,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "油气储运、土木、工程力学、燃气和建筑教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-d",
+        "name": "工科楼D座"
+      }
     },
     {
       "id": "pipeline-civil-0ae12d8d4f",
@@ -945,7 +1075,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-d",
+        "name": "工科楼D座"
+      }
     },
     {
       "id": "pipeline-civil-f1e571ef4f",
@@ -967,7 +1102,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-d",
+        "name": "工科楼D座"
+      }
     },
     {
       "id": "pipeline-civil-004333694a",
@@ -990,7 +1130,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生与教务事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering-d",
+        "name": "工科楼D座"
+      }
     },
     {
       "id": "materials-cde25f7145",
@@ -1265,7 +1410,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学生事务及日常联系",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "gzk",
+        "placeId": "osm-w1359338290",
+        "name": "国家工程实验楼"
+      }
     },
     {
       "id": "ocean-space-2aba9ec813",
@@ -1307,7 +1457,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "自动化、智能感知、测控与控制科学教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "control-7184577410",
@@ -1329,7 +1484,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "control-db9b34b829",
@@ -1351,7 +1511,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "control-e4de996d78",
@@ -1374,7 +1539,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生咨询",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "control-15a0dbbd42",
@@ -1396,7 +1566,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "在校研究生教学事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "computing-0a238300f6",
@@ -1424,7 +1599,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "计算机、软件工程、人工智能教学科研及软件产教融合",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "computing-8de35cb9f7",
@@ -1448,7 +1628,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "computing-e94cf4963a",
@@ -1472,7 +1657,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "computing-1fa42ee584",
@@ -1497,7 +1687,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生与教务事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "engineering",
+        "name": "工科楼E座"
+      }
     },
     {
       "id": "science-2125a0241a",
@@ -1517,7 +1712,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "数学、统计、物理和光电方向教学科研及公共基础课程",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "science-b26f2dc7d9",
@@ -1537,7 +1737,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "science-aa67c96814",
@@ -1556,7 +1761,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "特色培养"
+      "category": "特色培养",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "foundation-lab",
+        "name": "基础实验楼"
+      }
     },
     {
       "id": "science-70d0d27d02",
@@ -1575,7 +1785,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "science-04c344b8ea",
@@ -1595,7 +1810,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生咨询",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "economics-ef2a1d5d43",
@@ -1621,7 +1841,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "管理科学、工商管理、应用经济和能源经济管理教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "economics-a9a1921ab8",
@@ -1644,7 +1869,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "economics-353f5ad05f",
@@ -1688,7 +1918,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "economics-c7f45dcd7c",
@@ -1759,7 +1994,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "英语、俄语、公共外语教学与跨文化人才培养",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "foreign-languages-70089c0f8e",
@@ -1782,7 +2022,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "foreign-languages-d069e86d1e",
@@ -1804,7 +2049,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "foreign-languages-ddc150fb00",
@@ -1853,7 +2103,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "法学、汉语言文学、音乐学等专业教学科研，开展公共文法教育",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "humanities-law-c4ddd20f0e",
@@ -1875,7 +2130,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "humanities-law-94a83fd13f",
@@ -1896,7 +2156,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "humanities-law-2af99f8414",
@@ -1941,7 +2206,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "思想政治理论课教学、马克思主义理论科研和研究生培养",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "marxism-0f6d50fdc9",
@@ -1963,7 +2233,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "marxism-890636bb13",
@@ -1985,7 +2260,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "marxism-e45fad2a8f",
@@ -2008,7 +2288,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "liberalarts",
+        "name": "文理楼"
+      }
     },
     {
       "id": "physical-education-04a53aef4f",
@@ -2080,7 +2365,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "公共体育教学、体育训练、竞赛与体质健康测试",
-      "category": "本科教学"
+      "category": "本科教学",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "sport",
+        "name": "体育馆"
+      }
     },
     {
       "id": "physical-education-54c3343491",
@@ -2124,7 +2414,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "sport",
+        "name": "体育馆"
+      }
     },
     {
       "id": "physical-education-c37445046d",
@@ -2172,7 +2467,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "联合培养能源领域拔尖人才，开展深层油气及新能源交叉研究",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "yifu-building",
+        "name": "逸夫楼"
+      }
     },
     {
       "id": "guanghua-energy-857cf01ec8",
@@ -2194,7 +2494,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生咨询",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "yifu-building",
+        "name": "逸夫楼"
+      }
     },
     {
       "id": "guanghua-energy-7ae1a70ac3",
@@ -2215,7 +2520,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "人才培养"
+      "category": "人才培养",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "yifu-building",
+        "name": "逸夫楼"
+      }
     },
     {
       "id": "guanghua-energy-b069a17ad9",
@@ -2236,7 +2546,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "科研"
+      "category": "科研",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "yifu-building",
+        "name": "逸夫楼"
+      }
     },
     {
       "id": "huicui-354389da87",
@@ -2260,7 +2575,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "拔尖创新人才培养、实验班、特色班、分流及本研一体化培养咨询",
-      "category": "特色培养"
+      "category": "特色培养",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "admin",
+        "name": "行政楼"
+      }
     },
     {
       "id": "engineering-talent-73b88f9832",
@@ -2331,7 +2651,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "来华国际学生招生、培养、签证和日常服务，开展汉语国际推广",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training",
+        "name": "留培楼"
+      }
     },
     {
       "id": "international-education-db3cc88bcc",
@@ -2357,7 +2682,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "接受来华留学申请，解答专业、报名和入学咨询",
-      "category": "来华招生"
+      "category": "来华招生",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training",
+        "name": "留培楼"
+      }
     },
     {
       "id": "international-education-4b84509ec5",
@@ -2382,7 +2712,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "国际学生日常管理、学生活动和奖学金",
-      "category": "学生事务"
+      "category": "学生事务",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training",
+        "name": "留培楼"
+      }
     },
     {
       "id": "international-education-9ec1990e00",
@@ -2404,7 +2739,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "教学协调、学籍和非学历生教学",
-      "category": "教学与学籍"
+      "category": "教学与学籍",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training",
+        "name": "留培楼"
+      }
     },
     {
       "id": "international-education-6a2c75fe72",
@@ -2429,7 +2769,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "出入境手续、保险与临时住宿登记",
-      "category": "签证"
+      "category": "签证",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training",
+        "name": "留培楼"
+      }
     },
     {
       "id": "distance-education-5f56fbbc83",
@@ -2454,7 +2799,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学历继续教育、成人招生、教学与学籍服务",
-      "category": "学院综合"
+      "category": "学院综合",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training-building",
+        "name": "培训楼"
+      }
     },
     {
       "id": "distance-education-39d677c6ee",
@@ -2482,7 +2832,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "成人高等教育招生、专升本咨询、教学与学籍服务",
-      "category": "学历继续教育"
+      "category": "学历继续教育",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training-building",
+        "name": "培训楼"
+      }
     },
     {
       "id": "distance-education-dba166368d",
@@ -2572,7 +2927,12 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "非学历教育、专业技术培训、校企培训和在线培训",
-      "category": "非学历培训"
+      "category": "非学历培训",
+      "mapTarget": {
+        "campus": "tdw",
+        "placeId": "training-building",
+        "name": "培训楼"
+      }
     }
   ]
 }

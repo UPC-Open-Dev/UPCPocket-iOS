@@ -12,6 +12,7 @@ struct TimetableView: View {
     let imported: ImportedTimetableStore
     let openAccount: () -> Void
     @Binding var focusedDay: String?
+    var openLocationOnMap: ((String) -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("timetable.layout") private var layout: TimetableLayout = .automatic
@@ -113,10 +114,16 @@ struct TimetableView: View {
                 .environment(\.timeZone, CampusClock.timeZone)
         }
         .sheet(item: $courseDetail) { block in
+            let openMapHandler = openLocationOnMap.map { handler in
+                { (location: String) in
+                    courseDetail = nil
+                    handler(location)
+                }
+            }
             if block.courses.count == 1, let course = block.courses.first {
-                CourseDetailView(course: course, time: model.time(for: course))
+                CourseDetailView(course: course, time: model.time(for: course), onOpenMap: openMapHandler)
             } else {
-                CourseGroupView(courses: block.courses, time: model.time(for:))
+                CourseGroupView(courses: block.courses, time: model.time(for:), onOpenMap: openMapHandler)
             }
         }
         .onChange(of: focusedDay, initial: true) { _, day in
@@ -460,17 +467,20 @@ struct TimetableView: View {
 struct CourseDetailView: View {
     let course: CourseMeeting
     let time: BellTime?
+    var onOpenMap: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            PageScroll(maxWidth: 600) { CourseDetailCard(course: course, time: time) }
-                .navigationTitle("课程详情")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
-                }
+            PageScroll(maxWidth: 600) {
+                CourseDetailCard(course: course, time: time, onOpenMap: onOpenMap)
+            }
+            .navigationTitle("课程详情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+            }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -480,6 +490,7 @@ struct CourseDetailView: View {
 private struct CourseGroupView: View {
     let courses: [CourseMeeting]
     let time: (CourseMeeting) -> BellTime?
+    var onOpenMap: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -487,7 +498,7 @@ private struct CourseGroupView: View {
         NavigationStack {
             PageScroll(maxWidth: 600) {
                 VStack(spacing: 14) {
-                    ForEach(courses) { CourseDetailCard(course: $0, time: time($0)) }
+                    ForEach(courses) { CourseDetailCard(course: $0, time: time($0), onOpenMap: onOpenMap) }
                 }
             }
             .navigationTitle("同一时段课程")
@@ -503,8 +514,10 @@ private struct CourseGroupView: View {
 
 private struct CourseDetailCard: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.dismiss) private var dismiss
     let course: CourseMeeting
     let time: BellTime?
+    var onOpenMap: ((String) -> Void)? = nil
 
     var body: some View {
         PocketCard {
@@ -518,6 +531,17 @@ private struct CourseDetailCard: View {
                 LabeledContent("节次", value: course.periods)
                 LabeledContent("时间", value: time?.label ?? "时间待确认")
                 LabeledContent("地点", value: course.location ?? "校方未提供")
+                if let location = course.location?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !location.isEmpty,
+                   let onOpenMap {
+                    Button {
+                        dismiss()
+                        onOpenMap(location)
+                    } label: {
+                        Label("在校园地图查看", systemImage: "map")
+                    }
+                    .pocketSecondaryButton()
+                }
                 LabeledContent("教师", value: course.teacher ?? "校方未提供")
                 if !course.weeks.isEmpty { LabeledContent("教学周", value: course.weeks) }
             }

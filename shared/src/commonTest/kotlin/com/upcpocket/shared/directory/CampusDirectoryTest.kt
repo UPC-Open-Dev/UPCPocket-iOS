@@ -34,4 +34,14 @@ class CampusDirectoryTest {
         assertEquals(listOf("hot1"), directory.search("tdw", "400-640-1953 培训").map { it.id })
         assertEquals(listOf("duty1"), directory.search("tdw", "普通话测试").map { it.id })
     }
+
+    @Test fun parsesOptionalMapTargetAndRejectsMalformedTargets() {
+        val withTarget = """{"offices":[{"id":"a","unit":"教务处","name":"学籍科","campus":"tdw","address":"行政楼101","phones":[{"number":"0532-86981600"}],"sources":["https://jwc.upc.edu.cn/"],"mapTarget":{"campus":"tdw","placeId":"admin","name":"行政楼"}}]}"""
+        val parsed = CampusDirectory.parse(withTarget)!!
+        val office = parsed.search("tdw", "学籍科").single()
+        assertEquals(DirectoryMapTarget("tdw", "admin", "行政楼"), office.mapTarget)
+
+        assertNull(CampusDirectory.parse(withTarget.replace("\"campus\":\"tdw\",\"placeId\"", "\"campus\":\"other\",\"placeId\"")))
+        assertNull(CampusDirectory.parse(withTarget.replace("\"placeId\":\"admin\"", "\"placeId\":\"\"")))
+    }
 }

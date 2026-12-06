@@ -22,6 +22,7 @@ struct HomeView: View {
     let openService: (CampusService) -> Void
     let openOfficial: (URL) -> Void
     var openHomeSettings: () -> Void = {}
+    var openLocationOnMap: ((String) -> Void)? = nil
 
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var courseDetail: CourseMeeting?
@@ -96,7 +97,16 @@ struct HomeView: View {
         }
         .navigationTitle("首页")
         .sheet(item: $courseDetail) { course in
-            CourseDetailView(course: course, time: timetable.time(for: course))
+            CourseDetailView(
+                course: course,
+                time: timetable.time(for: course),
+                onOpenMap: openLocationOnMap.map { handler in
+                    { location in
+                        courseDetail = nil
+                        handler(location)
+                    }
+                }
+            )
         }
         .onChange(of: timetable.session) { _, session in
             if session.isChanging || session == .cleanupRequired { courseDetail = nil }

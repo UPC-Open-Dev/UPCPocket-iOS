@@ -8,11 +8,15 @@ import kotlinx.serialization.json.Json
 data class DirectoryPhone(val number: String, val label: String = "")
 
 @Serializable
+data class DirectoryMapTarget(val campus: String, val placeId: String, val name: String)
+
+@Serializable
 data class DirectoryOffice(
     val id: String, val unit: String, val aliases: List<String> = emptyList(),
     val name: String, val campus: String, val address: String = "",
     val phones: List<DirectoryPhone> = emptyList(), val sources: List<String>, val checkedOn: String = "",
     val duties: String = "", val category: String = "",
+    val mapTarget: DirectoryMapTarget? = null,
 )
 
 @Serializable
@@ -40,6 +44,11 @@ class CampusDirectory private constructor(private val offices: List<DirectoryOff
                 office.id.isNotBlank() && office.unit.isNotBlank() && office.name.isNotBlank() &&
                     office.campus in listOf("tdw", "gzk", "all") &&
                     (office.phones.isNotEmpty() || office.address.isNotBlank() || office.duties.isNotBlank()) &&
+                    (office.mapTarget == null || (
+                        office.mapTarget.campus in listOf("tdw", "gzk") &&
+                            office.mapTarget.placeId.isNotBlank() &&
+                            office.mapTarget.name.isNotBlank()
+                        )) &&
                     office.phones.all {
                         it.number.matches(Regex("(?:0532[- ]?)?8\\d{7}|400[- ]?\\d{3}[- ]?\\d{4}"))
                     } &&
