@@ -23,7 +23,7 @@ internal data class TimetableSnapshot(
 
 internal interface TimetableCache {
     suspend fun read(): TimetableSnapshot?
-    suspend fun replace(snapshot: TimetableSnapshot)
+    suspend fun replace(snapshot: TimetableSnapshot, commit: (() -> Unit) -> Unit = { it() })
     suspend fun clear()
 }
 
@@ -42,14 +42,14 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
         snapshot
     }
 
-    override suspend fun replace(snapshot: TimetableSnapshot) = onDisk { folder ->
+    override suspend fun replace(snapshot: TimetableSnapshot, commit: (() -> Unit) -> Unit) = onDisk { folder ->
         val bytes = json.encodeToString(snapshot).encodeToByteArray()
         if (bytes.size > MAX_BYTES) fail(PocketError.STORAGE)
         SystemFileSystem.createDirectories(folder)
         val pending = Path(folder, PENDING_FILE)
         try {
             SystemFileSystem.sink(pending).buffered().use { it.write(bytes) }
-            SystemFileSystem.atomicMove(pending, Path(folder, CACHE_FILE))
+            commit { SystemFileSystem.atomicMove(pending, Path(folder, CACHE_FILE)) }
         } catch (failure: Exception) {
             runCatching { SystemFileSystem.delete(pending, mustExist = false) }
             throw failure

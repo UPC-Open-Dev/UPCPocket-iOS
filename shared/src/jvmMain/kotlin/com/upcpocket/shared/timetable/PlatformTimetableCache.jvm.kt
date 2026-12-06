@@ -7,8 +7,8 @@ internal class MemoryTimetableCache : TimetableCache {
 
     override suspend fun read(): TimetableSnapshot? = snapshot
 
-    override suspend fun replace(snapshot: TimetableSnapshot) {
-        this.snapshot = snapshot
+    override suspend fun replace(snapshot: TimetableSnapshot, commit: (() -> Unit) -> Unit) {
+        commit { this.snapshot = snapshot }
     }
 
     override suspend fun clear() {

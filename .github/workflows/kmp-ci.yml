@@ -64,11 +64,24 @@ jobs:
         run: |
           ./gradlew :shared:iosSimulatorArm64Test \
             --tests com.upcpocket.shared.grades.GradesTest \
+            --tests com.upcpocket.shared.grades.GradesSavedLoginTest \
             --tests com.upcpocket.shared.classroom.FreeClassroomRepositoryTest \
             --tests com.upcpocket.shared.timetable.TimetableRepositoryTest \
+            --tests com.upcpocket.shared.timetable.TimetableSavedLoginTest \
+            --tests com.upcpocket.shared.timetable.TimetablePasswordFormTest \
+            --tests com.upcpocket.shared.timetable.TimetableNativeBackgroundTest \
+            --tests com.upcpocket.shared.timetable.TimetableCasAssetsTest \
             --tests com.upcpocket.shared.campusmap.CampusMapTest \
             --tests com.upcpocket.shared.directory.CampusDirectoryTest \
             --tests com.upcpocket.shared.estation.EStationRepositoryTest \
+            --tests com.upcpocket.shared.estation.EStationPersonalTest \
+            --tests 'com.upcpocket.shared.library.*' \
+            --tests 'com.upcpocket.shared.power.*' \
+            --tests 'com.upcpocket.shared.cardbalance.*' \
+            --tests 'com.upcpocket.shared.jwxt.*' \
+            --tests 'com.upcpocket.shared.shiguang.*' \
+            --tests 'com.upcpocket.shared.cardhistory.*' \
+            --tests 'com.upcpocket.shared.network.CampusRead*Test' \
             :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
       - name: Verify the slices and Swift import
         run: |
@@ -86,6 +99,8 @@ jobs:
           let timetable: TimetableRepository = UpcPocket.shared.timetable
           let classrooms: FreeClassroomRepository = UpcPocket.shared.classrooms
           let power: PowerRepository = UpcPocket.shared.power
+          let cardBalance: CardBalanceRepository = UpcPocket.shared.cardBalance
+          let chaoxing: ChaoxingLoginRepository = UpcPocket.shared.createChaoxingLoginRepository()
           let eStation: EStationRepository = UpcPocket.shared.eStation
           let directory: CampusDirectory? = CampusDirectory.companion.parse(raw: "")
           let map: PocketResult<CampusMap> = CampusMap.companion.parse(raw: "")
@@ -96,10 +111,11 @@ jobs:
         run: |
           tar -czf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" \
             -C shared/build/XCFrameworks/release UPCPocketKit.xcframework \
-            -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt \
+            -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt AndroidBannerLicense.txt \
             -C "$GITHUB_WORKSPACE" LICENSE \
             -C "$GITHUB_WORKSPACE/iosApp/Sources/CampusMapResources" CampusMap-MIT.txt
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" UPCPocketCore-MIT.txt | cmp iosApp/Sources/UPCPocketCore-MIT.txt -
+          tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" AndroidBannerLicense.txt | cmp iosApp/Sources/AndroidBannerLicense.txt -
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" LICENSE | cmp LICENSE -
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" CampusMap-MIT.txt | cmp iosApp/Sources/CampusMapResources/CampusMap-MIT.txt -
       - name: Upload XCFramework
@@ -134,7 +150,12 @@ jobs:
               info = plistlib.load(f)
           assert info["MinimumOSVersion"] == "17.0", info.get("MinimumOSVersion")
           assert sorted(info["UIDeviceFamily"]) == [1, 2], info.get("UIDeviceFamily")
-          ats = {"NSExceptionDomains": {"dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True}}}
+          ats = {
+              "NSExceptionDomains": {
+                  "dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True},
+                  "jhzf.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True},
+              }
+          }
           assert info.get("NSAppTransportSecurity") == ats, info.get("NSAppTransportSecurity")
           assert info.get("NSLocationWhenInUseUsageDescription"), "Missing foreground location description"
           assert "NSLocationAlwaysAndWhenInUseUsageDescription" not in info

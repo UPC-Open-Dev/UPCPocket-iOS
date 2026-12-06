@@ -50,6 +50,18 @@ enum CampusClock {
         String(day.dropFirst(5)).replacingOccurrences(of: "-", with: "/")
     }
 
+    static func longDate(_ day: String) -> String {
+        guard let date = date(day) else { return day }
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        let weekdayName = weekday(day).dropFirst()
+        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 星期\(weekdayName)"
+    }
+
+    static func addingDays(_ offset: Int, to day: String) -> String? {
+        guard let date = date(day) else { return nil }
+        return calendar.date(byAdding: .day, value: offset, to: date).map(CampusClock.day)
+    }
+
     static func clockLabel(_ date: Date) -> String {
         let minute = minuteOfDay(date)
         return String(format: "%02d:%02d", minute / 60, minute % 60)

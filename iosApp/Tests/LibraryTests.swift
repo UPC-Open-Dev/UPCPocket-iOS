@@ -17,19 +17,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertNil(LibraryLoginPolicy.appToken(URL(string: "\(callback)?token=unexpected")!))
     }
 
-    func testOfflineBuildStopsBeforeTransport() async {
-        let fixture = LibraryTransportFixture()
-        let repository = LibraryRepository(enabled: LibraryAccess.isEnabled, transport: fixture.send)
-        XCTAssertFalse(LibraryAccess.isEnabled)
-        do {
-            _ = try await repository.filters("fixture")
-            XCTFail("Campus API must be disabled")
-        } catch {
-            XCTAssertEqual(error as? LibraryIssue, .disabled)
-        }
-        XCTAssertTrue(fixture.requests.isEmpty)
-    }
-
     func testLoginLayoutBookingAndCancellationThroughNativeModel() async throws {
         let fixture = LibraryTransportFixture()
         let model = try await selectedModel(fixture)
@@ -95,8 +82,8 @@ final class LibraryTests: XCTestCase {
         fixture.holdRead = { started.fulfill() }
         let refresh = Task { await model.refreshReservations() }
         await fulfillment(of: [started], timeout: 5)
-        model.signOut()
-        try await model.signIn(token: "replacement-synthetic-token", alreadySeatToken: true, remember: false)
+        model.clear()
+        await signIn(model)
         let previousHistoryReads = fixture.requests.filter { $0.url?.path == "/rest/v2/history/1/50" }.count
         fixture.resumeHeldRead?()
         await refresh.value
@@ -216,6 +203,24 @@ final class LibraryTests: XCTestCase {
         XCTAssertFalse(fixture.requests.contains { $0.url?.path == "/rest/v2/freeBook" })
     }
 
+    func testLeavingDuringBookingPreflightPreventsWrite() async throws {
+        let fixture = LibraryTransportFixture()
+        let model = try await selectedModel(fixture)
+        let booking = try XCTUnwrap(model.booking)
+        let started = expectation(description: "Booking baseline started")
+        fixture.holdRead = { started.fulfill() }
+        let operation = Task { await model.perform(.reserve(booking)) }
+        await fulfillment(of: [started], timeout: 5)
+        model.clear()
+        fixture.resumeHeldRead?()
+        await operation.value
+        XCTAssertNil(model.sessionID)
+        XCTAssertNil(model.reservations)
+        XCTAssertFalse(fixture.requests.contains { $0.url?.path == "/rest/v2/freeBook" })
+        await signIn(model)
+        XCTAssertTrue(model.isAuthorized)
+    }
+
     func testChangedSeatOrCaptchaPreventsSubmission() async throws {
         let fixture = LibraryTransportFixture()
         let model = try await selectedModel(fixture)
@@ -317,14 +322,11 @@ final class LibraryTests: XCTestCase {
 
     func testThreeLibraryBranchesUseTheirOwnOfficialSeatServices() {
         XCTAssertEqual(LibraryBranch.allCases.count, 3)
-        XCTAssertTrue(LibraryBranch.tangdaowan.usesNativeBooking(enabled: true))
-        XCTAssertTrue(LibraryBranch.allCases.allSatisfy { !$0.usesNativeBooking(enabled: false) })
         XCTAssertEqual(LibraryBranch.tangdaowan.reservationURL.host, "libspace.upc.edu.cn")
         for (branch, service, appID, seatID) in [
             (LibraryBranch.guzhenkouEast, "seat", "4197453", nil as String?),
             (.qiushi, "seatengine", "20853788", "4258")
         ] {
-            XCTAssertFalse(branch.usesNativeBooking(enabled: true))
             XCTAssertEqual(branch.reservationURL.host, "office.chaoxing.com")
             XCTAssertEqual(branch.reservationURL.path, "/front/third/apps/\(service)/index")
             let parameters = URLComponents(url: branch.reservationURL, resolvingAgainstBaseURL: false)?.queryItems
@@ -372,15 +374,27 @@ final class LibraryTests: XCTestCase {
     }
 
     private func selectedModel(_ fixture: LibraryTransportFixture, pendingStorageKey: String? = nil) async throws -> LibraryModel {
-        let model = LibraryModel(enabled: true, repository: LibraryRepository(enabled: true, transport: fixture.send),
+        let login = LibraryLoginFixture()
+        login.result = .success("fixture-cas-token")
+        let model = LibraryModel(repository: LibraryRepository(transport: fixture.send), loginService: login,
                                  verificationDelays: [.zero, .zero, .zero], pendingStorageKey: pendingStorageKey)
-        try await model.signIn(token: "fixture-cas-token", alreadySeatToken: false, remember: false)
+        await signIn(model)
+        XCTAssertTrue(model.isAuthorized)
         await model.loadFilters()
         await model.selectRoom(try XCTUnwrap(model.rooms?.first))
         await model.selectSeat(try XCTUnwrap(model.layout?.seats.first))
         await model.chooseStart(try XCTUnwrap(model.startTimes.first))
         model.chooseEnd(try XCTUnwrap(model.endTimes.first))
         return model
+    }
+
+    private func signIn(_ model: LibraryModel) async {
+        let vault = LibraryAccountFixtureVault()
+        vault.username = "synthetic-user"
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        model.start(account: account)
+        while model.isSigningIn { await Task.yield() }
     }
 }
 

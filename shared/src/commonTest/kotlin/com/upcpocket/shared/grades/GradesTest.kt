@@ -1,6 +1,8 @@
 package com.upcpocket.shared.grades
 
 import com.upcpocket.shared.PocketError
+import com.upcpocket.shared.network.CasService
+import com.upcpocket.shared.network.configureSchoolHttp
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -40,6 +42,59 @@ class GradesTest {
         assertEquals(3,requests.size)
         assertEquals(PocketError.SUPERSEDED,repo.syncTerms(login).error)
     }
+    @Test fun loginRedirectEndsFurtherTermsAndPreservesEarlierResults() = runTest {
+        for (location in listOf(CasService.GRADES.loginUrl, "https://cas.upc.edu.cn/cas/login")) {
+            var calls = 0
+            val engine = MockEngine { request ->
+                when (++calls) {
+                    1 -> respond(index, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    2 -> respond("""{"e":0,"d":{"list":[]}}""")
+                    3 -> {
+                        assertEquals(HttpMethod.Post, request.method)
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                    }
+                    else -> error("Expired session must not send another request")
+                }
+            }
+            val client = HttpClient(engine) { configureSchoolHttp() }
+            try {
+                val repo = GradesRepository(GradesHttp(client), Clock.System)
+                val login = repo.beginLogin()
+                assertNotNull(repo.completeLogin(login, landing, cookie).value)
+                val report = assertNotNull(repo.syncTerms(login).value)
+                assertEquals(listOf(GradesTermState.LOADED, GradesTermState.FAILED, GradesTermState.NOT_REQUESTED), report.terms.map { it.state })
+                assertEquals(PocketError.AUTH_REQUIRED, report.terms[1].error)
+                assertEquals(3, calls)
+            } finally { client.close(); engine.close() }
+        }
+    }
+
+    @Test fun unknownLoginRedirectIsNotClassifiedOrFollowed() = runTest {
+        for (location in listOf("https://cas.upc.edu.cn/cas/login?unexpected=1", "https://fixture.invalid/cas/login", "https://cas.upc.edu.cn:444/cas/login")) {
+            var calls = 0
+            val engine = MockEngine { request ->
+                assertEquals("app.upc.edu.cn", request.url.host)
+                when (++calls) {
+                    1 -> respond(index, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                    2 -> respond("""{"e":0,"d":{"list":[]}}""")
+                    3 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                    4 -> respond("""{"e":0,"d":{"list":[]}}""")
+                    else -> error("Unexpected request")
+                }
+            }
+            val client = HttpClient(engine) { configureSchoolHttp() }
+            try {
+                val repo = GradesRepository(GradesHttp(client), Clock.System)
+                val login = repo.beginLogin()
+                assertNotNull(repo.completeLogin(login, landing, cookie).value)
+                val report = assertNotNull(repo.syncTerms(login).value)
+                assertEquals(PocketError.UPSTREAM, report.terms[1].error)
+                assertEquals(listOf(GradesTermState.LOADED, GradesTermState.FAILED, GradesTermState.LOADED), report.terms.map { it.state })
+                assertEquals(4, calls)
+            } finally { client.close(); engine.close() }
+        }
+    }
+
     @Test fun lateIndexIsSuperseded() = runTest {
         val started = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
         val repo = GradesRepository(GradesHttp(HttpClient(MockEngine { started.complete(Unit); release.await(); respond(index,headers = headersOf(HttpHeaders.ContentType,"application/json")) })),Clock.System)

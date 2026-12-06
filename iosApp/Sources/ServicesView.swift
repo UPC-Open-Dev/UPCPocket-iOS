@@ -4,8 +4,9 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
-    case grades, eStation
+    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL, CampusChoice), web(URL)
+    case grades, eStation, learningPlatforms, jwxtExams, shiguang
+    case cardBalance(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -28,6 +29,7 @@ struct CampusService: Identifiable {
 @MainActor @Observable
 final class ServiceDirectory {
     private static let key = "pinnedCampusServices"
+    private static let platformIDs = [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"], ["cloud", "vpn"]]
     private let defaults: UserDefaults
     private(set) var pinnedIDs: [String]
     let services: [CampusService]
@@ -51,9 +53,27 @@ final class ServiceDirectory {
     }
     func filtered(category: ServiceCategory, query: String) -> [CampusService] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let platforms = learningPlatforms.flatMap { $0 }
+        let platformIDs = Set(platforms.map(\.id))
         return services.filter { service in
-            (category == .all || (category == .official ? service.isOfficial : service.category == category)) &&
-            (term.isEmpty || service.title.localizedCaseInsensitiveContains(term) || service.subtitle.localizedCaseInsensitiveContains(term))
+            guard !platformIDs.contains(service.id),
+                  category == .all || (category == .official ? service.isOfficial : !service.isOfficial && service.category == category)
+            else { return false }
+            if term.isEmpty || matches(service, term: term) { return true }
+            if case .learningPlatforms = service.route {
+                return platforms.contains { matches($0, term: term) }
+            }
+            return false
+        }
+    }
+
+    var learningPlatforms: [[CampusService]] {
+        Self.platformIDs.map { group in group.compactMap { id in services.first { $0.id == id } } }
+    }
+
+    private func matches(_ service: CampusService, term: String) -> Bool {
+        [service.title, service.subtitle, service.category.rawValue].contains {
+            $0.localizedCaseInsensitiveContains(term)
         }
     }
 
@@ -62,27 +82,29 @@ final class ServiceDirectory {
                       route: .web(URL(string: address)!), category: category, isOfficial: true)
     }
     private static let catalog: [CampusService] = [
-        CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步", icon: "chart.bar", tint: .blue, route: .grades, category: .study),
-        CampusService(id: "classrooms", title: "空闲教室", subtitle: "两校区 · 校园网查询", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
-        CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .study),
-        CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 A、B 栋 · 离线楼层图与房号搜索", icon: "square.split.2x2", tint: .indigo, route: .floorPlan, category: .study),
-        CampusService(id: "curriculum", title: "公开培养方案", subtitle: "2024、2025、2026 级 · 专业课程与毕业学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
-        CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
-        CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
-                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!), category: .life),
-        web("campuscard", "校园卡", "官方网页 · 学校登录", "creditcard", .life, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit"),
-        CampusService(id: "gym", title: SportsVenue.gym.title, subtitle: "学校微信公众号", icon: "sportscourt", tint: .orange, route: .sportsVenue(.gym), category: .life, isOfficial: true, canPin: false),
-        CampusService(id: "pool", title: SportsVenue.pool.title, subtitle: "唐岛湾 · 学校微信公众号", icon: "figure.pool.swim", tint: .cyan, route: .sportsVenue(.pool), category: .life, isOfficial: true, canPin: false),
+        CampusService(id: "learning-platforms", title: "学习平台", subtitle: "四个平台 · 网页登录", icon: "graduationcap",
+                      tint: .blue, route: .learningPlatforms, category: .study),
+        CampusService(id: "classrooms", title: "空闲教室", subtitle: "按日期与节次 · 两校区", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆",
-                      icon: "books.vertical", tint: .blue, route: .library, category: .study, isOfficial: true),
+                      icon: "book", tint: .blue, route: .library, category: .study),
+        CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
+        CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步、学分与绩点", icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
+        CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 · 离线楼层图与房号搜索", icon: "map", tint: .indigo, route: .floorPlan, category: .study),
+        CampusService(id: "academic", title: "教务系统", subtitle: "考试、成绩、培养方案与教务查询", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
+        CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .campus),
+        CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
+        CampusService(id: "power", title: "宿舍电量", subtitle: "唐岛湾电量实时查询与本机记录", icon: "bolt.fill", tint: .orange,
+                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!, .tangdaowan), category: .life),
+        CampusService(id: "campuscard", title: "校园卡", subtitle: "实时余额 · 历史趋势", icon: "creditcard", tint: .blue,
+                      route: .cardBalance(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
-        web("academic", "教务系统", "官方网页 · 学校登录", "graduationcap", .campus, CampusGuideBridge.shared.academicSystem),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
         CampusService(id: "estation", title: "e站通", subtitle: "公开办事事项与指南", icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
-        web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, CampusGuideBridge.shared.guzhenkouPower),
+        CampusService(id: "gzkpower", title: "古镇口电费", subtitle: "西区本科生 · 学号直达校方页", icon: "bolt", tint: .orange,
+                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!, .guzhenkou), category: .life),
         web("timetableweb", "课表网页", "官方周课表", "calendar", .study, CampusGuideBridge.shared.weeklyTimetable),
         web("classroomweb", "空闲教室网页", "官方查询页", "door.left.hand.open", .study, CampusGuideBridge.shared.freeClassrooms),
         web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, CampusGuideBridge.shared.zhidao),
@@ -96,79 +118,235 @@ final class ServiceDirectory {
 
 struct ServicesView: View {
     @Environment(\.appearance) private var appearance
+    @FocusState private var searchFocused: Bool
     let directory: ServiceDirectory
     let open: (CampusService) -> Void
     @Binding var category: ServiceCategory
     @Binding var query: String
 
     var body: some View {
-        PageScroll {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 9) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    TextField("搜索服务或网页", text: $query)
-                        .accessibilityLabel("搜索服务")
-                    if !query.isEmpty {
-                        Button {
-                            query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("清除搜索")
-                    }
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 50)
-                .background(PocketStyle.card, in: Capsule())
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+        VStack(spacing: 0) {
+            header
+                .frame(maxWidth: 800)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+            PageScroll(maxWidth: 800) {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    ServiceFilterLayout(spacing: 8) {
                         ForEach(ServiceCategory.allCases) { item in
-                            PocketChip(title: item.rawValue, selected: category == item) { category = item }
+                            filterButton(item)
+                        }
+                    }
+                    let items = directory.filtered(category: category, query: query)
+                    if items.isEmpty {
+                        StatePanel(title: "没有匹配的服务", detail: "换个关键词，或切回全部。", icon: "magnifyingglass",
+                                   actionLabel: query.isEmpty ? nil : "清除搜索") { query = "" }
+                    } else if category == .official {
+                        serviceGroup(.official, items: items)
+                    } else {
+                        ForEach([ServiceCategory.study, .life, .campus]) { group in
+                            let rows = items.filter { !$0.isOfficial && $0.category == group }
+                            if !rows.isEmpty { serviceGroup(group, items: rows) }
+                        }
+                        if category == .all {
+                            let official = items.filter(\.isOfficial)
+                            if !official.isEmpty { serviceGroup(.official, items: official) }
                         }
                     }
                 }
-                let items = directory.filtered(category: category, query: query)
-                if items.isEmpty {
-                    StatePanel(title: "没有找到服务", detail: "试试其他关键词或分类。", icon: "magnifyingglass")
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 12)], spacing: 12) {
-                        ForEach(items) { service in
-                            PocketCard {
-                                HStack(alignment: .center, spacing: 12) {
-                                    Button { open(service) } label: {
-                                        HStack(spacing: 12) {
-                                            PocketIconBadge(icon: service.icon, tint: service.tint, size: 42)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(service.title).font(.headline).foregroundStyle(.primary)
-                                                Text(service.subtitle).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                            Spacer(minLength: 0)
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
-                                    if service.canPin {
-                                        Button { directory.togglePin(service) } label: {
-                                            Image(systemName: directory.isPinned(service) ? "pin.fill" : "pin")
-                                                .frame(width: 44, height: 44)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .foregroundStyle(appearance.accent.color)
-                                        .accessibilityLabel("\(directory.isPinned(service) ? "取消置顶" : "置顶")\(service.title)")
-                                        .accessibilityAddTraits(directory.isPinned(service) ? .isSelected : [])
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Text("网页由对应网站提供，部分页面可能需要校园网、登录或在 Safari 中打开。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.navigationTitle("服务广场")
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background { PocketBackdrop() }
+        .navigationTitle("校园服务")
+    }
+
+    private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                CampusPageTitle("校园服务").fixedSize()
+                searchField.frame(minWidth: 136)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                CampusPageTitle("校园服务")
+                searchField
+            }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("搜索服务", text: $query)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit { searchFocused = false }
+                .accessibilityLabel("搜索服务")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("清除搜索")
+                .padding(.trailing, -8)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 46)
+        .modifier(PocketSurface(shape: Capsule(), fallback: .card, usesGlass: false))
+        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.07)) }
+    }
+
+    private func filterButton(_ item: ServiceCategory) -> some View {
+        let selected = category == item
+        return Button {
+            category = item
+            searchFocused = false
+        } label: {
+            Text(item.rawValue)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? appearance.accent.color : Color.primary)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 42)
+                .background(selected ? appearance.accent.color.opacity(0.19) : PocketStyle.card,
+                            in: RoundedRectangle(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.09)) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func serviceGroup(_ group: ServiceCategory, items: [CampusService]) -> some View {
+        Section {
+            VStack(spacing: 8) {
+                ForEach(items) { service in
+                    CampusServiceRow(service: service, directory: directory) {
+                        searchFocused = false
+                        open(service)
+                    }
+                }
+            }
+        } header: {
+            Text(group.rawValue).font(.headline).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
+struct LearningPlatformsView: View {
+    let directory: ServiceDirectory
+    let open: (CampusService) -> Void
+
+    var body: some View {
+        PageScroll(maxWidth: 800) {
+            VStack(spacing: 16) {
+                ForEach(directory.learningPlatforms, id: \.first?.id) { group in
+                    VStack(spacing: 8) {
+                        ForEach(group) { service in
+                            CampusServiceRow(service: service, directory: directory) { open(service) }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("学习平台")
+    }
+}
+
+private struct CampusServiceRow: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.dynamicTypeSize) private var textSize
+    let service: CampusService
+    let directory: ServiceDirectory
+    let open: () -> Void
+
+    var body: some View {
+        let pinned = directory.isPinned(service)
+        let shape = RoundedRectangle(cornerRadius: 22)
+        HStack(spacing: 6) {
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    Image(systemName: service.icon)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(appearance.accent.color)
+                        .frame(width: 40, height: 40)
+                        .background(appearance.accent.color.opacity(0.12), in: Circle())
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(service.title).font(.headline).foregroundStyle(.primary)
+                        Text(service.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 12)
+                .padding(.vertical, 9)
+                .frame(minHeight: 62)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(service.title)
+            .accessibilityHint(service.subtitle)
+            if service.canPin {
+                Button { directory.togglePin(service) } label: {
+                    Image(systemName: pinned ? "pin.fill" : "pin")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(pinned ? appearance.accent.color : Color.secondary)
+                        .frame(width: 46, height: 46)
+                        .background(Color.primary.opacity(pinned ? 0.11 : 0.05), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(pinned ? "取消置顶" : "置顶")\(service.title)")
+                .accessibilityAddTraits(pinned ? .isSelected : [])
+            }
+        }
+        .padding(.trailing, 8)
+        .modifier(PocketSurface(shape: shape, fallback: .card, usesGlass: false))
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
+    }
+}
+
+private struct ServiceFilterLayout: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(for: subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(for: subviews, width: bounds.width)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(for subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        return subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            let size = ideal.width <= width ? ideal : subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += lineHeight + spacing
+                lineHeight = 0
+            }
+            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+            return frame
+        }
     }
 }
 

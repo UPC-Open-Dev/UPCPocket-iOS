@@ -19,9 +19,7 @@ enum LibraryWrite: Hashable {
 @MainActor
 @Observable
 final class LibraryModel {
-    let enabled: Bool
     private(set) var user: LibraryUser?
-    private(set) var rememberedAccount: LibraryUser?
     private(set) var filters: LibraryFilters?
     private(set) var building: LibraryBuilding?
     private(set) var date: String?
@@ -48,8 +46,16 @@ final class LibraryModel {
     private(set) var confirmedReservation: LibraryReservation?
     private(set) var reservationConflict: String?
 
-    @ObservationIgnored private let repository: any LibraryServing
-    @ObservationIgnored private var session: LibrarySession?
+    @ObservationIgnored private let baseRepository: LibraryRepository
+    @ObservationIgnored private var repository: LibraryRepository
+    @ObservationIgnored private let loginService: any LibraryLoginService
+    @ObservationIgnored private var login: LibraryLogin?
+    @ObservationIgnored private var loginTask: Task<Void, Never>?
+    @ObservationIgnored private var accountToken: SchoolAccountAuthorizationToken?
+    @ObservationIgnored private var pageToken = SchoolAccountAuthorizationToken()
+    private(set) var webAttempt: LibraryWebAttempt?
+    private(set) var webError: String?
+    private var session: LibrarySession?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var browserRequest = UUID()
     @ObservationIgnored private var reservationRequest = UUID()
@@ -61,7 +67,6 @@ final class LibraryModel {
     @ObservationIgnored private var activeReservationCheck: WriteKey?
     private var conflictingBooking: WriteKey?
     @ObservationIgnored private var attempted: Set<WriteKey> = []
-    @ObservationIgnored private var didRestore = false
 
     private struct PendingBooking: Codable {
         let booking: LibraryBooking
@@ -82,13 +87,18 @@ final class LibraryModel {
         }
     }
 
-    init(enabled: Bool = LibraryAccess.isEnabled, repository: (any LibraryServing)? = nil,
+    init(repository: LibraryRepository? = nil, loginService: (any LibraryLoginService)? = nil,
          verificationDelays: [Duration] = [.zero, .seconds(1), .seconds(3)], pendingStorageKey: String? = nil) {
-        self.enabled = enabled
+        let base = repository ?? LibraryRepository()
+        self.baseRepository = base
+        self.repository = base
+        self.loginService = loginService ?? LibraryKitService()
         self.verificationDelays = verificationDelays
         self.pendingStorageKey = pendingStorageKey ?? (repository == nil ? "pending-bookings" : nil)
-        self.repository = repository ?? LibraryRepository(enabled: enabled)
     }
+
+    var isAuthorized: Bool { session != nil && accountToken?.isValid() == true }
+    var sessionID: UUID? { isAuthorized ? generation : nil }
 
     var isBookingAwaitingVerification: Bool {
         guard let id = user?.id, let booking else { return false }
@@ -126,64 +136,135 @@ final class LibraryModel {
         return (current + archived).filter { seen.insert($0.id).inserted }
     }
 
-    func restore() async {
-        guard enabled, !didRestore else { return }
-        didRestore = true
-        do {
-            guard let stored = try LibrarySessionVault.read() else { return }
-            rememberedAccount = stored.user
-            try await establish(stored.token, alreadySeatToken: true, remember: true)
-        } catch {
-            self.error = error.localizedDescription
+    func start(account: SchoolAccountModel) {
+        guard !isSigningIn, !isWriting else { return }
+        clear()
+        guard account.hasSavedAccount, let token = account.authorizationToken(), token.isValid() else {
+            error = "请先在设置中保存学校账号和密码。"
+            return
         }
-    }
-
-    func signIn(token: String, alreadySeatToken: Bool, remember: Bool) async throws {
-        try await establish(token, alreadySeatToken: alreadySeatToken, remember: remember)
-    }
-
-    private func establish(_ token: String, alreadySeatToken: Bool, remember: Bool) async throws {
-        guard enabled else { throw LibraryIssue.disabled }
-        guard !isSigningIn, !isWriting else { throw LibraryIssue.selectionChanged }
+        let credential: SchoolAccountCredential
+        do {
+            guard let saved = try account.credentialForLogin(),
+                  account.authorizationToken() === token, token.isValid() else {
+                error = "学校账号已变化，请重新登录。"
+                return
+            }
+            credential = saved
+        } catch {
+            self.error = "无法读取学校账号，请解锁设备后重试。"
+            return
+        }
+        accountToken = token
+        repository = baseRepository.scoped(account: token, page: pageToken)
+        let run = generation
         isSigningIn = true
-        defer { isSigningIn = false }
-        error = nil
-        let before = generation
-        let verified = try await repository.authenticate(token, alreadySeatToken: alreadySeatToken)
-        guard generation == before else { throw LibraryIssue.selectionChanged }
-        if let rememberedAccount,
-           (rememberedAccount.id != verified.user.id || rememberedAccount.username != verified.user.username) {
-            throw LibraryIssue.accountChanged
+        loginTask = Task {
+            let result = await loginService.begin()
+            guard loginIsCurrent(run) else {
+                if case .success(let stale) = result {
+                    stale.cancel()
+                    await stale.end()
+                }
+                return
+            }
+            switch result {
+            case .failure(let issue):
+                finishLogin(error: issue.title)
+            case .success(let attempt):
+                login = attempt
+                let completed = await attempt.complete(credential, token)
+                guard loginIsCurrent(run) else { return }
+                switch completed {
+                case .success(let value):
+                    await accept(value, alreadySeatToken: false, username: credential.username, run: run)
+                case .failure(.authRequired):
+                    closeLogin()
+                    webAttempt = LibraryWebAttempt(generation: run, id: UUID(), username: credential.username)
+                    loginTask = nil
+                    isSigningIn = false
+                case .failure(let issue):
+                    finishLogin(error: issue.title)
+                }
+            }
         }
-        if remember {
-            try LibrarySessionVault.save(verified)
-            rememberedAccount = verified.user
-        } else if rememberedAccount != nil {
-            try LibrarySessionVault.clear()
-            rememberedAccount = nil
-        }
-        invalidateSession()
-        error = nil
-        session = verified
-        user = verified.user
-        try? loadPendingBookings()
     }
 
-    func signOut() {
-        guard !isWriting else { return }
-        invalidateSession()
-        reservationError = nil
-        do {
-            try LibrarySessionVault.clear()
-            rememberedAccount = nil
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
+    func acceptWeb(_ value: String, alreadySeatToken: Bool, attempt: LibraryWebAttempt) {
+        guard webAttempt == attempt, !isSigningIn, loginIsCurrent(attempt.generation) else { return }
+        webAttempt = nil
+        webError = nil
+        isSigningIn = true
+        loginTask = Task {
+            await accept(value, alreadySeatToken: alreadySeatToken, username: attempt.username, run: attempt.generation)
         }
+    }
+
+    func webFailed(_ message: String, attempt: LibraryWebAttempt) {
+        guard webAttempt == attempt, loginIsCurrent(attempt.generation) else { return }
+        webError = message
+    }
+
+    func reloadWeb(attempt: LibraryWebAttempt) {
+        guard webAttempt == attempt, loginIsCurrent(attempt.generation) else { return }
+        webError = nil
+        webAttempt = LibraryWebAttempt(generation: attempt.generation, id: UUID(), username: attempt.username)
+    }
+
+    private func accept(_ value: String, alreadySeatToken: Bool, username: String, run: UUID) async {
+        guard loginIsCurrent(run) else { return }
+        do {
+            let verified = try await repository.authenticate(value, alreadySeatToken: alreadySeatToken)
+            guard loginIsCurrent(run) else { return }
+            guard verified.user.username.trimmingCharacters(in: .whitespacesAndNewlines) ==
+                    username.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                finishLogin(error: LibraryIssue.accountChanged.localizedDescription)
+                return
+            }
+            session = verified
+            user = verified.user
+            try? loadPendingBookings()
+            finishLogin()
+        } catch {
+            guard loginIsCurrent(run) else { return }
+            finishLogin(error: error.localizedDescription)
+        }
+    }
+
+    private func loginIsCurrent(_ run: UUID) -> Bool {
+        run == generation && accountToken?.isValid() == true && !Task.isCancelled
+    }
+
+    private func finishLogin(error: String? = nil) {
+        closeLogin()
+        loginTask = nil
+        self.error = error
+        isSigningIn = false
+    }
+
+    private func closeLogin() {
+        guard let login else { return }
+        self.login = nil
+        login.cancel()
+        Task { await login.end() }
+    }
+
+    func clear() {
+        invalidateSession()
+        error = nil
     }
 
     private func invalidateSession() {
         generation = UUID()
+        pageToken.invalidate()
+        pageToken = SchoolAccountAuthorizationToken()
+        accountToken = nil
+        loginTask?.cancel()
+        loginTask = nil
+        closeLogin()
+        webAttempt = nil
+        webError = nil
+        isSigningIn = false
         browserRequest = UUID()
         reservationRequest = UUID()
         session = nil
@@ -211,15 +292,15 @@ final class LibraryModel {
     }
 
     func loadFilters() async {
-        guard let session else { return }
+        guard isAuthorized, !isWriting, let session else { return }
         await browse { request in
             let value = try await self.repository.filters(session.token)
-            guard self.browserRequest == request else { return }
+            guard self.browserRequest == request, self.isAuthorized, !Task.isCancelled else { return }
             self.filters = value
             self.building = value.buildings.first
             self.date = value.dates.first
+            await self.loadRooms()
         }
-        await loadRooms()
     }
 
     func selectBuilding(_ id: String) async {
@@ -235,14 +316,14 @@ final class LibraryModel {
     }
 
     func loadRooms() async {
-        guard let session, let building, let date else { return }
+        guard isAuthorized, !isWriting, let session, let building, let date else { return }
         rooms = nil
         room = nil
         layout = nil
         clearSeat()
         await browse { request in
             let result = try await self.repository.rooms(session.token, building: building.id, date: date)
-            guard self.browserRequest == request else { return }
+            guard self.browserRequest == request, self.isAuthorized, !Task.isCancelled else { return }
             self.rooms = result
         }
     }
@@ -254,7 +335,7 @@ final class LibraryModel {
         clearSeat()
         await browse { request in
             let result = try await self.repository.layout(session.token, room: choice.id, date: date)
-            guard self.browserRequest == request else { return }
+            guard self.browserRequest == request, self.isAuthorized, !Task.isCancelled else { return }
             self.layout = result
         }
     }
@@ -265,7 +346,7 @@ final class LibraryModel {
         seat = choice
         await browse { request in
             let result = try await self.repository.startTimes(session.token, seat: choice.id, date: date)
-            guard self.browserRequest == request else { return }
+            guard self.browserRequest == request, self.isAuthorized, !Task.isCancelled else { return }
             self.startTimes = result
         }
     }
@@ -277,7 +358,7 @@ final class LibraryModel {
         endTimes = []
         await browse { request in
             let result = try await self.repository.endTimes(session.token, seat: seat.id, date: date, start: choice.id)
-            guard self.browserRequest == request else { return }
+            guard self.browserRequest == request, self.isAuthorized, !Task.isCancelled else { return }
             self.endTimes = result
         }
     }
@@ -288,7 +369,7 @@ final class LibraryModel {
     }
 
     func refreshReservations() async {
-        guard let session, !isWriting, !isLoadingReservations else { return }
+        guard isAuthorized, let session, !isWriting, !isLoadingReservations else { return }
         let current = generation
         try? loadPendingBookings()
         _ = await readReservations(session)
@@ -298,7 +379,7 @@ final class LibraryModel {
 
     @discardableResult
     private func readReservations(_ session: LibrarySession, timeout: TimeInterval = 20) async -> [LibraryReservation]? {
-        guard self.session == session else { return nil }
+        guard isAuthorized, self.session == session else { return nil }
         let currentSession = generation
         let request = UUID()
         reservationRequest = request
@@ -307,12 +388,12 @@ final class LibraryModel {
         defer { if reservationRequest == request { isLoadingReservations = false } }
         do {
             let rows = try await repository.reservations(session.token, timeout: timeout)
-            guard generation == currentSession, reservationRequest == request, !Task.isCancelled else { return nil }
+            guard generation == currentSession, reservationRequest == request, isAuthorized, !Task.isCancelled else { return nil }
             reservations = rows
             recordsDidChange(user: session.user.id)
             return rows
         } catch {
-            guard generation == currentSession, reservationRequest == request, !Task.isCancelled else { return nil }
+            guard generation == currentSession, reservationRequest == request, isAuthorized, !Task.isCancelled else { return nil }
             handleExpired(error)
             reservationError = error.localizedDescription
             return nil
@@ -325,21 +406,21 @@ final class LibraryModel {
     /// visible there.
     @discardableResult
     private func reloadHistory(_ session: LibrarySession) async -> [LibraryReservation]? {
-        guard self.session == session, !isLoadingHistory else { return nil }
+        guard isAuthorized, self.session == session, !isLoadingHistory else { return nil }
         let currentSession = generation
         isLoadingHistory = true
         historyError = nil
         defer { if generation == currentSession { isLoadingHistory = false } }
         do {
             let page = try await repository.history(session.token, page: 1)
-            guard generation == currentSession, !Task.isCancelled else { return nil }
+            guard generation == currentSession, isAuthorized, !Task.isCancelled else { return nil }
             history = page.records
             historyPage = 2
             canLoadMoreHistory = page.records.count < page.total
             recordsDidChange(user: session.user.id)
             return page.records
         } catch {
-            guard generation == currentSession, !Task.isCancelled else { return nil }
+            guard generation == currentSession, isAuthorized, !Task.isCancelled else { return nil }
             handleExpired(error)
             historyError = error.localizedDescription
             return nil
@@ -400,14 +481,14 @@ final class LibraryModel {
     }
 
     func loadHistory() async {
-        guard let session, !isLoadingHistory, canLoadMoreHistory else { return }
+        guard isAuthorized, let session, !isWriting, !isLoadingHistory, canLoadMoreHistory else { return }
         let current = generation
         isLoadingHistory = true
         historyError = nil
         defer { if generation == current { isLoadingHistory = false } }
         do {
             let page = try await repository.history(session.token, page: historyPage)
-            guard generation == current else { return }
+            guard generation == current, isAuthorized, !Task.isCancelled else { return }
             var collected = history ?? []
             let seen = Set(collected.map(\.id))
             let new = page.records.filter { !seen.contains($0.id) }
@@ -418,14 +499,14 @@ final class LibraryModel {
             historyPage += 1
             recordsDidChange(user: session.user.id)
         } catch {
-            guard generation == current else { return }
+            guard generation == current, isAuthorized, !Task.isCancelled else { return }
             handleExpired(error)
             historyError = error.localizedDescription
         }
     }
 
     func perform(_ action: LibraryWrite) async {
-        guard enabled, let session, !isWriting else { return }
+        guard isAuthorized, let session, !isWriting else { return }
         if case .reserve = action {
             do { try loadPendingBookings() }
             catch {
@@ -460,6 +541,7 @@ final class LibraryModel {
                 try Task.checkCancellation()
                 attempted.insert(key)
                 try await repository.cancel(session.token, reservation: expected.id)
+                guard generation == currentSession, isAuthorized else { return }
                 feedback = "已提交取消，等待学校确认"
                 await readReservations(session)
                 let refreshed = await reloadHistory(session)
@@ -485,6 +567,7 @@ final class LibraryModel {
     }
 
     private func freshReservation(_ id: String, session: LibrarySession, pages: Int) async throws -> LibraryReservation? {
+        let repository = self.repository
         let current = try await repository.reservations(session.token)
         if let match = current.first(where: { $0.id == id }) { return match }
         var checked = 0
@@ -515,12 +598,15 @@ final class LibraryModel {
         do {
             try savePendingBookings()
             try await repository.reserve(session, booking: booking)
+            guard self.generation == generation, isAuthorized else { return }
             feedback = "已提交，等待学校确认"
         } catch LibraryIssue.writeUnknown {
+            guard self.generation == generation, isAuthorized else { return }
             feedback = "结果待核对"
         } catch LibraryIssue.rejected(let message) where Self.indicatesExistingReservation(message) {
             pendingBookings.removeValue(forKey: key)
             try? savePendingBookings()
+            guard self.generation == generation, isAuthorized else { return }
             conflictingBooking = key
             feedback = message
             await readReservations(session)
@@ -561,6 +647,7 @@ final class LibraryModel {
     }
 
     private func preflight(_ expected: LibraryBooking, session: LibrarySession, generation: UUID) async throws {
+        let repository = self.repository
         guard expected == booking else { throw LibraryIssue.selectionChanged }
         let fresh = try await repository.layout(session.token, room: expected.room.id, date: expected.date)
         guard fresh.seats.contains(where: { $0.id == expected.seat.id && $0.name == expected.seat.name && $0.selectable })
@@ -592,7 +679,7 @@ final class LibraryModel {
         do {
             try await request(id)
         } catch {
-            guard browserRequest == id, !Task.isCancelled else { return }
+            guard browserRequest == id, isAuthorized, !Task.isCancelled else { return }
             handleExpired(error)
             self.error = error.localizedDescription
         }
@@ -613,10 +700,6 @@ private enum LibrarySessionVault {
          kSecAttrAccount as String: key]
     }
 
-    static func read() throws -> LibrarySession? {
-        try read(LibrarySession.self, key: "verified-session")
-    }
-
     static func read<Value: Decodable>(_ type: Value.Type, key: String) throws -> Value? {
         var request = query(key)
         request[kSecReturnData as String] = true
@@ -629,7 +712,7 @@ private enum LibrarySessionVault {
         return value
     }
 
-    static func save<Value: Encodable>(_ value: Value, key: String = "verified-session") throws {
+    static func save<Value: Encodable>(_ value: Value, key: String) throws {
         let query = query(key)
         let data = try JSONEncoder().encode(value)
         let attributes: [String: Any] = [kSecValueData as String: data,
@@ -643,7 +726,7 @@ private enum LibrarySessionVault {
         }
     }
 
-    static func clear(key: String = "verified-session") throws {
+    static func clear(key: String) throws {
         let status = SecItemDelete(query(key) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw LibraryIssue.storage }
     }

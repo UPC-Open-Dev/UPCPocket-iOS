@@ -4,12 +4,12 @@ import UIKit
 enum PocketStyle {
     static let background = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.07, green: 0.10, blue: 0.15, alpha: 1)
+            ? UIColor(red: 0.085, green: 0.085, blue: 0.09, alpha: 1)
             : UIColor(red: 0.94, green: 0.97, blue: 0.99, alpha: 1)
     })
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.13, green: 0.18, blue: 0.24, alpha: 1)
+            ? UIColor(red: 0.14, green: 0.14, blue: 0.145, alpha: 1)
             : .white
     })
     static let accent = Color(uiColor: UIColor { traits in
@@ -22,15 +22,16 @@ enum PocketStyle {
 
 struct PocketBackdrop: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let glow = appearance.accent == .blue ? Color.blue : appearance.accent.color
         ZStack {
             PocketStyle.background
-            RadialGradient(colors: [glow.opacity(0.15), .clear], center: .topTrailing,
-                           startRadius: 12, endRadius: 460)
-            RadialGradient(colors: [Color.mint.opacity(0.15), .clear], center: .bottomLeading,
-                           startRadius: 20, endRadius: 390)
+            if scheme == .light {
+                RadialGradient(colors: [glow.opacity(0.10), .clear], center: .topTrailing,
+                               startRadius: 12, endRadius: 460)
+            }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
@@ -39,14 +40,16 @@ struct PocketBackdrop: View {
 
 struct PageScroll<Content: View>: View {
     var maxWidth: CGFloat = 1120
+    var horizontalPadding: CGFloat = 20
+    var verticalPadding: CGFloat = 16
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         ScrollView {
             pageContent
                 .frame(maxWidth: maxWidth)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity)
         }
         .background { PocketBackdrop() }
@@ -58,6 +61,99 @@ struct PageScroll<Content: View>: View {
             GlassEffectContainer(spacing: 0) { content() }
         } else {
             content()
+        }
+    }
+}
+
+struct CampusPageTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.title.weight(.bold))
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct CampusIconButton: View {
+    let icon: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 48, height: 48)
+                .modifier(PocketSurface(shape: Circle(), fallback: .card, usesGlass: false))
+                .overlay { Circle().strokeBorder(Color.primary.opacity(0.07)) }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+struct CampusWeekStrip: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.dynamicTypeSize) private var textSize
+    let days: [String]
+    let selection: String?
+    var marked: Set<String> = []
+    let select: (String) -> Void
+
+    var body: some View {
+        if textSize.isAccessibilitySize {
+            scrollingDays
+        } else {
+            ViewThatFits(in: .horizontal) {
+                dayRow(expands: true)
+                scrollingDays
+            }
+        }
+    }
+
+    private var scrollingDays: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) { dayRow(expands: false) }
+                .scrollIndicators(.hidden)
+                .onChange(of: selection, initial: true) { _, day in
+                    if let day { proxy.scrollTo(day, anchor: .center) }
+                }
+        }
+    }
+
+    private func dayRow(expands: Bool) -> some View {
+        HStack(spacing: 3) {
+            ForEach(days, id: \.self) { day in
+                let selected = selection == day
+                let hasSchedule = marked.contains(day)
+                Button {
+                    select(day)
+                } label: {
+                    VStack(spacing: 3) {
+                        Text(Int(day.suffix(2)).map { String($0) } ?? day)
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                        Text(CampusClock.weekday(day).dropFirst())
+                            .font(.caption.weight(.medium))
+                        Circle()
+                            .fill(hasSchedule ? (selected ? Color.white : appearance.accent.color) : .clear)
+                            .frame(width: 4, height: 4)
+                    }
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .frame(minWidth: expands ? 32 : 44, maxWidth: expands ? .infinity : nil, minHeight: 52)
+                    .background(selected ? appearance.accent.selection : .clear, in: RoundedRectangle(cornerRadius: 14))
+                    .contentShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(CampusClock.longDate(day))
+                .accessibilityValue(hasSchedule ? "有安排" : "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .id(day)
+            }
         }
     }
 }

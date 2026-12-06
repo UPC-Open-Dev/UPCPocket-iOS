@@ -1,5 +1,6 @@
 package com.upcpocket.shared.power
 
+import com.upcpocket.shared.network.platformHttpClient
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.io.files.Path
 import platform.Foundation.NSApplicationSupportDirectory
@@ -10,5 +11,9 @@ import kotlin.time.Clock
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun platformPowerRepository(): PowerRepository {
     val directory = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).firstOrNull() as? String
-    return PowerRepository(FilePowerStore(directory?.let { Path(it, "UPCPocketKit") }), Clock.System)
+    return PowerRepository(
+        FilePowerStore(directory?.let { Path(it, "UPCPocketKit") }),
+        Clock.System,
+        TangdaowanPowerClient(platformHttpClient()),
+    )
 }

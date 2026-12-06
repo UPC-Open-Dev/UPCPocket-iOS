@@ -5,21 +5,36 @@ import UPCPocketKit
 @MainActor
 struct UPCPocketApp: App {
     @State private var timetable = TimetableModel(service: SchoolKitService())
-    @State private var schoolAccount = SchoolAccountModel()
+    @State private var schoolAccount: SchoolAccountModel
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
     @State private var imported = ImportedTimetableStore()
 
-    init() { TaskReminders.installPresenter() }
     @State private var power = PowerModel()
     @State private var library = LibraryModel()
+    @State private var chaoxing: ChaoxingModel
+    @State private var cardBalance: CardBalanceModel
     @State private var appearance = AppearanceModel()
+
+    init() {
+        TaskReminders.installPresenter()
+        let account = SchoolAccountModel()
+        let balance = CardBalanceModel()
+        let seat = ChaoxingModel()
+        account.onAccountCleanup = {
+            seat.signOut()
+            try await balance.clearForAccountChange()
+        }
+        _schoolAccount = State(initialValue: account)
+        _cardBalance = State(initialValue: balance)
+        _chaoxing = State(initialValue: seat)
+    }
 
     var body: some Scene {
         WindowGroup {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
-                           power: power, library: library, imported: imported)
+                           power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance, imported: imported)
                 .environment(\.appearance, appearance)
                 .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
@@ -45,7 +60,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
         switch self {
         case .home: "house"
         case .timetable: "calendar"
-        case .services: "square.grid.2x2"
+        case .services: "square.grid.3x3"
         case .focus: "timer"
         }
     }
@@ -54,15 +69,17 @@ enum CampusDestination: String, CaseIterable, Identifiable {
         switch self {
         case .home: "house.fill"
         case .timetable: "calendar"
-        case .services: "square.grid.2x2.fill"
+        case .services: "square.grid.3x3.fill"
         case .focus: "timer"
         }
     }
 }
 
 private enum CampusPage: Hashable {
-    case settings, classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL)
-    case grades, eStation
+    case settings, schoolAccount, classrooms, directory, campusMap, floorPlan, curriculum
+    case sportsVenue(SportsVenue), library, power(URL, CampusChoice), learningPlatforms
+    case grades, eStation, jwxtExams, shiguang
+    case cardBalance(URL)
 }
 
 struct CampusRootView: View {
@@ -74,33 +91,26 @@ struct CampusRootView: View {
     let planner: LocalPlanner
     let power: PowerModel
     let library: LibraryModel
+    let chaoxing: ChaoxingModel
+    let cardBalance: CardBalanceModel
     let imported: ImportedTimetableStore
 
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("timetable.showImported") private var showImported = false
     @State private var destination: CampusDestination = .home
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
     @State private var timetableDay: String?
+    @State private var pendingCampusJump: (day: String, authorization: SchoolAccountAuthorizationToken, session: UUID)?
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
 
     var body: some View {
-        GeometryReader { geometry in
-            let usesSidebar = horizontalSizeClass == .regular && geometry.size.width >= 760
-            HStack(spacing: 0) {
-                if usesSidebar {
-                    CampusSidebar(selection: destination, select: select)
-                        .frame(width: 196)
-                    Divider()
-                }
-                stack.safeAreaInset(edge: .bottom, spacing: 0) {
-                    if !usesSidebar && path.isEmpty {
-                        CampusTabBar(selection: destination, select: select)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 4)
-                    }
-                }
+        stack.safeAreaInset(edge: .bottom, spacing: 0) {
+            if path.isEmpty {
+                CampusTabBar(selection: destination, select: select)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 6)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -108,7 +118,11 @@ struct CampusRootView: View {
         }
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.accent.color)
-        .task { schoolAccount.restore(); await timetable.restore() }
+        .task {
+            schoolAccount.restore()
+            await cardBalance.restore(account: schoolAccount)
+            await timetable.restore()
+        }
         .task {
             imported.restore()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
@@ -126,8 +140,24 @@ struct CampusRootView: View {
             schoolAccount.restore()
             planner.reconcile()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            Task { await timetable.loadToday(on: CampusClock.day(.now)) }
+            Task {
+                await cardBalance.restore(account: schoolAccount)
+                await timetable.loadToday(on: CampusClock.day(.now))
+            }
         }
+        .onChange(of: schoolAccount.revision) { _, revision in
+            chaoxing.handleAccountRevisionChange(revision)
+            Task { await cardBalance.restore(account: schoolAccount) }
+        }
+        .onChange(of: timetable.allowsWeekActions) { _, available in
+            guard available, let jump = pendingCampusJump else { return }
+            pendingCampusJump = nil
+            if jump.authorization.isValid(), jump.session == timetable.sessionGeneration,
+               destination == .timetable, !showImported {
+                selectCampusWeek(on: jump.day)
+            }
+        }
+        .onChange(of: showImported) { _, _ in pendingCampusJump = nil; timetable.clearLoginJump() }
         .sheet(item: loginSheet) { attempt in
             SchoolLoginView(attempt: attempt, timetable: timetable)
                 .interactiveDismissDisabled()
@@ -137,33 +167,49 @@ struct CampusRootView: View {
     private var stack: some View {
         NavigationStack(path: $path) {
             screen(destination)
+                .toolbar(.hidden, for: .navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: CampusPage.self) { page in
-                    switch page {
-                    case .settings:
-                        SettingsView(timetable: timetable, classrooms: classrooms)
-                    case .grades:
-                        GradesView { browser.open(URL(string: CampusGuideBridge.shared.academicScores)!) }
-                    case .classrooms:
-                        ClassroomView(model: classrooms)
-                    case .directory:
-                        DirectoryView(preferredCampus: classrooms.preferredCampus)
-                    case .campusMap:
-                        CampusMapView(preferredCampus: classrooms.preferredCampus)
-                    case .floorPlan:
-                        FloorPlanView()
-                    case .curriculum:
-                        CurriculumView()
-                    case .sportsVenue(let venue):
-                        SportsVenueView(venue: venue)
-                    case .library:
-                        LibraryBranchesView(model: library) { browser.open($0) }
-                    case .power(let portal):
-                        PowerView(model: power, officialURL: portal) { browser.open(portal) }
-                    case .eStation:
-                        EStationView { url in browser.open(url) }
-                    }
+                    detail(page).toolbar(.visible, for: .navigationBar)
                 }
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ page: CampusPage) -> some View {
+        switch page {
+        case .settings:
+            SettingsView(timetable: timetable, classrooms: classrooms, openAccount: { path.append(.schoolAccount) })
+        case .schoolAccount:
+            SchoolAccountView(timetable: timetable)
+        case .grades:
+            GradesView { browser.open(URL(string: CampusGuideBridge.shared.academicScores)!) }
+        case .classrooms:
+            ClassroomView(model: classrooms)
+        case .directory:
+            DirectoryView(preferredCampus: classrooms.preferredCampus)
+        case .campusMap:
+            CampusMapView(preferredCampus: classrooms.preferredCampus)
+        case .floorPlan:
+            FloorPlanView()
+        case .curriculum:
+            CurriculumView()
+        case .sportsVenue(let venue):
+            SportsVenueView(venue: venue)
+        case .library:
+            LibraryBranchesView(model: library, chaoxing: chaoxing) { browser.open($0) }
+        case .power(let portal, let campus):
+            PowerView(model: power, officialURL: portal, initialCampus: campus) { browser.open(portal) }
+        case .eStation:
+            EStationView { url in browser.open(url) }
+        case .jwxtExams:
+            JwxtExamsView { browser.open(URL(string: CampusGuideBridge.shared.academicSystem)!) }
+        case .shiguang:
+            ShiguangView { browser.open(URL(string: "https://dekt.upc.edu.cn/")!) }
+        case .cardBalance(let portal):
+            CardBalanceView(model: cardBalance, openAccount: { path.append(.schoolAccount) }) { browser.open(portal) }
+        case .learningPlatforms:
+            LearningPlatformsView(directory: services, open: openService)
         }
     }
 
@@ -178,10 +224,11 @@ struct CampusRootView: View {
         switch item {
         case .home:
             HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
-                     navigate: select, openSettings: { path.append(.settings) }, openService: openService,
-                     openClassrooms: { path.append(.classrooms) }, openDirectory: { path.append(.directory) })
+                     cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
+                     openService: openService, openOfficial: { browser.open($0) })
         case .timetable:
-            TimetableView(model: timetable, planner: planner, imported: imported, focusedDay: $timetableDay)
+            TimetableView(model: timetable, planner: planner, imported: imported,
+                          openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay)
         case .services:
             ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
         case .focus:
@@ -191,8 +238,35 @@ struct CampusRootView: View {
 
     private func select(_ item: CampusDestination) {
         guard destination != item else { return }
+        if item != .timetable { pendingCampusJump = nil; timetable.clearLoginJump() }
         path = []
         destination = item
+    }
+
+    private func showTimetable(on day: String) {
+        timetableDay = day
+        select(.timetable)
+        pendingCampusJump = nil
+        timetable.clearLoginJump()
+        if showImported {
+            if let week = imported.index?.activeWeek(on: day), imported.selection != week { imported.select(week) }
+        } else if !timetable.allowsWeekActions, let authorization = schoolAccount.authorizationToken() {
+            pendingCampusJump = (day, authorization, timetable.sessionGeneration)
+            timetable.setLoginJump(day: day, token: authorization)
+        } else {
+            selectCampusWeek(on: day)
+        }
+    }
+
+    private func selectCampusWeek(on day: String) {
+        guard let authorization = schoolAccount.authorizationToken(),
+              let week = timetable.index.value?.activeWeek(on: day), timetable.selection != week else { return }
+        let session = timetable.sessionGeneration
+        Task {
+            guard authorization.isValid(), session == timetable.sessionGeneration,
+                  destination == .timetable, !showImported, timetableDay == day else { return }
+            await timetable.select(week)
+        }
     }
 
     private func openService(_ service: CampusService) {
@@ -213,91 +287,50 @@ struct CampusRootView: View {
             path.append(.sportsVenue(venue))
         case .library:
             path.append(.library)
-        case .power(let portal):
-            path.append(.power(portal))
+        case .power(let portal, let campus):
+            path.append(.power(portal, campus))
         case .eStation:
             path.append(.eStation)
+        case .jwxtExams:
+            path.append(.jwxtExams)
+        case .shiguang:
+            path.append(.shiguang)
+        case .cardBalance(let portal):
+            path.append(.cardBalance(portal))
+        case .learningPlatforms:
+            path.append(.learningPlatforms)
         case .web(let url):
             browser.open(url)
         }
     }
 }
 
-private struct CampusSidebar: View {
-    @Environment(\.appearance) private var appearance
-    let selection: CampusDestination
-    let select: (CampusDestination) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 8) {
-                PocketIconBadge(icon: "graduationcap.fill", size: 34)
-                Text("UPCPocket").font(.headline).accessibilityAddTraits(.isHeader)
-            }
-            .padding(.bottom, 14)
-            VStack(spacing: 9) {
-                ForEach(CampusDestination.allCases) { item in
-                    let selected = selection == item
-                    Button {
-                        select(item)
-                    } label: {
-                        Label(item.title, systemImage: selected ? item.selectedIcon : item.icon)
-                            .font(.body.weight(selected ? .semibold : .medium))
-                            .foregroundStyle(selected ? appearance.accent.color : Color.primary)
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                            .background(selected ? appearance.accent.color.opacity(0.16) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 13))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 18), fallback: .clear))
-            Spacer(minLength: 12)
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 14)
-        .background { PocketBackdrop() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("主导航")
-    }
-}
-
 private struct CampusTabBar: View {
-    @Environment(\.appearance) private var appearance
     let selection: CampusDestination
     let select: (CampusDestination) -> Void
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             ForEach(CampusDestination.allCases) { item in
                 let selected = selection == item
                 Button {
                     select(item)
                 } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: selected ? item.selectedIcon : item.icon)
-                            .font(.system(size: 19, weight: selected ? .semibold : .medium))
-                            .accessibilityHidden(true)
-                        Text(item.title)
-                            .font(.caption.weight(.semibold))
-                    }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .foregroundStyle(selected ? .white : Color.secondary)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(selected ? appearance.accent.selection : .clear, in: Capsule())
-                    .contentShape(Capsule())
+                    Image(systemName: selected ? item.selectedIcon : item.icon)
+                        .font(.system(size: 23, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
+                        .frame(width: 56, height: 44)
+                        .background(selected ? Color.primary.opacity(0.17) : .clear, in: Capsule())
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(item.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(5)
-        .frame(maxWidth: 480)
+        .padding(6)
+        .frame(maxWidth: 520)
         .modifier(PocketSurface(shape: Capsule()))
         .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08)) }
         .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)

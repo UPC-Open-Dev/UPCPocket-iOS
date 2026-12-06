@@ -5,6 +5,8 @@ import XCTest
 private final class FakePowerStorage: PowerStorage {
     var value: PowerEntry?
     var failure: PocketIssue?
+    var buildingsResult: Result<[String], PocketIssue> = .success(["一号楼", "二号楼"])
+    var queryResult: Result<PowerQueryResult, PocketIssue> = .failure(.invalidResponse)
     func read() async -> Result<PowerEntry, PocketIssue> {
         if let failure { return .failure(failure) }
         if let value { return .success(value) }
@@ -20,6 +22,10 @@ private final class FakePowerStorage: PowerStorage {
         if let failure { return .failure(failure) }
         value = nil; return .success(())
     }
+    func fetchBuildings() async -> Result<[String], PocketIssue> { buildingsResult }
+    func queryTangdaowan(building _: String, room _: String) async -> Result<PowerQueryResult, PocketIssue> {
+        queryResult
+    }
 }
 
 @MainActor
@@ -32,13 +38,24 @@ private final class DelayedPowerStorage: PowerStorage {
         .success(PowerEntry(building: building, room: room, kwh: kwh, recordedAt: Date()))
     }
     func clear() async -> Result<Void, PocketIssue> { .success(()) }
+    func fetchBuildings() async -> Result<[String], PocketIssue> { .success([]) }
+    func queryTangdaowan(building _: String, room _: String) async -> Result<PowerQueryResult, PocketIssue> {
+        .failure(.unexpected)
+    }
 }
 
 @MainActor
 final class PowerTests: XCTestCase {
+    private func testDefaults() -> UserDefaults {
+        let name = "PowerTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
     func testOldRestoreCannotOverwriteClear() async {
         let storage = DelayedPowerStorage()
-        let model = PowerModel(storage: storage)
+        let model = PowerModel(storage: storage, defaults: testDefaults())
         let task = Task { await model.restore() }
         while storage.pending == nil { await Task.yield() }
         await model.clear()
@@ -48,7 +65,7 @@ final class PowerTests: XCTestCase {
     }
     func testOldRestoreCannotOverwriteSave() async {
         let storage = DelayedPowerStorage()
-        let model = PowerModel(storage: storage)
+        let model = PowerModel(storage: storage, defaults: testDefaults())
         let task = Task { await model.restore() }
         while storage.pending == nil { await Task.yield() }
         await model.save(building: "新楼", room: "202", kwh: "2")
@@ -58,7 +75,7 @@ final class PowerTests: XCTestCase {
     }
     func testRestoreSaveClearAndFailure() async {
         let storage = FakePowerStorage()
-        let model = PowerModel(storage: storage)
+        let model = PowerModel(storage: storage, defaults: testDefaults())
         await model.restore()
         XCTAssertEqual(model.summary, "尚无电量记录")
         await model.save(building: "一号楼", room: "101", kwh: "12")
@@ -70,5 +87,39 @@ final class PowerTests: XCTestCase {
         storage.failure = nil
         await model.clear()
         XCTAssertNil(model.entry)
+    }
+
+    func testBuildingsQueryCandidatesAndGuzhenkouValidation() async {
+        let defaults = testDefaults()
+        let storage = FakePowerStorage()
+        let model = PowerModel(storage: storage, defaults: defaults)
+        await model.loadBuildings()
+        XCTAssertEqual(model.buildings, ["一号楼", "二号楼"])
+
+        storage.queryResult = .success(PowerQueryResult(
+            reading: nil,
+            candidates: [PowerCandidate(systemNo: "s1", building: "一号楼", room: "101A")]
+        ))
+        await model.query(building: "一号楼", room: "101")
+        XCTAssertEqual(model.candidates.count, 1)
+        XCTAssertNotNil(model.queryIssue)
+
+        storage.queryResult = .success(PowerQueryResult(
+            reading: PowerEntry(building: "一号楼", room: "101A", kwh: "88.50", recordedAt: Date(), isQueried: true),
+            candidates: []
+        ))
+        await model.query(building: "一号楼", room: "101A")
+        XCTAssertEqual(model.entry?.kwh, "88.50")
+        XCTAssertTrue(model.entry?.isQueried == true)
+        XCTAssertTrue(model.candidates.isEmpty)
+        XCTAssertEqual(model.lastBuilding, "一号楼")
+        XCTAssertEqual(model.lastRoom, "101A")
+        XCTAssertTrue(model.summary.contains("校方查询"))
+
+        XCTAssertEqual(
+            model.guzhenkouURL(studentId: "2207010101")?.absoluteString,
+            "http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=2207010101"
+        )
+        XCTAssertNil(model.guzhenkouURL(studentId: "bad id!"))
     }
 }

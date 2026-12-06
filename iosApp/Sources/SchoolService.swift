@@ -8,6 +8,8 @@ struct SchoolLogin: Identifiable {
     let isLandingPage: @MainActor (String) -> Bool
     let complete: @MainActor (String, [HTTPCookie]) async -> Result<SchoolIndex, PocketIssue>
     let cancel: @MainActor () async -> Void
+    var completeSaved: (@MainActor (SchoolAccountCredential, SchoolAccountAuthorizationToken) async -> Result<SchoolIndex, PocketIssue>)? = nil
+    var completeAuthorized: (@MainActor (String, [HTTPCookie], SchoolAccountAuthorizationToken) async -> Result<SchoolIndex, PocketIssue>)? = nil
 }
 
 @MainActor
@@ -71,7 +73,26 @@ struct SchoolKitService: TimetableService, ClassroomService {
                         try await timetable.completeLogin(login: attempt, landingUrl: landing, cookies: scoped)
                     }, map: makeIndex)
                 },
-                cancel: { _ = try? await timetable.cancelLogin(login: attempt) }
+                cancel: { _ = try? await timetable.cancelLogin(login: attempt) },
+                completeSaved: { credential, token in
+                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
+                    return await read({
+                        try await timetable.completeSavedLogin(
+                            login: attempt, username: credential.username, password: credential.password,
+                            authorization: gate
+                        )
+                    }, map: makeIndex)
+                },
+                completeAuthorized: { landing, cookies, token in
+                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
+                    let scoped = cookies.compactMap(Self.businessCookie)
+                    return await read({
+                        try await timetable.completeAuthorizedLogin(
+                            login: attempt, landingUrl: landing, cookies: scoped,
+                            authorization: gate
+                        )
+                    }, map: makeIndex)
+                }
             ))
         } catch {
             return .failure(.unexpected)

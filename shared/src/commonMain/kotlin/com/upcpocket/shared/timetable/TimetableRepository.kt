@@ -10,6 +10,13 @@ import com.upcpocket.shared.network.schoolDate
 import com.upcpocket.shared.pocketResult
 import io.ktor.http.parameters
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,14 +32,21 @@ class TimetableRepository internal constructor(
     private var pendingLogin: TimetableLogin? = null
     private var session: Session? = null
     private var cacheBlocked = false
+    private var activeRequest: Job? = null
 
     suspend fun beginLogin(): TimetableLogin = state.withLock {
+        activeRequest?.cancel()
+        activeRequest = null
         session = null
         TimetableLogin().also { pendingLogin = it }
     }
 
     suspend fun cancelLogin(login: TimetableLogin) = state.withLock {
-        if (pendingLogin === login) pendingLogin = null
+        if (pendingLogin === login) {
+            activeRequest?.cancel()
+            activeRequest = null
+            pendingLogin = null
+        }
     }
 
     suspend fun completeLogin(
@@ -43,29 +57,83 @@ class TimetableRepository internal constructor(
         requests.withLock {
             state.withLock { checkAttempt(login) }
             if (!login.isLandingPage(landingUrl)) fail(PocketError.INVALID_INPUT)
-            val candidates = TimetableCookies.fromWeb(cookies, now())
-            val index = try {
-                readIndex(candidates)
+            verifyLogin(login, TimetableCookies.fromWeb(cookies, now()))
+        }
+    }
+
+    suspend fun completeAuthorizedLogin(
+        login: TimetableLogin,
+        landingUrl: String,
+        cookies: List<TimetableWebCookie>,
+        authorization: TimetableAuthorization,
+    ): PocketResult<TimetableIndex> = pocketResult {
+        requests.withLock {
+            state.withLock {
+                checkAttempt(login)
+                if (login.authorization != null && login.authorization !== authorization) fail(PocketError.SUPERSEDED)
+                checkAuthorization(authorization)
+                login.authorization = authorization
+            }
+            if (!login.isLandingPage(landingUrl)) fail(PocketError.INVALID_INPUT)
+            verifyLogin(login, TimetableCookies.fromWeb(cookies, now()))
+        }
+    }
+
+    /**
+     * Attempts a regular password form once after an explicit user action. When the school
+     * requires interaction, AUTH_REQUIRED leaves the attempt available for completeLogin.
+     */
+    suspend fun completeSavedLogin(
+        login: TimetableLogin,
+        username: String,
+        password: String,
+        authorization: TimetableAuthorization,
+    ): PocketResult<TimetableIndex> = pocketResult {
+        requests.withLock {
+            state.withLock {
+                checkAttempt(login)
+                if (login.authorization != null) fail(PocketError.AUTH_REQUIRED)
+                checkAuthorization(authorization)
+                login.authorization = authorization
+            }
+            val cookies = try {
+                http.authenticateTimetable(login, username, password, ::now, {
+                    state.withLock { checkAttempt(login) }
+                }, { action -> authorizedRequest(login.authorization, { checkAttempt(login) }, action) })
             } catch (failure: PocketFailure) {
                 state.withLock { checkAttempt(login) }
                 throw failure
             }
-            state.withLock {
-                checkAttempt(login)
-                withContext(NonCancellable) {
-                    cache.replace(TimetableSnapshot(index.value))
-                    cacheBlocked = false
-                    session = Session(index.cookies)
-                    pendingLogin = null
-                }
-            }
-            index.value
+            verifyLogin(login, cookies)
         }
+    }
+
+    private suspend fun verifyLogin(login: TimetableLogin, cookies: TimetableCookies): TimetableIndex {
+        state.withLock { checkAttempt(login) }
+        val index = try {
+            readIndex(cookies, login.authorization) { checkAttempt(login) }
+        } catch (failure: PocketFailure) {
+            state.withLock { checkAttempt(login) }
+            throw failure
+        }
+        state.withLock {
+            checkAttempt(login)
+            withContext(NonCancellable) {
+                val authorization = login.authorization
+                cache.replace(TimetableSnapshot(index.value)) { action -> runAuthorized(authorization, action) }
+                cacheBlocked = false
+                session = Session(index.cookies, authorization)
+                pendingLogin = null
+            }
+        }
+        return index.value
     }
 
     /** A nil result indicates that the local session and its cached data were cleared. */
     suspend fun signOut(): PocketError? = state.withLock {
         withContext(NonCancellable) {
+            activeRequest?.cancel()
+            activeRequest = null
             session = null
             pendingLogin = null
             cacheBlocked = true
@@ -124,13 +192,13 @@ class TimetableRepository internal constructor(
 
     suspend fun refreshIndex(): PocketResult<TimetableIndex> = pocketResult {
         useSession { active ->
-            val index = readIndex(active.cookies)
+            val index = readIndex(active.cookies, active.authorization) { checkSession(active) }
             state.withLock {
                 checkSession(active)
                 val terms = index.value.terms.toSet()
                 val compatible = cache.read()?.weeks.orEmpty().filter { it.term in terms }
                 withContext(NonCancellable) {
-                    cache.replace(TimetableSnapshot(index.value, compatible))
+                    cache.replace(TimetableSnapshot(index.value, compatible)) { action -> runAuthorized(active.authorization, action) }
                     active.cookies = index.cookies
                 }
             }
@@ -143,7 +211,7 @@ class TimetableRepository internal constructor(
         useSession { active ->
             val before = state.withLock {
                 checkSession(active)
-                readCache()
+                readCache().also { checkSession(active) }
             }
             val selected = before.index.terms.firstOrNull { it.year == year && it.term == term }
                 ?: fail(PocketError.INVALID_INPUT)
@@ -156,13 +224,13 @@ class TimetableRepository internal constructor(
                 append("type", "2")
             }
             val endpoint = SchoolEndpoint.TIMETABLE_WEEK
-            val response = http.request(endpoint, form, active.cookies.headerFor(endpoint.path, now()))
+            val response = authorizedRequest(active.authorization, { checkSession(active) }) { http.request(endpoint, form, active.cookies.headerFor(endpoint.path, now())) }
             val result = TimetableProtocol.week(response.document, selected, week, now())
             val remaining = before.weeks.filterNot { it.term == selected && it.week == week }
             state.withLock {
                 checkSession(active)
                 withContext(NonCancellable) {
-                    cache.replace(before.copy(weeks = remaining + result))
+                    cache.replace(before.copy(weeks = remaining + result)) { action -> runAuthorized(active.authorization, action) }
                     active.cookies = active.cookies.applyResponse(response.setCookies, endpoint.path, now())
                 }
             }
@@ -176,9 +244,9 @@ class TimetableRepository internal constructor(
         return cache.read() ?: fail(PocketError.CACHE_MISSING)
     }
 
-    private suspend fun readIndex(cookies: TimetableCookies): IndexResponse {
+    private suspend fun readIndex(cookies: TimetableCookies, authorization: TimetableAuthorization?, checkCurrent: () -> Unit): IndexResponse {
         val endpoint = SchoolEndpoint.TIMETABLE_INDEX
-        val response = http.request(endpoint, cookieHeader = cookies.headerFor(endpoint.path, now()))
+        val response = authorizedRequest(authorization, checkCurrent) { http.request(endpoint, cookieHeader = cookies.headerFor(endpoint.path, now())) }
         val updated = cookies.applyResponse(response.setCookies, endpoint.path, now())
         return IndexResponse(TimetableProtocol.index(response.document, now()), updated)
     }
@@ -204,10 +272,49 @@ class TimetableRepository internal constructor(
 
     private fun checkAttempt(login: TimetableLogin) {
         if (pendingLogin !== login) fail(PocketError.SUPERSEDED)
+        checkAuthorization(login.authorization)
     }
 
     private fun checkSession(active: Session) {
         if (session !== active) fail(PocketError.SUPERSEDED)
+        try { checkAuthorization(active.authorization) } catch (_: PocketFailure) {
+            session = null
+            fail(PocketError.AUTH_REQUIRED)
+        }
+    }
+
+    private fun checkAuthorization(authorization: TimetableAuthorization?) = runAuthorized(authorization) {}
+
+    private fun runAuthorized(authorization: TimetableAuthorization?, action: () -> Unit) {
+        if (authorization == null) action() else authorization.run(action)
+    }
+
+    private suspend fun <T> authorizedRequest(
+        authorization: TimetableAuthorization?,
+        checkCurrent: () -> Unit,
+        action: suspend () -> T,
+    ): T = coroutineScope {
+        val request = async(start = CoroutineStart.LAZY) { action() }
+        try {
+            state.withLock {
+                checkCurrent()
+                runAuthorized(authorization) {
+                    authorization?.bind(request)
+                    activeRequest = request
+                    request.start()
+                }
+            }
+            request.await()
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            state.withLock { checkCurrent() }
+            throw cancelled
+        } finally {
+            request.cancel()
+            withContext(NonCancellable) {
+                state.withLock { if (activeRequest === request) activeRequest = null }
+            }
+        }
     }
 
     private fun validateWeekRequest(year: String, term: String, week: Int) {
@@ -218,7 +325,7 @@ class TimetableRepository internal constructor(
 
     private fun now(): Long = clock.now().toEpochMilliseconds()
 
-    private class Session(var cookies: TimetableCookies)
+    private class Session(var cookies: TimetableCookies, val authorization: TimetableAuthorization?)
 
     private class IndexResponse(val value: TimetableIndex, val cookies: TimetableCookies)
 }

@@ -7,6 +7,27 @@ struct PowerEntry: Equatable {
     let room: String
     let kwh: String
     let recordedAt: Date
+    let isQueried: Bool
+
+    init(building: String, room: String, kwh: String, recordedAt: Date, isQueried: Bool = false) {
+        self.building = building
+        self.room = room
+        self.kwh = kwh
+        self.recordedAt = recordedAt
+        self.isQueried = isQueried
+    }
+}
+
+struct PowerCandidate: Equatable, Identifiable {
+    var id: String { "\(systemNo)|\(building)|\(room)" }
+    let systemNo: String
+    let building: String
+    let room: String
+}
+
+struct PowerQueryResult: Equatable {
+    let reading: PowerEntry?
+    let candidates: [PowerCandidate]
 }
 
 @MainActor
@@ -14,6 +35,19 @@ protocol PowerStorage {
     func read() async -> Result<PowerEntry, PocketIssue>
     func save(building: String, room: String, kwh: String) async -> Result<PowerEntry, PocketIssue>
     func clear() async -> Result<Void, PocketIssue>
+    func fetchBuildings() async -> Result<[String], PocketIssue>
+    func queryTangdaowan(building: String, room: String) async -> Result<PowerQueryResult, PocketIssue>
+    func guzhenkouURL(studentId: String) -> URL?
+}
+
+extension PowerStorage {
+    func fetchBuildings() async -> Result<[String], PocketIssue> { .success([]) }
+    func queryTangdaowan(building _: String, room _: String) async -> Result<PowerQueryResult, PocketIssue> {
+        .failure(.unexpected)
+    }
+    func guzhenkouURL(studentId: String) -> URL? {
+        UpcPocket.shared.power.guzhenkouUrl(studentId: studentId).flatMap(URL.init(string:))
+    }
 }
 
 @MainActor
@@ -32,10 +66,44 @@ private struct SharedPowerStorage: PowerStorage {
             return result.value != nil ? .success(()) : .failure(.invalidResponse)
         } catch { return .failure(.unexpected) }
     }
+    func fetchBuildings() async -> Result<[String], PocketIssue> {
+        do {
+            let result = try await UpcPocket.shared.power.fetchBuildings()
+            if let list = result.value as? [String] { return .success(list) }
+            if let error = result.error { return .failure(PocketIssue(sharedCode: error.name)) }
+            return .failure(.invalidResponse)
+        } catch { return .failure(.unexpected) }
+    }
+    func queryTangdaowan(building: String, room: String) async -> Result<PowerQueryResult, PocketIssue> {
+        do {
+            let result = try await UpcPocket.shared.power.queryTangdaowan(building: building, room: room)
+            if let value = result.value {
+                let entry = value.reading.map {
+                    PowerEntry(
+                        building: $0.building,
+                        room: $0.room,
+                        kwh: $0.kwh,
+                        recordedAt: Date(),
+                        isQueried: true
+                    )
+                }
+                let candidates = value.candidates.map {
+                    PowerCandidate(systemNo: $0.systemNo, building: $0.building, room: $0.room)
+                }
+                return .success(PowerQueryResult(reading: entry, candidates: candidates))
+            }
+            if let error = result.error { return .failure(PocketIssue(sharedCode: error.name)) }
+            return .failure(.invalidResponse)
+        } catch { return .failure(.unexpected) }
+    }
+    func guzhenkouURL(studentId: String) -> URL? {
+        UpcPocket.shared.power.guzhenkouUrl(studentId: studentId).flatMap(URL.init(string:))
+    }
     private func convert(_ result: PocketResult<PowerRecord>) -> Result<PowerEntry, PocketIssue> {
         if let value = result.value {
             return .success(PowerEntry(building: value.building, room: value.room, kwh: value.kwh,
-                                       recordedAt: Date(timeIntervalSince1970: Double(value.recordedAtEpochMillis) / 1000)))
+                                       recordedAt: Date(timeIntervalSince1970: Double(value.recordedAtEpochMillis) / 1000),
+                                       isQueried: !value.isManual))
         }
         if let error = result.error { return .failure(PocketIssue(sharedCode: error.name)) }
         return .failure(.invalidResponse)
@@ -45,41 +113,131 @@ private struct SharedPowerStorage: PowerStorage {
 @MainActor
 @Observable
 final class PowerModel {
+    private static let lastBuildingKey = "power.lastBuilding"
+    private static let lastRoomKey = "power.lastRoom"
+
     private(set) var entry: PowerEntry?
     private(set) var issue: String?
     private(set) var busy = false
     private(set) var estimate: String?
     private(set) var estimateIssue: String?
+    private(set) var buildings: [String] = []
+    private(set) var buildingsBusy = false
+    private(set) var buildingsIssue: String?
+    private(set) var queryBusy = false
+    private(set) var queryIssue: String?
+    private(set) var candidates: [PowerCandidate] = []
+    private(set) var lastBuilding: String
+    private(set) var lastRoom: String
     @ObservationIgnored private let storage: any PowerStorage
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var generation = UUID()
 
-    init() { storage = SharedPowerStorage() }
-    init(storage: any PowerStorage) { self.storage = storage }
-    var summary: String { entry.map { "\($0.building) \($0.room) · \($0.kwh) 度（手工记录）" } ?? "尚无电量记录" }
+    init(defaults: UserDefaults = .standard) {
+        self.storage = SharedPowerStorage()
+        self.defaults = defaults
+        self.lastBuilding = defaults.string(forKey: Self.lastBuildingKey) ?? ""
+        self.lastRoom = defaults.string(forKey: Self.lastRoomKey) ?? ""
+    }
+
+    init(storage: any PowerStorage, defaults: UserDefaults = .standard) {
+        self.storage = storage
+        self.defaults = defaults
+        self.lastBuilding = defaults.string(forKey: Self.lastBuildingKey) ?? ""
+        self.lastRoom = defaults.string(forKey: Self.lastRoomKey) ?? ""
+    }
+
+    var summary: String {
+        entry.map { "\($0.building) \($0.room) · \($0.kwh) 度（\($0.isQueried ? "校方查询" : "手工记录")）" } ?? "尚无电量记录"
+    }
 
     func restore() async {
-        guard !busy else { return }
+        guard !busy, !queryBusy else { return }
         let id = generation
         let result = await storage.read()
-        guard id == generation, !busy else { return }
+        guard id == generation, !busy, !queryBusy else { return }
         switch result {
         case .success(let value):
             entry = value
             issue = nil
+            if lastBuilding.isEmpty && lastRoom.isEmpty {
+                saveSelection(building: value.building, room: value.room)
+            }
         case .failure(.cacheMissing):
             entry = nil
             issue = nil
         case .failure(let error): issue = error.detail
         }
     }
+
+    func loadBuildings(force: Bool = false) async {
+        guard !buildingsBusy else { return }
+        if !force && !buildings.isEmpty { return }
+        buildingsBusy = true
+        buildingsIssue = nil
+        let result = await storage.fetchBuildings()
+        buildingsBusy = false
+        switch result {
+        case .success(let list):
+            buildings = list
+            buildingsIssue = list.isEmpty ? "学校页面暂未返回可用楼栋。" : nil
+        case .failure(let error):
+            buildingsIssue = error.detail
+        }
+    }
+
+    func query(building: String, room: String) async {
+        guard !busy, !queryBusy else { return }
+        let cleanBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanBuilding.isEmpty, !cleanRoom.isEmpty else {
+            queryIssue = "请选择楼栋并填写房间号。"
+            return
+        }
+        let id = UUID()
+        generation = id
+        queryBusy = true
+        queryIssue = nil
+        candidates = []
+        let result = await storage.queryTangdaowan(building: cleanBuilding, room: cleanRoom)
+        guard id == generation else { return }
+        queryBusy = false
+        switch result {
+        case .success(let output):
+            if let reading = output.reading {
+                entry = reading
+                candidates = []
+                queryIssue = nil
+                issue = nil
+                saveSelection(building: reading.building, room: reading.room)
+            } else if !output.candidates.isEmpty {
+                candidates = output.candidates
+                queryIssue = "匹配到多个房间，请选择具体房间继续查询。"
+            } else {
+                queryIssue = "未查到该房间电量记录，请核对楼栋与房间号。"
+            }
+        case .failure(let error):
+            queryIssue = error == .invalidInput ? "请选择楼栋并填写房间号。" : error.detail
+        }
+    }
+
+    func guzhenkouURL(studentId: String) -> URL? {
+        storage.guzhenkouURL(studentId: studentId)
+    }
+
     func save(building: String, room: String, kwh: String) async {
-        guard !busy else { return }
+        guard !busy, !queryBusy else { return }
         generation = UUID()
         busy = true
         let result = await storage.save(building: building, room: room, kwh: kwh)
         busy = false
         switch result {
-        case .success(let value): entry = value; issue = nil
+        case .success(let value):
+            entry = value
+            issue = nil
+            queryIssue = nil
+            candidates = []
+            saveSelection(building: value.building, room: value.room)
         case .failure(let error): issue = error == .invalidInput ? "请填写楼号、房间号和有效电量（最多三位小数）。" : error.detail
         }
     }
@@ -95,14 +253,25 @@ final class PowerModel {
     }
     func clearEstimate() { estimate = nil; estimateIssue = nil }
     func clear() async {
-        guard !busy else { return }
+        guard !busy, !queryBusy else { return }
         generation = UUID()
         busy = true
         let result = await storage.clear()
         busy = false
         switch result {
-        case .success: entry = nil; issue = nil
+        case .success:
+            entry = nil
+            issue = nil
+            candidates = []
+            queryIssue = nil
         case .failure(let error): issue = error.detail
         }
+    }
+
+    private func saveSelection(building: String, room: String) {
+        lastBuilding = building
+        lastRoom = room
+        defaults.set(building, forKey: Self.lastBuildingKey)
+        defaults.set(room, forKey: Self.lastRoomKey)
     }
 }

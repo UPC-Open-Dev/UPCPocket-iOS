@@ -4,6 +4,87 @@ import UPCPocketKit
 
 @MainActor
 final class GradesTests: XCTestCase {
+    func testSavedLoginSuccessSynchronizesWithoutSheet() async throws {
+        let account = fixtureAccount()
+        let service = FakeGradesService()
+        service.savedResult = .success(())
+        let model = GradesModel(service: service)
+        bind(model, account)
+        let task = Task { await model.start() }
+        while service.syncContinuation == nil { await Task.yield() }
+        XCTAssertNil(model.presentedAttempt)
+        XCTAssertEqual(service.savedCount, 1)
+        XCTAssertEqual(service.syncCount, 1)
+        await model.sheetDismissed(id: UUID())
+        XCTAssertEqual(service.syncCount, 1)
+        service.syncContinuation?.resume(returning: .success(fixtureReport()))
+        await task.value
+        XCTAssertNotNil(model.report)
+    }
+
+    func testSavedLoginChallengeUsesSameAttemptAndSyncsOnce() async throws {
+        let account = fixtureAccount()
+        let service = FakeGradesService()
+        service.savedResult = .failure(.authRequired)
+        let model = GradesModel(service: service)
+        bind(model, account)
+        await model.start()
+        let id = try XCTUnwrap(model.attempt?.id)
+        XCTAssertEqual(id, service.lastAttemptID)
+        XCTAssertEqual(service.savedCount, 1)
+        let verify = Task { await model.complete(id: id, landing: "fixture", cookies: []) }
+        while service.verifyContinuation == nil { await Task.yield() }
+        service.verifyContinuation?.resume(returning: .success(()))
+        await verify.value
+        let sync = Task { await model.sheetDismissed(id: id) }
+        while service.syncContinuation == nil { await Task.yield() }
+        await model.sheetDismissed(id: id)
+        XCTAssertEqual(service.syncCount, 1)
+        service.syncContinuation?.resume(returning: .success(fixtureReport()))
+        await sync.value
+        XCTAssertNotNil(model.report)
+    }
+
+    func testClearOrAccountChangeCancelsPendingSavedLogin() async {
+        for changeAccount in [false, true] {
+            let vault = FakeAccountVault()
+            vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "fixture", password: "fixture"), version: "v1")
+            let account = SchoolAccountModel(vault: vault)
+            account.restore()
+            let service = FakeGradesService()
+            service.delaySaved = true
+            let model = GradesModel(service: service)
+            bind(model, account)
+            let task = Task { await model.start() }
+            while service.savedContinuation == nil { await Task.yield() }
+            if changeAccount {
+                vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "other", password: "fixture"), version: "v2")
+                account.restore()
+                model.observeAccountRevision(account.revision)
+            } else { model.clear() }
+            XCTAssertEqual(service.cancelCount, 1)
+            service.savedContinuation?.resume(returning: .success(()))
+            await task.value
+            XCTAssertNil(model.report)
+            XCTAssertNil(model.attempt)
+            XCTAssertEqual(service.syncCount, 0)
+        }
+    }
+
+    private func fixtureAccount() -> SchoolAccountModel {
+        let vault = FakeAccountVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "fixture", password: "fixture"), version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        return account
+    }
+
+    private func bind(_ model: GradesModel, _ account: SchoolAccountModel) {
+        model.bindAccountState({ (account.revision, account.isChanging) },
+                               token: { account.authorizationToken() },
+                               credential: { account.hasSavedAccount ? try account.credentialForLogin() : nil })
+    }
+
     func testServiceSearchAndOfficialPin() throws {
         let suite = "GradesTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -359,6 +440,12 @@ private final class FakeGradesService: GradesService {
     var syncGuard: (@Sendable () -> Bool)?
     var syncCount = 0
     var endCount = 0
+    var cancelCount = 0
+    var savedCount = 0
+    var delaySaved = false
+    var savedResult: Result<Void, PocketIssue>?
+    var savedContinuation: CheckedContinuation<Result<Void, PocketIssue>, Never>?
+    var lastAttemptID: UUID?
     func begin() async -> Result<GradesAttempt, PocketIssue> {
         if delayBegin { return await withCheckedContinuation { beginContinuation = $0 } }
         return .success(makeAttempt())
@@ -366,13 +453,23 @@ private final class FakeGradesService: GradesService {
     func makeAttempt() -> GradesAttempt {
         let web = SchoolLogin(url: URL(string: "https://fixture.invalid")!, allowsNavigation: { _ in false },
                               isLandingPage: { _ in false }, complete: { _, _ in .failure(.unexpected) }, cancel: {})
-        return GradesAttempt(web: web, verify: { _, _ in
+        var attempt = GradesAttempt(web: web, verify: { _, _ in
             await withCheckedContinuation { self.verifyContinuation = $0 }
         }, sync: { isCurrent in
             self.syncGuard = isCurrent
             self.syncCount += 1
             return await withCheckedContinuation { self.syncContinuation = $0 }
         }, end: { self.endCount += 1 })
+        attempt.cancelRequests = { self.cancelCount += 1 }
+        if delaySaved || savedResult != nil {
+            attempt.saved = { _, _ in
+                self.savedCount += 1
+                if self.delaySaved { return await withCheckedContinuation { self.savedContinuation = $0 } }
+                return self.savedResult ?? .failure(.unexpected)
+            }
+        }
+        lastAttemptID = attempt.id
+        return attempt
     }
 }
 
