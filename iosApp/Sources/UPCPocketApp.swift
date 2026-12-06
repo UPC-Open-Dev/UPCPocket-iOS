@@ -15,6 +15,8 @@ struct UPCPocketApp: App {
     @State private var library = LibraryModel()
     @State private var chaoxing: ChaoxingModel
     @State private var cardBalance: CardBalanceModel
+    @State private var grades: GradesModel
+    @State private var curriculumTarget: CurriculumTargetStore
     @State private var appearance = AppearanceModel()
 
     init() {
@@ -22,19 +24,26 @@ struct UPCPocketApp: App {
         let account = SchoolAccountModel()
         let balance = CardBalanceModel()
         let seat = ChaoxingModel()
+        let gradesModel = GradesModel(snapshotStore: GradesSnapshotStore())
+        let targetStore = CurriculumTargetStore()
         account.onAccountCleanup = {
             seat.signOut()
             try await balance.clearForAccountChange()
+            try await gradesModel.clearForAccountChange()
+            try targetStore.clearForAccountChange()
         }
         _schoolAccount = State(initialValue: account)
         _cardBalance = State(initialValue: balance)
         _chaoxing = State(initialValue: seat)
+        _grades = State(initialValue: gradesModel)
+        _curriculumTarget = State(initialValue: targetStore)
     }
 
     var body: some Scene {
         WindowGroup {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
-                           power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance, imported: imported)
+                           power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance,
+                           grades: grades, curriculumTarget: curriculumTarget, imported: imported)
                 .environment(\.appearance, appearance)
                 .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
@@ -93,6 +102,8 @@ struct CampusRootView: View {
     let library: LibraryModel
     let chaoxing: ChaoxingModel
     let cardBalance: CardBalanceModel
+    let grades: GradesModel
+    let curriculumTarget: CurriculumTargetStore
     let imported: ImportedTimetableStore
 
     @Environment(\.scenePhase) private var scenePhase
@@ -120,6 +131,8 @@ struct CampusRootView: View {
         .tint(appearance.accent.color)
         .task {
             schoolAccount.restore()
+            grades.restore(account: schoolAccount)
+            curriculumTarget.restore(account: schoolAccount)
             await cardBalance.restore(account: schoolAccount)
             await timetable.restore()
         }
@@ -138,6 +151,8 @@ struct CampusRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             schoolAccount.restore()
+            grades.restore(account: schoolAccount)
+            curriculumTarget.restore(account: schoolAccount)
             planner.reconcile()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             Task {
@@ -147,6 +162,8 @@ struct CampusRootView: View {
         }
         .onChange(of: schoolAccount.revision) { _, revision in
             chaoxing.handleAccountRevisionChange(revision)
+            grades.restore(account: schoolAccount)
+            curriculumTarget.restore(account: schoolAccount)
             Task { await cardBalance.restore(account: schoolAccount) }
         }
         .onChange(of: timetable.allowsWeekActions) { _, available in
@@ -183,7 +200,11 @@ struct CampusRootView: View {
         case .schoolAccount:
             SchoolAccountView(timetable: timetable)
         case .grades:
-            GradesView { browser.open(URL(string: CampusGuideBridge.shared.academicScores)!) }
+            GradesView(
+                model: grades,
+                curriculumTarget: curriculumTarget,
+                openCurriculum: { path.append(.curriculum) }
+            ) { browser.open(URL(string: CampusGuideBridge.shared.academicScores)!) }
         case .classrooms:
             ClassroomView(model: classrooms)
         case .directory:
@@ -193,7 +214,11 @@ struct CampusRootView: View {
         case .floorPlan:
             FloorPlanView()
         case .curriculum:
-            CurriculumView()
+            CurriculumView(
+                grades: grades,
+                curriculumTarget: curriculumTarget,
+                openGrades: { path.append(.grades) }
+            )
         case .sportsVenue(let venue):
             SportsVenueView(venue: venue)
         case .library:
@@ -201,7 +226,7 @@ struct CampusRootView: View {
         case .power(let portal, let campus):
             PowerView(model: power, officialURL: portal, initialCampus: campus) { browser.open(portal) }
         case .eStation:
-            EStationView { url in browser.open(url) }
+            EStationView(openAccount: { path.append(.schoolAccount) }) { url in browser.open(url) }
         case .jwxtExams:
             JwxtExamsView { browser.open(URL(string: CampusGuideBridge.shared.academicSystem)!) }
         case .shiguang:

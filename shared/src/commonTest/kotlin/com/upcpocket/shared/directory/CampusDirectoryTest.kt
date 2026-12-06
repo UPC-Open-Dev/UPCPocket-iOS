@@ -20,5 +20,18 @@ class CampusDirectoryTest {
         assertNull(CampusDirectory.parse("not json"))
         assertNull(CampusDirectory.parse(raw.replace("https://jwc.upc.edu.cn/list.htm", "http://jwc.upc.edu.cn/")))
         assertNull(CampusDirectory.parse(raw.replace("0532-86981600", "13800000000")))
+        assertNull(CampusDirectory.parse("""{"offices":[{"id":"empty","unit":"学院","name":"办公室","campus":"tdw","sources":["https://upol.upc.edu.cn/"]}]}"""))
+    }
+    @Test fun acceptsSchoolWideAndHotlineAndDutiedOfficesWithoutPhones() {
+        val extended = """{"offices":[
+            {"id":"all1","unit":"外国语学院","name":"研究生招生","campus":"all","phones":[{"number":"0532-86983229"}],"sources":["https://wy.upc.edu.cn/"]},
+            {"id":"hot1","unit":"继续教育学院","category":"培训","duties":"成人招生服务","name":"服务中心","campus":"tdw","address":"培训楼","phones":[{"number":"400-640-1953","label":"服务"}],"sources":["https://dce.upc.edu.cn/"]},
+            {"id":"duty1","unit":"普通话测试站","duties":"普通话水平测试报名","name":"测试站","campus":"tdw","sources":["https://wy.upc.edu.cn/"]}
+        ]}"""
+        val directory = CampusDirectory.parse(extended)!!
+        assertEquals(listOf("all1", "hot1", "duty1"), directory.search("tdw", "").map { it.id })
+        assertEquals(listOf("all1"), directory.search("gzk", "").map { it.id })
+        assertEquals(listOf("hot1"), directory.search("tdw", "400-640-1953 培训").map { it.id })
+        assertEquals(listOf("duty1"), directory.search("tdw", "普通话测试").map { it.id })
     }
 }

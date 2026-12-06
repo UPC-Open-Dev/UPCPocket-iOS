@@ -319,6 +319,24 @@ import XCTest
         XCTAssertEqual(service.pageCount, 0)
         XCTAssertEqual(model.phase, .signedOut)
     }
+
+    func testSelectSectionBeforeBeginLoadsRequestedSection() async {
+        let vault = PersonalAccountVault()
+        vault.record = SchoolAccountRecord(
+            credential: SchoolAccountCredential(username: "fixture", password: "synthetic"),
+            version: "fixture"
+        )
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let service = FakePersonalService()
+        service.savedResult = .success(())
+        let model = EStationPersonalModel(account: account, service: service)
+        model.selectSection(.applications)
+        await model.begin()
+        XCTAssertEqual(model.section, .applications)
+        XCTAssertEqual(service.requests.last?.0, .applications)
+        XCTAssertEqual(service.requests.last?.1, 1)
+    }
 }
 
 @MainActor private final class PersonalAccountVault: SchoolAccountVault {

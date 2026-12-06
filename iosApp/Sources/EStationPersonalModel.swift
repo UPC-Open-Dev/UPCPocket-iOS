@@ -229,6 +229,10 @@ extension StationPersonalService {
         guard let login, login.web.id == webID, phase == .awaiting || phase == .verifying, canPresent else { return }
         invalidate(issue: issue)
     }
+    func selectSection(_ target: StationPersonalSection) {
+        section = target
+    }
+
     func invalidate(issue: PocketIssue? = nil) {
         generation = UUID(); readID = UUID(); readingGeneration = nil
         let old = login

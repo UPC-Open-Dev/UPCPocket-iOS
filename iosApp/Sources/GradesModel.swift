@@ -81,19 +81,35 @@ struct GradesKitService: GradesService {
 
 @MainActor @Observable
 final class GradesModel {
+    enum CacheStatus: Equatable {
+        case idle
+        case missing
+        case ready(savedAtEpochMillis: Int64, incomplete: Bool)
+        case unreadable
+    }
+
     private let service: any GradesService
+    private let snapshotStore: (any GradesSnapshotStorage)?
+    private let nowMillis: () -> Int64
     private var generation = 0
     private var accountRevision: Int?
     private var accountState: (@MainActor () -> (revision: Int, changing: Bool))?
     private var tokenProvider: (@MainActor () -> SchoolAccountAuthorizationToken?)?
     private var credentialProvider: (@MainActor () throws -> SchoolAccountCredential?)?
+    private var accountVersionProvider: (@MainActor () -> String?)?
     private var accountToken: SchoolAccountAuthorizationToken?
     private var attemptToken: SchoolAccountAuthorizationToken?
     private var activeAttempt: GradesAttempt?
     private var verified: (id: UUID, generation: Int)?
+    private var snapshotAccountVersion: String?
+    private var pendingClear = false
     private(set) var attempt: GradesAttempt?
     private(set) var report: GradesReport?
     private(set) var issue: PocketIssue?
+    private(set) var saveIssue: PocketIssue?
+    private(set) var syncedAtEpochMillis: Int64?
+    private(set) var hasRetainedTerms = false
+    private(set) var cacheStatus: CacheStatus = .idle
     private(set) var busy = false
     private(set) var filterGeneration = 0
 
@@ -107,19 +123,104 @@ final class GradesModel {
     var presentedAttempt: GradesAttempt? { accountAllowsPresentation ? attempt : nil }
     var presentedReport: GradesReport? { accountAllowsPresentation ? report : nil }
 
-    init(service: (any GradesService)? = nil) { self.service = service ?? GradesKitService() }
+    init(
+        service: (any GradesService)? = nil,
+        snapshotStore: (any GradesSnapshotStorage)? = nil,
+        nowMillis: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+    ) {
+        self.service = service ?? GradesKitService()
+        self.snapshotStore = snapshotStore
+        self.nowMillis = nowMillis
+    }
 
     func bindAccountState(
         _ state: @escaping @MainActor () -> (revision: Int, changing: Bool),
         token: (@MainActor () -> SchoolAccountAuthorizationToken?)? = nil,
-        credential: (@MainActor () throws -> SchoolAccountCredential?)? = nil
+        credential: (@MainActor () throws -> SchoolAccountCredential?)? = nil,
+        accountVersion: (@MainActor () -> String?)? = nil
     ) {
         accountState = state
         tokenProvider = token
         credentialProvider = credential
+        accountVersionProvider = accountVersion
         let current = state()
         observeAccountRevision(current.revision)
         if current.changing { clear() }
+    }
+
+    func restore(account: SchoolAccountModel) {
+        bindAccountState(
+            { (account.revision, account.isChanging) },
+            token: { account.authorizationToken() },
+            credential: { account.hasSavedAccount ? try account.credentialForLogin() : nil },
+            accountVersion: {
+                guard account.hasSavedAccount, !account.isChanging else { return nil }
+                return try? account.balanceAccount()?.version
+            }
+        )
+        guard !busy, !account.isChanging, !pendingClear else {
+            if snapshotStore != nil && !busy { cacheStatus = .idle }
+            return
+        }
+        guard account.status != .loading, account.status != .unavailable, account.status != .corrupted else {
+            report = nil
+            syncedAtEpochMillis = nil
+            snapshotAccountVersion = nil
+            hasRetainedTerms = false
+            cacheStatus = .idle
+            return
+        }
+        guard account.hasSavedAccount, let version = try? account.balanceAccount()?.version else {
+            if snapshotAccountVersion != nil {
+                report = nil
+                syncedAtEpochMillis = nil
+                snapshotAccountVersion = nil
+                hasRetainedTerms = false
+            }
+            cacheStatus = .idle
+            return
+        }
+        guard let snapshotStore else { return }
+        if report != nil && snapshotAccountVersion == version && !busy {
+            return
+        }
+        switch snapshotStore.load() {
+        case .missing:
+            if snapshotAccountVersion != version {
+                report = nil
+                syncedAtEpochMillis = nil
+                hasRetainedTerms = false
+            }
+            snapshotAccountVersion = version
+            cacheStatus = .missing
+        case .unreadable:
+            if snapshotAccountVersion != version {
+                report = nil
+                syncedAtEpochMillis = nil
+                hasRetainedTerms = false
+            }
+            snapshotAccountVersion = version
+            cacheStatus = .unreadable
+        case .loaded(let snapshot):
+            if snapshot.accountVersion == version {
+                report = snapshot.toGradesReport()
+                syncedAtEpochMillis = snapshot.savedAtEpochMillis
+                snapshotAccountVersion = version
+                hasRetainedTerms = snapshot.isIncomplete
+                saveIssue = nil
+                cacheStatus = .ready(
+                    savedAtEpochMillis: snapshot.savedAtEpochMillis,
+                    incomplete: snapshot.isIncomplete
+                )
+                filterGeneration += 1
+            } else {
+                report = nil
+                syncedAtEpochMillis = nil
+                snapshotAccountVersion = version
+                hasRetainedTerms = false
+                cacheStatus = .missing
+            }
+        }
     }
 
     private func accountIsCurrent() -> Bool {
@@ -131,13 +232,22 @@ final class GradesModel {
     }
 
     func observeAccountRevision(_ revision: Int) {
-        if let previous = accountRevision, previous != revision { clear() }
+        if let previous = accountRevision, previous != revision {
+            clear()
+            if snapshotStore != nil { cacheStatus = .idle }
+        }
         accountRevision = revision
     }
 
     func start() async {
         guard accountIsCurrent(), !busy, attempt == nil else { return }
-        clear()
+        if snapshotStore == nil {
+            clear()
+        } else {
+            cancelActiveAttempt()
+            issue = nil
+            saveIssue = nil
+        }
         guard let token = tokenProvider?() ?? (tokenProvider == nil ? SchoolAccountAuthorizationToken() : nil),
               token.isValid() else { return }
         accountToken = token
@@ -212,12 +322,45 @@ final class GradesModel {
         await activeAttempt.end()
         guard current == generation, accountIsCurrent() else { return }
         switch result {
-        case .success(let value): report = value; filterGeneration += 1
-        case .failure(let error): issue = error
+        case .success(let value):
+            let activeVersion = accountVersionProvider?()
+            let merged: (report: GradesReport, incomplete: Bool)
+            if snapshotStore != nil, let activeVersion, snapshotAccountVersion == activeVersion {
+                merged = GradesSnapshot.mergeReport(latest: value, retainingLoadedFrom: report)
+            } else {
+                merged = (value, value.terms.contains { $0.state.name != "LOADED" })
+            }
+            report = merged.report
+            issue = nil
+            saveIssue = nil
+            let timestamp = nowMillis()
+            syncedAtEpochMillis = timestamp
+            hasRetainedTerms = merged.incomplete
+            filterGeneration += 1
+
+            if let snapshotStore, let activeVersion, !pendingClear {
+                let snapshot = GradesSnapshot.from(
+                    report: merged.report,
+                    accountVersion: activeVersion,
+                    savedAtEpochMillis: timestamp,
+                    lastSyncIncomplete: merged.incomplete
+                )
+                snapshotAccountVersion = activeVersion
+                if snapshot.isValid() {
+                    do {
+                        try snapshotStore.save(snapshot)
+                        cacheStatus = .ready(savedAtEpochMillis: timestamp, incomplete: merged.incomplete)
+                    } catch {
+                        saveIssue = .storage
+                    }
+                }
+            }
+        case .failure(let error):
+            issue = error
         }
     }
 
-    func clear() {
+    func cancelActiveAttempt() {
         generation += 1
         attemptToken?.invalidate()
         attemptToken = nil
@@ -227,10 +370,46 @@ final class GradesModel {
         activeAttempt = nil
         attempt = nil
         verified = nil
+        busy = false
+        if let old { Task { await old.end() } }
+    }
+
+    func clear() {
+        cancelActiveAttempt()
         report = nil
         issue = nil
-        busy = false
+        saveIssue = nil
+        syncedAtEpochMillis = nil
+        hasRetainedTerms = false
+        snapshotAccountVersion = nil
         filterGeneration += 1
-        if let old { Task { await old.end() } }
+    }
+
+    func clearCache() {
+        clear()
+        guard let snapshotStore else { return }
+        do {
+            try snapshotStore.clear()
+            cacheStatus = .missing
+        } catch {
+            saveIssue = .storage
+            cacheStatus = .unreadable
+        }
+    }
+
+    func clearForAccountChange() async throws {
+        pendingClear = true
+        clear()
+        cacheStatus = .idle
+        guard let snapshotStore else {
+            pendingClear = false
+            return
+        }
+        do {
+            try snapshotStore.clear()
+            pendingClear = false
+        } catch {
+            throw SchoolAccountError.cleanup
+        }
     }
 }

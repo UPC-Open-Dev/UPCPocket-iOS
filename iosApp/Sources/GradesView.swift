@@ -3,8 +3,10 @@ import UPCPocketKit
 
 struct GradesView: View {
     @Environment(SchoolAccountModel.self) private var account
+    let model: GradesModel
+    let curriculumTarget: CurriculumTargetStore
+    let openCurriculum: () -> Void
     let openOfficial: () -> Void
-    @State private var model = GradesModel()
     @State private var termKey = ""
     @State private var nature = ""
     @State private var bandKey = ""
@@ -16,29 +18,70 @@ struct GradesView: View {
                          ("70–79", "SCORE_70_79"), ("60–69", "SCORE_60_69"),
                          ("60 以下", "SCORE_BELOW_60")]
 
+    @MainActor
+    init(
+        model: GradesModel? = nil,
+        curriculumTarget: CurriculumTargetStore? = nil,
+        openCurriculum: @escaping () -> Void = {},
+        openOfficial: @escaping () -> Void
+    ) {
+        self.model = model ?? GradesModel()
+        self.curriculumTarget = curriculumTarget ?? CurriculumTargetStore()
+        self.openCurriculum = openCurriculum
+        self.openOfficial = openOfficial
+    }
+
     var body: some View {
         PageScroll {
             VStack(alignment: .leading, spacing: 16) {
-                Text("成绩仅在本次授权期间保留，离开页面后清除。统计以已同步范围为准，具体口径请以学校为准。")
-                    .font(.footnote).foregroundStyle(.secondary)
+                cacheHeaderNotice
                 HStack {
                     Button("教务同步") {
                         Task {
                             guard !account.isChanging else { return }
-                            bindAccount()
+                            model.restore(account: account)
                             await model.start()
                         }
                     }.disabled(model.busy || account.isChanging)
-                    Button("清除") { model.clear() }
+                    Button(account.hasSavedAccount ? "清除缓存" : "清除") { model.clearCache() }
+                        .disabled(model.busy)
                     Button("学校成绩网页", action: openOfficial)
+                }
+                if model.saveIssue != nil {
+                    PocketCard {
+                        Text("本次同步结果已在当前页面显示，但写入本机加密缓存失败，请检查可用存储空间后重试。")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 if model.busy { ProgressView("正在同步成绩") }
                 if let issue = model.issue {
                     StatePanel(title: issue.title, detail: gradesIssueDetail(issue), icon: "exclamationmark.circle")
                 }
-                if let report = model.presentedReport { results(report) }
-                else if !model.busy && model.issue == nil {
+                if let report = model.presentedReport {
+                    results(report)
+                } else if model.cacheStatus == .unreadable && !model.busy && model.issue == nil {
+                    StatePanel(
+                        title: "本机成绩缓存无法读取",
+                        detail: "旧缓存可能已损坏或本机密钥已失效，请重新“教务同步”或清除损坏缓存。",
+                        icon: "lock.trianglebadge.exclamationmark",
+                        actionLabel: "清除缓存"
+                    ) {
+                        model.clearCache()
+                    }
+                } else if !model.busy && model.issue == nil {
                     StatePanel(title: "暂无成绩", detail: "选择教务同步；需要交互时在校方页面完成授权。", icon: "chart.bar")
+                }
+                PocketCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("培养方案学分进度").font(.headline)
+                        CurriculumProgressSummaryView(
+                            targetStore: curriculumTarget,
+                            gradesModel: model,
+                            showSelectionButton: true,
+                            onOpenTargetSelection: openCurriculum
+                        )
+                    }
                 }
             }
         }
@@ -48,21 +91,53 @@ struct GradesView: View {
                 .interactiveDismissDisabled()
                 .onDisappear { Task { await model.sheetDismissed(id: attempt.id) } }
         }
-        .onAppear { bindAccount() }
-        .onChange(of: account.revision) { _, revision in model.observeAccountRevision(revision) }
-        .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
-        .onDisappear { model.clear() }
+        .onAppear { restoreState() }
+        .onChange(of: account.revision) { _, _ in restoreState() }
+        .onChange(of: account.status) { _, _ in restoreState() }
+        .onChange(of: account.isChanging) { _, changing in
+            if changing { model.cancelActiveAttempt() } else { restoreState() }
+        }
+        .onDisappear {
+            if account.hasSavedAccount && !account.isChanging {
+                model.cancelActiveAttempt()
+            } else {
+                model.clear()
+            }
+        }
         .onChange(of: model.filterGeneration) { _, _ in
             termKey = ""; nature = ""; bandKey = ""; includedOnly = false; showEmptyTerms = false; showDetails = false
         }
         .onChange(of: showDetails) { _, _ in nature = ""; bandKey = ""; includedOnly = false }
     }
 
-    private func bindAccount() {
-        model.bindAccountState({ (account.revision, account.isChanging) },
-                               token: { account.authorizationToken() },
-                               credential: { account.hasSavedAccount ? try account.credentialForLogin() : nil })
+    @ViewBuilder
+    private var cacheHeaderNotice: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(account.hasSavedAccount
+                 ? "已启用账号绑定的本机加密成绩快照；切换或删除学校账号会自动清除。统计口径请以学校为准。"
+                 : "当前未保存学校账号，成绩仅在本次授权期间保留，离开页面后清除。统计口径请以学校为准。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
+                let suffix = (incomplete || model.hasRetainedTerms) ? " · 部分学期未完整同步" : ""
+                Text("离线快照更新于 \(Self.syncDateFormatter.string(from: Date(timeIntervalSince1970: Double(savedAt) / 1000.0)))\(suffix)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
+
+    private func restoreState() {
+        model.restore(account: account)
+        curriculumTarget.restore(account: account)
+    }
+
+    private static let syncDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
 
     @ViewBuilder private func results(_ report: GradesReport) -> some View {
         let selectedTerm = report.index.terms.first { "\($0.year)|\($0.term)" == termKey }
@@ -74,7 +149,10 @@ struct GradesView: View {
         let visibleTerms = report.terms.filter { showEmptyTerms || !$0.rows.isEmpty }
         let hasSuccessfulScope = report.terms.contains { $0.state.name == "LOADED" && (selectedTerm == nil || ($0.term.year == selectedTerm?.year && $0.term.term == selectedTerm?.term)) }
         let incomplete = report.terms.contains { $0.state.name != "LOADED" }
-        if incomplete { Text("部分学期未完成同步，未计入统计。请重新授权后重试。") .foregroundStyle(.secondary) }
+        if incomplete || model.hasRetainedTerms {
+            Text("部分学期未完成同步，未计入统计或沿用此前本机缓存。请重新授权后重试。")
+                .foregroundStyle(.secondary)
+        }
         HStack {
             Text("学期").font(.headline)
             Spacer()

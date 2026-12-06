@@ -1,16 +1,58 @@
 import SwiftUI
 
 struct CurriculumView: View {
+    @Environment(SchoolAccountModel.self) private var account
+    let grades: GradesModel
+    let curriculumTarget: CurriculumTargetStore
+    let openGrades: () -> Void
     @State private var catalog: CurriculumCatalog?
     @State private var loadFailed = false
     @State private var cohort = ""
     @State private var college = ""
     @State private var query = ""
+    @State private var selectedTargetEntry: CurriculumCatalog.Entry?
+
+    @MainActor
+    init(
+        grades: GradesModel? = nil,
+        curriculumTarget: CurriculumTargetStore? = nil,
+        openGrades: @escaping () -> Void = {}
+    ) {
+        self.grades = grades ?? GradesModel()
+        self.curriculumTarget = curriculumTarget ?? CurriculumTargetStore()
+        self.openGrades = openGrades
+    }
 
     var body: some View {
         PageScroll(maxWidth: 820) {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if let catalog {
+                    if curriculumTarget.target != nil {
+                        PocketCard {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("我的培养方案进度").font(.headline)
+                                CurriculumProgressSummaryView(
+                                    targetStore: curriculumTarget,
+                                    gradesModel: grades,
+                                    catalog: catalog,
+                                    showSelectionButton: false,
+                                    onOpenMajorDetail: { selectedTargetEntry = $0 },
+                                    onOpenGrades: openGrades
+                                )
+                                HStack(spacing: 12) {
+                                    if let target = curriculumTarget.target,
+                                       let entry = catalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId) {
+                                        Button("查看目标方案") { selectedTargetEntry = entry }
+                                            .buttonStyle(.bordered)
+                                    }
+                                    Button("清除目标", role: .destructive) {
+                                        try? curriculumTarget.clear()
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                    }
                     let selected = catalog.index.cohorts.first { $0.id == cohort }
                     let results = catalog.search(query, cohort: selected?.id, college: college.isEmpty ? nil : college)
                     filters(catalog, selected: selected)
@@ -19,7 +61,13 @@ struct CurriculumView: View {
                     }
                     ForEach(results) { entry in
                         NavigationLink {
-                            CurriculumMajorView(catalog: catalog, entry: entry)
+                            CurriculumMajorView(
+                                catalog: catalog,
+                                entry: entry,
+                                grades: grades,
+                                curriculumTarget: curriculumTarget,
+                                openGrades: openGrades
+                            )
                         } label: {
                             PocketCard {
                                 HStack {
@@ -44,10 +92,27 @@ struct CurriculumView: View {
         }
         .navigationTitle("公开培养方案")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selectedTargetEntry) { entry in
+            if let catalog {
+                CurriculumMajorView(
+                    catalog: catalog,
+                    entry: entry,
+                    grades: grades,
+                    curriculumTarget: curriculumTarget,
+                    openGrades: openGrades
+                )
+            }
+        }
         .task {
+            curriculumTarget.restore(account: account)
+            grades.restore(account: account)
             guard catalog == nil else { return }
             do { catalog = try CurriculumCatalog.load() }
             catch { loadFailed = true }
+        }
+        .onChange(of: account.revision) { _, _ in
+            curriculumTarget.restore(account: account)
+            grades.restore(account: account)
         }
     }
 
@@ -91,14 +156,21 @@ struct CurriculumView: View {
 }
 
 private struct CurriculumMajorView: View {
+    @Environment(SchoolAccountModel.self) private var account
     let catalog: CurriculumCatalog
     let entry: CurriculumCatalog.Entry
+    let grades: GradesModel
+    let curriculumTarget: CurriculumTargetStore
+    let openGrades: () -> Void
     @State private var detail: CurriculumCatalog.Detail?
     @State private var names: CurriculumCatalog.CourseNames?
     @State private var detailFailed = false
     @State private var query = ""
     @State private var semester = ""
     @State private var kind = ""
+    @State private var selectedDirection: String?
+    @State private var saveFailed = false
+    @State private var saveSucceeded = false
 
     private var major: CurriculumCatalog.Major { entry.major }
     private var source: CurriculumCatalog.Source? { catalog.index.sources.first { $0.sourceId == major.sourceId } }
@@ -107,6 +179,7 @@ private struct CurriculumMajorView: View {
         PageScroll(maxWidth: 820) {
             LazyVStack(alignment: .leading, spacing: 14) {
                 summary
+                targetCard
                 if let detail {
                     if !detail.sections.isEmpty {
                         PocketCard {
@@ -132,13 +205,105 @@ private struct CurriculumMajorView: View {
         .navigationTitle(major.majorName)
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            curriculumTarget.restore(account: account)
+            grades.restore(account: account)
+            syncDirectionFromTarget()
             guard detail == nil else { return }
             do {
                 if let result = try catalog.detail(for: major) {
                     detail = result.0
                     names = result.1
+                    syncDirectionFromTarget()
                 }
             } catch { detailFailed = true }
+        }
+        .onChange(of: curriculumTarget.target) { _, _ in
+            syncDirectionFromTarget()
+        }
+    }
+
+    private func syncDirectionFromTarget() {
+        if let target = curriculumTarget.target,
+           target.cohort == entry.cohort,
+           target.majorId == major.majorId {
+            selectedDirection = target.directionCode
+        }
+    }
+
+    private var targetCard: some View {
+        let target = curriculumTarget.target
+        let isCurrent = target?.cohort == entry.cohort && target?.majorId == major.majorId
+        let isSelectedSame = isCurrent && target?.directionCode == selectedDirection
+        return PocketCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("培养方案目标").font(.headline)
+                if let detail, !detail.directions.isEmpty {
+                    Text("选择专业方向（可选）")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    ForEach(detail.directions) { dir in
+                        Button {
+                            selectedDirection = (selectedDirection == dir.code) ? nil : dir.code
+                            saveSucceeded = false
+                            saveFailed = false
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: selectedDirection == dir.code ? "checkmark.circle.fill" : "circle")
+                                Text(dir.name)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                HStack(spacing: 12) {
+                    Button(isSelectedSame ? "已设为目标" : "设为目标") {
+                        do {
+                            try curriculumTarget.save(
+                                cohort: entry.cohort,
+                                collegeId: entry.college.id,
+                                majorId: major.majorId,
+                                directionCode: selectedDirection,
+                                account: account
+                            )
+                            saveSucceeded = true
+                            saveFailed = false
+                        } catch {
+                            saveSucceeded = false
+                            saveFailed = true
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(account.isChanging)
+                    if isCurrent {
+                        Button("清除目标", role: .destructive) {
+                            try? curriculumTarget.clear()
+                            saveSucceeded = false
+                            saveFailed = false
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                if saveFailed {
+                    Text("目标保存失败，请重试")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                } else if saveSucceeded {
+                    Text("目标已保存")
+                        .font(.footnote)
+                        .foregroundStyle(.green)
+                }
+                if isCurrent {
+                    Divider()
+                    CurriculumProgressSummaryView(
+                        targetStore: curriculumTarget,
+                        gradesModel: grades,
+                        catalog: catalog,
+                        compactHeader: true,
+                        showSelectionButton: false,
+                        onOpenGrades: openGrades
+                    )
+                }
+            }
         }
     }
 
