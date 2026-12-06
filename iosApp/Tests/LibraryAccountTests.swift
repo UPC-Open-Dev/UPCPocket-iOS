@@ -213,6 +213,21 @@ import XCTest
         model.clear()
     }
 
+    func testFailedFilterRefreshKeepsItsErrorAndDoesNotReloadOldRooms() async {
+        let repository = AccountTransport()
+        let model = LibraryModel(repository: LibraryRepository(transport: repository.send), loginService: LibraryLoginFixture())
+        model.start(account: account())
+        await settle(model)
+        await model.loadFilters()
+        XCTAssertEqual(model.rooms?.count, 0)
+
+        repository.filtersError = .unavailable
+        await model.loadFilters()
+        XCTAssertEqual(model.error, LibraryIssue.unavailable.localizedDescription)
+        XCTAssertEqual(model.rooms?.count, 0)
+        XCTAssertEqual(repository.paths.filter { $0.contains("/room/stats2/") }.count, 1)
+    }
+
     private func account() -> SchoolAccountModel {
         let vault = LibraryAccountFixtureVault()
         let account = SchoolAccountModel(vault: vault)
@@ -230,6 +245,7 @@ import XCTest
     var username = "fixture"
     var delay = false
     var continuation: CheckedContinuation<Void, Never>?
+    var filtersError: LibraryIssue?
     var roomsError: LibraryIssue?
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = try XCTUnwrap(request.url)
@@ -240,7 +256,9 @@ import XCTest
         case "/rest/v2/user":
             if delay { await withCheckedContinuation { continuation = $0 } }
             data = ["id": "id", "username": username, "name": "fixture"]
-        case "/rest/v2/free/filters": data = ["dates": ["2025-09-01"], "buildings": [["1", "fixture"]]]
+        case "/rest/v2/free/filters":
+            if let filtersError { throw filtersError }
+            data = ["dates": ["2025-09-01"], "buildings": [["1", "fixture"]]]
         case "/rest/v2/room/stats2/1/2025-09-01":
             if let roomsError { throw roomsError }
             data = [] as [String]

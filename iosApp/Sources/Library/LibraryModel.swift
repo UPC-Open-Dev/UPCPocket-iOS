@@ -292,17 +292,15 @@ final class LibraryModel {
     }
 
     func loadFilters() async {
-        guard isAuthorized, let session else { return }
-        let run = generation
+        guard isAuthorized, !isWriting, let session else { return }
         await browse { request in
             let value = try await self.repository.filters(session.token)
             guard self.browserRequest == request, self.isAuthorized, !Task.isCancelled else { return }
             self.filters = value
             self.building = value.buildings.first
             self.date = value.dates.first
+            await self.loadRooms()
         }
-        guard run == generation, !Task.isCancelled else { return }
-        await loadRooms()
     }
 
     func selectBuilding(_ id: String) async {
@@ -318,7 +316,7 @@ final class LibraryModel {
     }
 
     func loadRooms() async {
-        guard isAuthorized, let session, let building, let date else { return }
+        guard isAuthorized, !isWriting, let session, let building, let date else { return }
         rooms = nil
         room = nil
         layout = nil
