@@ -1,0 +1,311 @@
+import Foundation
+import XCTest
+@testable import UPCPocket
+
+@MainActor
+final class TimetableWidgetTests: XCTestCase {
+    func testWidgetStoreRoundTripRejectsCorruptionAndClears() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("widget-store-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("timetable-widget-v1.json")
+        let store = TimetableWidgetStore(fileURL: fileURL)
+
+        XCTAssertNil(store.load())
+        let payload = samplePayload()
+        XCTAssertTrue(store.save(payload))
+        XCTAssertEqual(store.load(), payload)
+
+        try Data("not-json".utf8).write(to: fileURL)
+        XCTAssertNil(store.load())
+
+        let oversized = Data(repeating: 0x20, count: 2 * 1024 * 1024 + 10)
+        try oversized.write(to: fileURL)
+        XCTAssertNil(store.load())
+
+        store.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNil(store.load())
+    }
+
+    func testTodayPresentationResolvesInProgressUpcomingUnknownEndedEmptyAndStates() throws {
+        let payload = samplePayload()
+        // 2026-09-01: course1 08:00-09:40, course2 14:00-15:40, course3 unknown time
+        let at0730 = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 450))
+        let pUpcoming = TodayTimetablePresentation.build(from: payload, now: at0730)
+        guard case .upcoming(let first, _) = pUpcoming.mode else {
+            return XCTFail("Expected upcoming before 08:00")
+        }
+        XCTAssertEqual(first.name, "高等数学")
+        XCTAssertEqual(pUpcoming.sideCourses.count, 2)
+        XCTAssertEqual(pUpcoming.sideHeader, "后续课程")
+
+        let at0830 = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 510))
+        let pInProgress = TodayTimetablePresentation.build(from: payload, now: at0830)
+        guard case .inProgress(let active, let remaining, _) = pInProgress.mode else {
+            return XCTFail("Expected inProgress at 08:30")
+        }
+        XCTAssertEqual(active.name, "高等数学")
+        XCTAssertEqual(remaining, 70)
+        XCTAssertEqual(pInProgress.sideCourses.map(\.name), ["大学物理", "体育"])
+
+        // When only timed courses exist (2026-09-02: 10:00-11:40) and time is after end -> .ended
+        let at1800NextDay = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-02", minute: 1080))
+        let pEnded = TodayTimetablePresentation.build(from: payload, now: at1800NextDay)
+        guard case .ended(let last) = pEnded.mode else {
+            return XCTFail("Expected ended at 18:00 on 2026-09-02")
+        }
+        XCTAssertEqual(last.name, "大学英语")
+
+        // Empty day (2026-09-03 explicitly .empty) -> .empty
+        let emptyDay = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-03", minute: 540))
+        let pEmpty = TodayTimetablePresentation.build(from: payload, now: emptyDay)
+        XCTAssertEqual(pEmpty.mode, .empty)
+
+        // Unsynced day (2026-09-04 explicitly .unsynced) -> never fakes empty!
+        let unsyncedDay = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-04", minute: 540))
+        let pUnsynced = TodayTimetablePresentation.build(from: payload, now: unsyncedDay)
+        guard case .state(let headline, _, let tag, let isWarning, _) = pUnsynced.mode else {
+            return XCTFail("Expected unsynced state")
+        }
+        XCTAssertEqual(headline, "本周课表未同步")
+        XCTAssertEqual(tag, "未同步")
+        XCTAssertTrue(isWarning)
+
+        // Missing account -> deep link opens account
+        let noAccountPayload = TimetableWidgetPayload(
+            schemaVersion: 1,
+            source: .campus,
+            status: .noAccount,
+            generatedAtEpochMillis: 1000,
+            paletteRawValue: "classic",
+            days: []
+        )
+        let pNoAccount = TodayTimetablePresentation.build(from: noAccountPayload, now: at0830)
+        XCTAssertEqual(pNoAccount.deepLinkURL, TimetableWidgetDeepLink.accountURL)
+    }
+
+    func testTodayTomorrowAndWeekPresentationsAlignSundayToSaturday() throws {
+        let payload = samplePayload()
+        // 2026-09-03 is Thursday -> week is Sunday 2026-08-30 .. Saturday 2026-09-05
+        let thu = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-03", minute: 600))
+        let tt = TodayTomorrowPresentation.build(from: payload, now: thu)
+        guard case .ready(let colToday, let colTomorrow) = tt.state else {
+            return XCTFail("Expected TodayTomorrow ready")
+        }
+        XCTAssertEqual(colToday.state, .empty)
+        XCTAssertEqual(colTomorrow.state, .unsynced)
+
+        let week = WeekTimetablePresentation.build(from: payload, now: thu)
+        XCTAssertEqual(week.weekStart, "2026-08-30")
+        XCTAssertEqual(week.weekEnd, "2026-09-05")
+        XCTAssertEqual(week.rangeLabel, "8/30–9/5")
+        XCTAssertEqual(week.weekNumber, 1)
+        guard case .days(let rows) = week.state else {
+            return XCTFail("Expected 7 day rows")
+        }
+        XCTAssertEqual(rows.count, 7)
+        XCTAssertEqual(rows.first?.day, "2026-08-30")
+        XCTAssertEqual(rows.last?.day, "2026-09-05")
+        XCTAssertEqual(rows.filter(\.isToday).map(\.day), ["2026-09-03"])
+        XCTAssertEqual(rows[2].courses.count, 3)
+        XCTAssertEqual(rows[5].state, .unsynced)
+    }
+
+    func testTimelineScheduleIncludesCourseBoundariesAndShanghaiMidnight() throws {
+        let payload = samplePayload()
+        let at0730 = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 450))
+        let schedule = TimetableWidgetTimeline.entryDates(for: payload, from: at0730)
+        // Expected: 07:30, 08:00, 09:40, 14:00, 15:40, 2026-09-02 00:00
+        XCTAssertEqual(schedule.entries.count, 6)
+        XCTAssertEqual(schedule.reloadAfter, WidgetCampusClock.date(on: "2026-09-02", minute: 0))
+    }
+
+    func testBridgeSyncsCampusAndImportedAndClearsOnAccountChange() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let widgetFile = dir.appendingPathComponent("widget.json")
+        let importDir = dir.appendingPathComponent("imports")
+        let defaults = UserDefaults(suiteName: "TimetableWidgetTests.\(UUID().uuidString)")!
+        defer { defaults.removePersistentDomain(forName: "TimetableWidgetTests.\(UUID().uuidString)") }
+
+        var reloadCount = 0
+        let store = TimetableWidgetStore(fileURL: widgetFile)
+        let bridge = TimetableWidgetBridge(store: store) { reloadCount += 1 }
+
+        let now = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 500))
+        let service = WidgetStubTimetableService(day: "2026-09-01")
+        let timetable = TimetableModel(service: service, defaults: defaults, now: { now })
+        await timetable.reloadCache()
+
+        let imported = ImportedTimetableStore(directory: importDir)
+        let v3Raw = """
+        {
+          "version":3,"encoding":"UTF-8","errors":[],
+          "term":{"year":"2026-2027","term":"1","startDay":"2026-08-31","totalWeeks":1},
+          "weeks":[{"week":1,"dates":["2026-08-31","2026-09-01","2026-09-02","2026-09-03","2026-09-04","2026-09-05","2026-09-06"],
+          "classes":[{},{"c_1":[{"course_name":"导入物理","lessArr":[3,4],"course_time":"10:00~11:40","week":"1"}]},{},{},{},{},{}]}]
+        }
+        """
+        try imported.save(V3TimetableFile.preview(text: v3Raw), day: "2026-09-01")
+
+        let vault = WidgetAccountVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u1", password: "p1"), version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+
+        await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        XCTAssertEqual(reloadCount, 1)
+        let savedCampus = try XCTUnwrap(store.load())
+        XCTAssertEqual(savedCampus.source, .campus)
+        XCTAssertEqual(savedCampus.paletteRawValue, "ocean")
+        XCTAssertEqual(savedCampus.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "电路原理")
+
+        // Repeated identical sync skips reload
+        await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        XCTAssertEqual(reloadCount, 1)
+
+        // Switching to imported uses imported courses
+        await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: true, palette: .classic, now: now)
+        XCTAssertEqual(reloadCount, 2)
+        let savedImported = try XCTUnwrap(store.load())
+        XCTAssertEqual(savedImported.source, .imported)
+        XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "导入物理")
+
+        // Account cleanup clears campus snapshot while leaving imported intact if showImported == true
+        bridge.clearForAccountChange(showImported: true, imported: imported, timetable: timetable, palette: .classic, now: now)
+        XCTAssertEqual(reloadCount, 2)
+        bridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now)
+        XCTAssertEqual(reloadCount, 3)
+        XCTAssertEqual(store.load()?.status, .noAccount)
+    }
+
+    private func samplePayload() -> TimetableWidgetPayload {
+        let week1Courses = [
+            TimetableWidgetCourse(
+                id: "c1",
+                name: "高等数学",
+                location: "讲堂群 101",
+                teacher: nil,
+                firstPeriod: 1,
+                lastPeriod: 2,
+                startsAt: "08:00",
+                endsAt: "09:40",
+                startMinute: 480,
+                endMinute: 580,
+                colorIndex: 0
+            ),
+            TimetableWidgetCourse(
+                id: "c2",
+                name: "大学物理",
+                location: "南教 202",
+                teacher: nil,
+                firstPeriod: 5,
+                lastPeriod: 6,
+                startsAt: "14:00",
+                endsAt: "15:40",
+                startMinute: 840,
+                endMinute: 940,
+                colorIndex: 1
+            ),
+            TimetableWidgetCourse(
+                id: "c3",
+                name: "体育",
+                location: "操场",
+                teacher: nil,
+                firstPeriod: 9,
+                lastPeriod: 10,
+                startsAt: nil,
+                endsAt: nil,
+                startMinute: nil,
+                endMinute: nil,
+                colorIndex: 2
+            ),
+        ]
+        let day2Course = TimetableWidgetCourse(
+            id: "c4",
+            name: "大学英语",
+            location: "讲堂群 301",
+            teacher: nil,
+            firstPeriod: 3,
+            lastPeriod: 4,
+            startsAt: "10:00",
+            endsAt: "11:40",
+            startMinute: 600,
+            endMinute: 700,
+            colorIndex: 3
+        )
+        return TimetableWidgetPayload(
+            schemaVersion: 1,
+            source: .campus,
+            status: .ready,
+            generatedAtEpochMillis: 1_700_000_000_000,
+            paletteRawValue: "classic",
+            days: [
+                TimetableWidgetDay(day: "2026-08-30", weekNumber: 1, state: .empty, fetchedAtEpochMillis: 1000, courses: []),
+                TimetableWidgetDay(day: "2026-08-31", weekNumber: 1, state: .empty, fetchedAtEpochMillis: 1000, courses: []),
+                TimetableWidgetDay(day: "2026-09-01", weekNumber: 1, state: .courses, fetchedAtEpochMillis: 1000, courses: week1Courses),
+                TimetableWidgetDay(day: "2026-09-02", weekNumber: 1, state: .courses, fetchedAtEpochMillis: 1000, courses: [day2Course]),
+                TimetableWidgetDay(day: "2026-09-03", weekNumber: 1, state: .empty, fetchedAtEpochMillis: 1000, courses: []),
+                TimetableWidgetDay(day: "2026-09-04", weekNumber: 1, state: .unsynced, fetchedAtEpochMillis: nil, courses: []),
+                TimetableWidgetDay(day: "2026-09-05", weekNumber: 1, state: .empty, fetchedAtEpochMillis: 1000, courses: []),
+            ]
+        )
+    }
+}
+
+@MainActor
+private final class WidgetAccountVault: SchoolAccountVault {
+    var record: SchoolAccountRecord?
+    func read() throws -> SchoolAccountRecord? { record }
+    func write(_ record: SchoolAccountRecord) throws { self.record = record }
+    func delete() throws { record = nil }
+}
+
+@MainActor
+private final class WidgetStubTimetableService: TimetableService {
+    let day: String
+    let termID = TermID(year: "2026-2027", term: "1")
+    init(day: String) { self.day = day }
+
+    func cachedIndex() async -> Result<SchoolIndex, PocketIssue> {
+        .success(SchoolIndex(terms: [SchoolTerm(id: termID, label: "2026-2027-1", startDate: "2026-08-31", totalWeeks: 2)], currentTerm: termID, reportedWeek: 1))
+    }
+
+    func cachedWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
+        guard selection.number == 1 else { return .failure(.cacheMissing) }
+        return .success(makeWeek())
+    }
+
+    func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> {
+        guard day >= "2026-08-31", day <= "2026-09-06" else { return .failure(.cacheMissing) }
+        return .success(makeWeek())
+    }
+
+    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
+        .failure(.network)
+    }
+
+    func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
+        .failure(.unexpected)
+    }
+
+    func signOut() async -> Result<Void, PocketIssue> {
+        .success(())
+    }
+
+    func time(for period: Int) -> BellTime? {
+        period == 1 ? BellTime(startsAt: "08:00", endsAt: "08:45")
+            : (period == 2 ? BellTime(startsAt: "08:55", endsAt: "09:40") : nil)
+    }
+
+    private func makeWeek() -> SchoolWeek {
+        SchoolWeek(
+            selection: WeekSelection(term: termID, number: 1),
+            days: ["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"],
+            courses: [
+                CourseMeeting(id: "cw1", name: "电路原理", day: day, firstPeriod: 1, lastPeriod: 2, location: "南教 105", teacher: "张老师", weeks: "1"),
+            ],
+            fetchedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+    }
+}

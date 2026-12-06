@@ -4,12 +4,12 @@ import UPCPocketKit
 @main
 @MainActor
 struct UPCPocketApp: App {
-    @State private var timetable = TimetableModel(service: SchoolKitService())
+    @State private var timetable: TimetableModel
     @State private var schoolAccount: SchoolAccountModel
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
-    @State private var imported = ImportedTimetableStore()
+    @State private var imported: ImportedTimetableStore
 
     @State private var power = PowerModel()
     @State private var library = LibraryModel()
@@ -17,10 +17,15 @@ struct UPCPocketApp: App {
     @State private var cardBalance: CardBalanceModel
     @State private var grades: GradesModel
     @State private var curriculumTarget: CurriculumTargetStore
-    @State private var appearance = AppearanceModel()
+    @State private var appearance: AppearanceModel
+    @State private var widgetBridge: TimetableWidgetBridge
 
     init() {
         TaskReminders.installPresenter()
+        let timetableModel = TimetableModel(service: SchoolKitService())
+        let importedStore = ImportedTimetableStore()
+        let appearanceModel = AppearanceModel()
+        let bridge = TimetableWidgetBridge()
         let account = SchoolAccountModel()
         let balance = CardBalanceModel()
         let seat = ChaoxingModel()
@@ -31,7 +36,17 @@ struct UPCPocketApp: App {
             try await balance.clearForAccountChange()
             try await gradesModel.clearForAccountChange()
             try targetStore.clearForAccountChange()
+            bridge.clearForAccountChange(
+                showImported: UserDefaults.standard.bool(forKey: "timetable.showImported"),
+                imported: importedStore,
+                timetable: timetableModel,
+                palette: appearanceModel.palette
+            )
         }
+        _timetable = State(initialValue: timetableModel)
+        _imported = State(initialValue: importedStore)
+        _appearance = State(initialValue: appearanceModel)
+        _widgetBridge = State(initialValue: bridge)
         _schoolAccount = State(initialValue: account)
         _cardBalance = State(initialValue: balance)
         _chaoxing = State(initialValue: seat)
@@ -43,7 +58,8 @@ struct UPCPocketApp: App {
         WindowGroup {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
                            power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance,
-                           grades: grades, curriculumTarget: curriculumTarget, imported: imported)
+                           grades: grades, curriculumTarget: curriculumTarget, imported: imported,
+                           widgetBridge: widgetBridge)
                 .environment(\.appearance, appearance)
                 .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
@@ -105,6 +121,11 @@ struct CampusRootView: View {
     let grades: GradesModel
     let curriculumTarget: CurriculumTargetStore
     let imported: ImportedTimetableStore
+    let widgetBridge: TimetableWidgetBridge
+
+    private var widgetSyncTrigger: String {
+        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+    }
 
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("timetable.showImported") private var showImported = false
@@ -135,10 +156,15 @@ struct CampusRootView: View {
             curriculumTarget.restore(account: schoolAccount)
             await cardBalance.restore(account: schoolAccount)
             await timetable.restore()
+            await syncWidgets()
         }
         .task {
             imported.restore()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+            await syncWidgets()
+        }
+        .task(id: widgetSyncTrigger) {
+            await syncWidgets()
         }
         .task { await power.restore() }
         .task(id: planner.timer?.deadline) {
@@ -149,7 +175,11 @@ struct CampusRootView: View {
             planner.reconcile()
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
+            guard phase == .active || phase == .background else { return }
+            if phase == .background {
+                Task { await syncWidgets() }
+                return
+            }
             schoolAccount.restore()
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
@@ -158,8 +188,10 @@ struct CampusRootView: View {
             Task {
                 await cardBalance.restore(account: schoolAccount)
                 await timetable.loadToday(on: CampusClock.day(.now))
+                await syncWidgets()
             }
         }
+        .onOpenURL(perform: handleDeepLink)
         .onChange(of: schoolAccount.revision) { _, revision in
             chaoxing.handleAccountRevisionChange(revision)
             grades.restore(account: schoolAccount)
@@ -266,6 +298,36 @@ struct CampusRootView: View {
         if item != .timetable { pendingCampusJump = nil; timetable.clearLoginJump() }
         path = []
         destination = item
+    }
+
+    private func syncWidgets() async {
+        await widgetBridge.sync(
+            timetable: timetable,
+            imported: imported,
+            account: schoolAccount,
+            showImported: showImported,
+            palette: appearance.palette
+        )
+    }
+
+    private func handleDeepLink(_ url: URL) {
+        guard url.scheme?.lowercased() == "upcpocket",
+              let host = url.host?.lowercased() else { return }
+        switch host {
+        case "timetable":
+            path = []
+            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            let requestedDay = components?.queryItems?.first(where: { $0.name == "day" })?.value
+            let day = (requestedDay.flatMap { CampusClock.date($0) != nil ? $0 : nil }) ?? CampusClock.day(.now)
+            showTimetable(on: day)
+        case "account":
+            pendingCampusJump = nil
+            timetable.clearLoginJump()
+            destination = .home
+            path = [.schoolAccount]
+        default:
+            break
+        }
     }
 
     private func showTimetable(on day: String) {

@@ -1,0 +1,219 @@
+import Foundation
+
+@MainActor
+final class TimetableWidgetBridge {
+    private let store: TimetableWidgetStore
+    private let reloadWidgets: () -> Void
+    private var lastSyncedContent: TimetableWidgetPayload?
+
+    init(
+        store: TimetableWidgetStore = TimetableWidgetStore(),
+        reloadWidgets: @escaping () -> Void = { TimetableWidgetStore.reloadAllTimetableWidgets() }
+    ) {
+        self.store = store
+        self.reloadWidgets = reloadWidgets
+    }
+
+    func sync(
+        timetable: TimetableModel,
+        imported: ImportedTimetableStore,
+        account: SchoolAccountModel,
+        showImported: Bool,
+        palette: AppearancePalette,
+        now: Date = .now
+    ) async {
+        // Skip transient startup states before restore() settles cache index.
+        if !showImported && !account.isChanging {
+            if case .idle = timetable.index, timetable.session == .signedOut {
+                return
+            }
+            if timetable.index.isLoading {
+                return
+            }
+        }
+
+        let payload = await buildPayload(
+            timetable: timetable,
+            imported: imported,
+            account: account,
+            showImported: showImported,
+            palette: palette,
+            now: now
+        )
+        publish(payload)
+    }
+
+    func clearForAccountChange(
+        showImported: Bool,
+        imported: ImportedTimetableStore,
+        timetable: TimetableModel,
+        palette: AppearancePalette,
+        now: Date = .now
+    ) {
+        guard !showImported else { return }
+        store.clear()
+        let emptyPayload = TimetableWidgetPayload(
+            schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
+            source: .campus,
+            status: .noAccount,
+            generatedAtEpochMillis: Int64(now.timeIntervalSince1970 * 1000),
+            paletteRawValue: palette.rawValue,
+            days: []
+        )
+        publish(emptyPayload)
+    }
+
+    func buildPayload(
+        timetable: TimetableModel,
+        imported: ImportedTimetableStore,
+        account: SchoolAccountModel,
+        showImported: Bool,
+        palette: AppearancePalette,
+        now: Date = .now
+    ) async -> TimetableWidgetPayload {
+        let generatedAt = Int64(now.timeIntervalSince1970 * 1000)
+        let today = WidgetCampusClock.day(now)
+        let startDay = WidgetCampusClock.weekStart(containing: today)
+        let windowDays = (0..<14).compactMap { WidgetCampusClock.addingDays($0, to: startDay) }
+
+        if showImported {
+            guard let index = imported.index else {
+                return TimetableWidgetPayload(
+                    schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
+                    source: .imported,
+                    status: .needsSync,
+                    generatedAtEpochMillis: generatedAt,
+                    paletteRawValue: palette.rawValue,
+                    days: []
+                )
+            }
+            let days = windowDays.map { day -> TimetableWidgetDay in
+                let weekSelection = index.activeWeek(on: day)
+                guard let weekSelection else {
+                    return TimetableWidgetDay(day: day, weekNumber: nil, state: .outsideTerm, fetchedAtEpochMillis: nil, courses: [])
+                }
+                guard let week = imported.week(on: day) else {
+                    return TimetableWidgetDay(day: day, weekNumber: weekSelection.number, state: .unsynced, fetchedAtEpochMillis: nil, courses: [])
+                }
+                let courses = week.courses(on: day).map {
+                    Self.mapCourse($0, time: timetable.time(for: $0))
+                }
+                return TimetableWidgetDay(
+                    day: day,
+                    weekNumber: weekSelection.number,
+                    state: courses.isEmpty ? .empty : .courses,
+                    fetchedAtEpochMillis: Int64(week.fetchedAt.timeIntervalSince1970 * 1000),
+                    courses: courses
+                )
+            }
+            let status: TimetableWidgetStatus = days.allSatisfy({ $0.state == .outsideTerm }) ? .outsideTerm : .ready
+            return TimetableWidgetPayload(
+                schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
+                source: .imported,
+                status: status,
+                generatedAtEpochMillis: generatedAt,
+                paletteRawValue: palette.rawValue,
+                days: days
+            )
+        }
+
+        if account.isChanging || timetable.session == .clearing || timetable.session == .cleanupRequired {
+            return TimetableWidgetPayload(
+                schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
+                source: .campus,
+                status: .cleanupRequired,
+                generatedAtEpochMillis: generatedAt,
+                paletteRawValue: palette.rawValue,
+                days: []
+            )
+        }
+
+        guard let schoolIndex = timetable.index.value else {
+            let status: TimetableWidgetStatus = account.hasSavedAccount ? .needsSync : .noAccount
+            return TimetableWidgetPayload(
+                schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
+                source: .campus,
+                status: status,
+                generatedAtEpochMillis: generatedAt,
+                paletteRawValue: palette.rawValue,
+                days: []
+            )
+        }
+
+        var cachedWeeksBySelection: [WeekSelection: SchoolWeek] = [:]
+        var days: [TimetableWidgetDay] = []
+        for day in windowDays {
+            guard let active = schoolIndex.activeWeek(on: day) else {
+                days.append(TimetableWidgetDay(day: day, weekNumber: nil, state: .outsideTerm, fetchedAtEpochMillis: nil, courses: []))
+                continue
+            }
+            let hasOverlap = schoolIndex.terms.filter { $0.week(on: day) != nil }.count > 1
+            let resolvedWeek: Result<SchoolWeek, PocketIssue>
+            if !hasOverlap, let cached = cachedWeeksBySelection[active] {
+                resolvedWeek = .success(cached)
+            } else {
+                let fetched = await timetable.cachedWeekForWidget(on: day)
+                if !hasOverlap, case .success(let week) = fetched {
+                    cachedWeeksBySelection[active] = week
+                }
+                resolvedWeek = fetched
+            }
+
+            switch resolvedWeek {
+            case .success(let week):
+                let courses = week.courses(on: day).map {
+                    Self.mapCourse($0, time: timetable.time(for: $0))
+                }
+                days.append(TimetableWidgetDay(
+                    day: day,
+                    weekNumber: week.selection.number,
+                    state: courses.isEmpty ? .empty : .courses,
+                    fetchedAtEpochMillis: Int64(week.fetchedAt.timeIntervalSince1970 * 1000),
+                    courses: courses
+                ))
+            case .failure(.cacheMissing):
+                days.append(TimetableWidgetDay(day: day, weekNumber: active.number, state: .unsynced, fetchedAtEpochMillis: nil, courses: []))
+            case .failure:
+                days.append(TimetableWidgetDay(day: day, weekNumber: active.number, state: .unsynced, fetchedAtEpochMillis: nil, courses: []))
+            }
+        }
+
+        let status: TimetableWidgetStatus = days.allSatisfy({ $0.state == .outsideTerm }) ? .outsideTerm : .ready
+        return TimetableWidgetPayload(
+            schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
+            source: .campus,
+            status: status,
+            generatedAtEpochMillis: generatedAt,
+            paletteRawValue: palette.rawValue,
+            days: days
+        )
+    }
+
+    private func publish(_ payload: TimetableWidgetPayload) {
+        let existing = lastSyncedContent ?? store.load()
+        if payload.contentEquals(existing) {
+            lastSyncedContent = existing
+            return
+        }
+        lastSyncedContent = payload
+        if store.save(payload) {
+            reloadWidgets()
+        }
+    }
+
+    private static func mapCourse(_ course: CourseMeeting, time: BellTime?) -> TimetableWidgetCourse {
+        TimetableWidgetCourse(
+            id: course.id,
+            name: course.name,
+            location: course.location,
+            teacher: course.teacher,
+            firstPeriod: course.firstPeriod,
+            lastPeriod: course.lastPeriod,
+            startsAt: time?.startsAt,
+            endsAt: time?.endsAt,
+            startMinute: time?.startMinute,
+            endMinute: time?.endMinute,
+            colorIndex: CoursePalette.index(for: course.name)
+        )
+    }
+}

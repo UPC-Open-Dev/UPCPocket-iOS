@@ -68,3 +68,13 @@ App 图标复用 Android UPCPocket v2.2.0 的启动图案与配色，采用自�
 从首页或课表打开「个人日程与待办」，切到「全部待办」可查看完整清单。点按「已完成」展开该组，可编辑或恢复事项。新建或编辑时，可分别设置日期安排、截止时间和一次性提醒。三个时间沿用上海时间。日期安排决定事项在哪天的日程中显示，截止时间用于待办日期排序，提醒时间用于系统通知。提醒安排失败后，可在提示中重试尚未到期的提醒。
 
 列表可切换「日期」「重要度」和「手动」。手动模式可在同组相邻事项之间上移或下移，切换模式、完成后恢复或重开 App 都会保留手动位次。新建和旧版事项默认使用「普通」重要度。旧版事项的原有排期与提醒会保留，可以通过编辑补填截止时间。 [Android 待办排序](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/todo/src/main/kotlin/com/upcpocket/app/todo/data/TodoOrdering.kt)
+
+## 桌面课表组件
+
+iOS 版包含独立 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.widgets`），提供三组课表小组件，均按上海时间与当前 App 课表来源（校园课表缓存或导入课表）渲染，不在组件内发起网络请求或保存账号凭据：
+
+- **今日课表**：支持桌面小/中号与锁屏矩形/行内组件，自动区分正在上课（显示剩余分钟）、即将开课、今日课程已结束、今日无课及未同步状态。
+- **今明课表**：支持桌面中/大号组件，同屏对比今天与明天的课程节次与名称。
+- **本周课表**：支持桌面大/超大号组件，展示本周日至周六七天课程概览。
+
+主 App 启动、前后台切换以及课表、导入课表、配色或账号状态变化时，会将本周日至下周六共 14 天只读快照写入 App Group 容器（`group.com.upcpocket.ios`，或按实际 `UPCPocketAppGroupIdentifier` / 主包 Bundle ID 推导）中的 `Library/Application Support/UPCPocketWidget/timetable-widget-v1.json`。点按组件通过 `upcpocket://timetable?day=YYYY-MM-DD` 打开对应日期课表，未配置账号时通过 `upcpocket://account` 前往「学校账号」。换号或删除保存账号时会立即清除已缓存的校园课表组件快照；无 App Group 授权侧载或改用其他 Bundle ID 时会跳过容器写入并保留缺省引导提示。 [Widget 桥接实现](Sources/TimetableWidgetBridge.swift) · [Widget 扩展入口](Widgets/UPCPocketWidgets.swift)
