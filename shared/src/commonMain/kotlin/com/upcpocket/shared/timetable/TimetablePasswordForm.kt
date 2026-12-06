@@ -443,9 +443,11 @@ private fun maskExecutionValue(html: String): String? {
             } || (attrs["type"]?.lowercase() ?: "text") !in setOf("hidden", "text")) return null
         val field = attribute.findAll(raw).singleOrNull { it.groupValues[1].equals("value", ignoreCase = true) }
             ?: return null
-        val value = field.groups[2] ?: field.groups[3] ?: return null
-        val start = item.groups[1]!!.range.first + value.range.first
-        val end = item.groups[1]!!.range.first + value.range.last + 1
+        // MatchResult ranges are common Kotlin APIs. Capture-group ranges are not.
+        val rawStart = item.range.first + "<input".length
+        val quoteOffset = field.value.indexOfAny(charArrayOf('"', '\''))
+        val start = rawStart + field.range.first + quoteOffset + 1
+        val end = rawStart + field.range.last
         start until end
     }
     if (candidates.size > 1) return null
