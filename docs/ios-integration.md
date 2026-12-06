@@ -13,7 +13,7 @@ mkdir -p iosApp/Frameworks
 tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C iosApp/Frameworks
 ```
 
-归档包含项目的 `LICENSE` 及上游 MIT 许可 `CampusMap-MIT.txt` 和 `UPCPocketCore-MIT.txt`，分发框架时须一并保留。App bundle 也包含这些许可，地图许可位于 `CampusMapResources/`。
+归档包含项目的 `LICENSE` 及上游 MIT 许可 `CampusMap-MIT.txt`、`UPCPocketCore-MIT.txt` 和 `AndroidBannerLicense.txt`，分发框架时须一并保留。App bundle 也包含这些许可，地图许可位于 `CampusMapResources/`。
 
 如解压到其他目录，将命令中的归档路径改为实际位置。CI 的 Release 框架可用于宿主联调，包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。
 
@@ -156,7 +156,11 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 ## 本科教务考试安排
 
-从「服务 → 教务系统」同步使用已保存的学校账号。独立的 `JwxtExamsRepository` 读取教务引导并通过 HTTPS 接续学校认证，先核对学籍卡片中的完整学号，再加载学校提供的学期和考试类别。查询选定类别时只读考试安排表。校方要求交互时，可到教务官网继续查询，返回 App 后可主动重试。离页或账号变化时清除本次会话和考试结果。 [Android 教务服务](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt)
+从「服务 → 教务系统」点「同步教务」，使用已保存的学校账号。独立的 `JwxtExamsRepository` 通过 HTTPS 接续学校认证，核对学籍卡片中的完整学号后加载考试安排选项。随堂考试与缓考各用自己的查询选项，等级考试直接读取成绩表。「缓考记录」可单独读取补考报名状态，办理请打开教务官网。
+
+`completeSavedLogin` 和 `query` 继续提供考试安排选项和结果。`loadInClassOptions` 与 `queryInClass` 按学期和考试类别查询随堂考试，`queryLevel` 读取等级考试，`loadDeferredOptions` 与 `queryDeferred` 按学期查询缓考记录，`queryMakeupStatus` 读取补考报名状态。筛选值来自对应的学校选项，包含服务器提供的空值「全部」。有业务表头的空表返回 `EMPTY`，无法识别的内容返回协议错误；会话 Cookie 变化时重新核对本人身份。校方要求交互时，可到教务官网查询，返回 App 后主动重试。离页或账号变化时清除本次会话和考试结果。
+
+端点、表单和字段映射对照 Android 主线 `bdcf3e9`，与 MIT 版本 `cbb8216` 的本次考试协议和合成测试夹具一致。iOS 经现有 KMP HTTPS 会话访问这些只读端点，并适配 SwiftUI。 [Android 主线教务](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/jwxt) · [MIT 版 Android 教务服务](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt)
 
 学校可能在一次响应中设置多个 Cookie。共享认证层会拆分 iOS 网络层合并后的 `Set-Cookie`，保留日期中的逗号，并继续按服务域名、路径和有效期筛选。Cookie 仅用于当前业务会话。
 

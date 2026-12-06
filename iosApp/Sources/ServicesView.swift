@@ -90,7 +90,7 @@ final class ServiceDirectory {
         CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
         CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步、学分与绩点", icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
         CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 · 离线楼层图与房号搜索", icon: "map", tint: .indigo, route: .floorPlan, category: .study),
-        CampusService(id: "academic", title: "教务系统", subtitle: "考试安排 · 教务官网", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
+        CampusService(id: "academic", title: "教务系统", subtitle: "考试安排 · 等级考试 · 缓考", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
         CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .campus),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
         CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,

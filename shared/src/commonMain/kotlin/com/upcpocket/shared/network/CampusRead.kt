@@ -111,15 +111,27 @@ internal fun campusShiguangRedirect(body: String): String? {
     return raw.takeIf { target.encodedPath == "/sysmng/login!loginByUserNoForCas.action" }
 }
 
+internal enum class JwxtRead(val path: String, val formFields: Set<String> = emptySet()) {
+    IDENTITY("/jsxsd/grxx/xsxx"),
+    ARRANGEMENT_OPTIONS("/jsxsd/xsks/xsksap_query"),
+    ARRANGEMENTS("/jsxsd/xsks/xsksap_list", setOf("xnxqid", "xqlb", "xqlbmc")),
+    IN_CLASS_OPTIONS("/jsxsd/xsks/xsstk_query"),
+    IN_CLASS("/jsxsd/xsks/xsstk_list", setOf("xnxqid", "xqlb", "xqlbmc")),
+    LEVEL("/jsxsd/kscj/djkscj_list"),
+    DEFERRED_OPTIONS("/jsxsd/kscj/hksq_query"),
+    DEFERRED("/jsxsd/kscj/hksq_list", setOf("xnxqid", "kch", "iswfmes")),
+    MAKEUP_STATUS("/jsxsd/kscj/bkbm_query"),
+}
+
 internal fun campusReadAllowed(service: CasService, path: String, parameters: Parameters, form: Parameters?): Boolean {
     fun exact(p: Parameters, allowed: Set<String>) = p.names().all { it in allowed && p.getAll(it)?.size == 1 && (p[it]?.length ?: 0) <= 4096 }
     if (service == CasService.JWXT) {
         if (!parameters.isEmpty()) return false
-        return when (path) {
-            "/jsxsd/grxx/xsxx", "/jsxsd/xsks/xsksap_query" -> form == null
-            "/jsxsd/xsks/xsksap_list" -> form != null && form.names() == setOf("xnxqid", "xqlb", "xqlbmc") && exact(form, form.names())
-            else -> false
-        }
+        val endpoint = JwxtRead.entries.firstOrNull { it.path == path } ?: return false
+        val fields = endpoint.formFields
+        if (fields.isEmpty()) return form == null
+        if (form == null || form.names() != fields || !exact(form, fields)) return false
+        return endpoint != JwxtRead.DEFERRED || (form["kch"] == "" && form["iswfmes"] == "")
     }
     if (service != CasService.SHIGUANG || form != null) return false
     return when (path) {

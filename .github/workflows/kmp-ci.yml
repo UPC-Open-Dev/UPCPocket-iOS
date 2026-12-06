@@ -107,10 +107,11 @@ jobs:
         run: |
           tar -czf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" \
             -C shared/build/XCFrameworks/release UPCPocketKit.xcframework \
-            -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt \
+            -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt AndroidBannerLicense.txt \
             -C "$GITHUB_WORKSPACE" LICENSE \
             -C "$GITHUB_WORKSPACE/iosApp/Sources/CampusMapResources" CampusMap-MIT.txt
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" UPCPocketCore-MIT.txt | cmp iosApp/Sources/UPCPocketCore-MIT.txt -
+          tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" AndroidBannerLicense.txt | cmp iosApp/Sources/AndroidBannerLicense.txt -
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" LICENSE | cmp LICENSE -
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" CampusMap-MIT.txt | cmp iosApp/Sources/CampusMapResources/CampusMap-MIT.txt -
       - name: Upload XCFramework

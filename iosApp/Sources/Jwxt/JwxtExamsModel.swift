@@ -2,43 +2,90 @@ import Foundation
 import Observation
 import UPCPocketKit
 
+enum ExamSection: String, CaseIterable, Identifiable {
+    case arrangements = "考试安排"
+    case inClass = "随堂考试"
+    case level = "等级考试"
+    case deferred = "缓考记录"
+
+    var id: Self { self }
+    var usesTerm: Bool { self != .level }
+    var usesCategory: Bool { self == .arrangements || self == .inClass }
+
+    var emptyTitle: String {
+        switch self {
+        case .arrangements: "暂无考试安排"
+        case .inClass: "暂无随堂考试"
+        case .level: "暂无等级考试成绩"
+        case .deferred: "暂无缓考记录"
+        }
+    }
+}
+
 struct ExamChoice: Equatable, Identifiable {
     let id: String
     let title: String
     var selected = false
 }
-struct ExamRow: Equatable, Identifiable {
-    let id: String
-    let title: String
-    let time: String
-    let location: String
-    var details: [ExamInfo] = []
 
-    static func make(id: String, title: String, time: String, location: String,
-                     campus: String, examCampus: String, session: String, courseCode: String,
-                     teacher: String, seat: String, ticket: String, remark: String) -> ExamRow {
-        let fields = [("校区", campus), ("考试校区", examCampus), ("考试场次", session),
-                      ("课程代码", courseCode), ("教师", teacher), ("座位号", seat),
-                      ("准考证号", ticket), ("备注", remark)]
-        return ExamRow(id: id, title: title, time: time, location: location,
-                       details: fields.compactMap { label, value in
-                           let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                           return clean.isEmpty ? nil : ExamInfo(label: label, value: clean)
-                       })
+struct ExamRow: Equatable, Identifiable {
+    let id: Int
+    let title: String
+    let details: [ExamInfo]
+
+    init(id: Int, title: String, fields: [(String, String)]) {
+        self.id = id
+        self.title = title
+        details = fields.compactMap { label, value in
+            let clean = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? nil : ExamInfo(label: label, value: clean)
+        }
+    }
+
+    init(id: Int, arrangement item: JwxtExamArrangement) {
+        self.init(id: id, title: item.courseName, fields: [
+            ("考试时间", item.examTime), ("考场", item.room), ("校区", item.campus),
+            ("考试校区", item.examCampus), ("考试场次", item.sessionName), ("课程代码", item.courseCode),
+            ("教师", item.teacher), ("座位号", item.seatNo), ("准考证号", item.ticketNo), ("备注", item.remark)
+        ])
     }
 }
-struct ExamInfo: Equatable, Identifiable { let label: String; let value: String; var id: String { label } }
+
+struct ExamInfo: Equatable, Identifiable {
+    let label: String
+    let value: String
+    var id: String { label }
+}
+
 struct ExamOptions {
     let terms: [ExamChoice]
     let categories: [ExamChoice]
+
+    init(terms: [ExamChoice], categories: [ExamChoice]) {
+        self.terms = terms
+        self.categories = categories
+    }
+
+    init(_ options: JwxtExamOptionsResult) {
+        func choices(_ values: [JwxtOption]) -> [ExamChoice] {
+            values.map { ExamChoice(id: $0.value, title: $0.label, selected: $0.selected) }
+        }
+        self.init(terms: choices(options.terms), categories: choices(options.categories))
+    }
 }
+
 struct ExamAttempt {
     let authenticate: @MainActor (SchoolAccountCredential, SchoolAccountAuthorizationToken) async -> Result<ExamOptions, PocketIssue>
-    let query: @MainActor (String, String) async -> Result<[ExamRow], PocketIssue>
+    let loadOptions: @MainActor (ExamSection) async -> Result<ExamOptions, PocketIssue>
+    let query: @MainActor (ExamSection, String, String) async -> Result<[ExamRow], PocketIssue>
+    let makeupStatus: @MainActor () async -> Result<String, PocketIssue>
     let cancel: @MainActor () -> Void
     let end: @MainActor () async -> Void
 }
-@MainActor protocol ExamService { func begin() async -> Result<ExamAttempt, PocketIssue> }
+
+@MainActor protocol ExamService {
+    func begin() async -> Result<ExamAttempt, PocketIssue>
+}
 
 @MainActor struct ExamKitService: ExamService {
     func begin() async -> Result<ExamAttempt, PocketIssue> {
@@ -47,44 +94,113 @@ struct ExamAttempt {
             let login = try await repo.beginLogin()
             return .success(ExamAttempt(authenticate: { credential, token in
                 guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-                do {
-                    let result = try await repo.completeSavedLogin(login: login, username: credential.username, password: credential.password, authorization: gate)
-                    guard let options = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                    return .success(ExamOptions(terms: options.terms.map { ExamChoice(id: $0.value, title: $0.label, selected: $0.selected) }, categories: options.categories.map { ExamChoice(id: $0.value, title: $0.label, selected: $0.selected) }))
-                } catch { return .failure(.unexpected) }
-            }, query: { term, category in
-                do {
-                    let result = try await repo.query(login: login, termId: term, categoryId: category)
-                    guard let data = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                    guard data.status.name == "SUCCESS" || data.status.name == "EMPTY" else {
-                        return .failure(data.status.name == "AUTH_REQUIRED" ? .authRequired : .invalidResponse)
+                return await read {
+                    try await repo.completeSavedLogin(login: login, username: credential.username,
+                                                      password: credential.password, authorization: gate)
+                }.map(ExamOptions.init)
+            }, loadOptions: { section in
+                switch section {
+                case .inClass:
+                    return await read { try await repo.loadInClassOptions(login: login) }.map(ExamOptions.init)
+                case .deferred:
+                    return await read { try await repo.loadDeferredOptions(login: login) }.map(ExamOptions.init)
+                case .arrangements, .level:
+                    return .failure(.unexpected)
+                }
+            }, query: { section, term, category in
+                switch section {
+                case .arrangements:
+                    return await read { try await repo.query(login: login, termId: term, categoryId: category) }.map { table in
+                        table.items.enumerated().map { index, item in
+                            ExamRow(id: index, arrangement: item)
+                        }
                     }
-                    return .success(data.items.enumerated().map { i, item in
-                        ExamRow.make(id: "\(i)", title: item.courseName, time: item.examTime, location: item.room,
-                                     campus: item.campus, examCampus: item.examCampus, session: item.sessionName,
-                                     courseCode: item.courseCode, teacher: item.teacher, seat: item.seatNo,
-                                     ticket: item.ticketNo, remark: item.remark)
-                    })
-                } catch { return .failure(.unexpected) }
+                case .inClass:
+                    return await read { try await repo.queryInClass(login: login, termId: term, categoryId: category) }.map { table in
+                        table.items.enumerated().map { index, item in
+                            ExamRow(id: index, title: item.courseName, fields: [
+                                ("考试时间", item.examTime), ("教室", item.room), ("学年学期", item.term),
+                                ("课程代码", item.courseCode), ("考试周次", item.examWeek), ("星期", item.weekday),
+                                ("节次", item.section), ("监考／主考", item.invigilator), ("类型", item.examType), ("备注", item.remark)
+                            ])
+                        }
+                    }
+                case .level:
+                    return await read { try await repo.queryLevel(login: login) }.map { table in
+                        table.items.enumerated().map { index, item in
+                            ExamRow(id: index, title: item.examCourse, fields: [
+                                ("总成绩", item.totalScore), ("分数类成绩", item.numericScore), ("等级类成绩", item.gradeScore),
+                                ("开始时间", item.startTime), ("结束时间", item.endTime), ("审核状态", item.auditStatus),
+                                ("笔试", item.writtenScore), ("机试", item.machineScore), ("非百分制成绩", item.nonNumericScore)
+                            ])
+                        }
+                    }
+                case .deferred:
+                    return await read { try await repo.queryDeferred(login: login, termId: term) }.map { table in
+                        table.items.enumerated().map { index, item in
+                            ExamRow(id: index, title: item.courseName, fields: [
+                                ("审核状态", item.auditStatus), ("申请时间", item.applyTime), ("学年学期", item.term),
+                                ("学时", item.hours), ("学分", item.credits), ("考试方式", item.examMethod),
+                                ("成绩标识", item.scoreMark), ("缓考原因", item.reason)
+                            ])
+                        }
+                    }
+                }
+            }, makeupStatus: {
+                await read { try await repo.queryMakeupStatus(login: login) }.map { status in
+                    status == .outsideRegistrationPeriod ? "当前不在补考报名时间" : "补考报名页可访问。如需办理，请使用教务官网。"
+                }
             }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) }))
+        } catch { return .failure(.unexpected) }
+    }
+
+    private func read<Value: AnyObject>(
+        _ operation: () async throws -> PocketResult<Value>
+    ) async -> Result<Value, PocketIssue> {
+        do {
+            let result = try await operation()
+            guard let value = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
+            return .success(value)
         } catch { return .failure(.unexpected) }
     }
 }
 
 @MainActor @Observable final class JwxtExamsModel {
+    private struct SectionData {
+        var options: ExamOptions?
+        var rows: [ExamRow]?
+        var term = ""
+        var category = ""
+
+        mutating func setOptions(_ options: ExamOptions) {
+            self.options = options
+            term = (options.terms.first { $0.selected } ?? options.terms.first)?.id ?? ""
+            category = (options.categories.first { $0.selected } ?? options.categories.first)?.id ?? ""
+        }
+    }
+
     private let service: any ExamService
     private var generation = UUID()
-    private var readID = UUID()
     private var token: SchoolAccountAuthorizationToken?
     private var active: ExamAttempt?
-    private(set) var options: ExamOptions?
-    private(set) var rows: [ExamRow]?
-    private(set) var term = ""
-    private(set) var category = ""
+    private var sections: [ExamSection: SectionData] = [:]
+    private var makeupStatus: String?
+    private(set) var section: ExamSection = .arrangements
     private(set) var busy = false
     private(set) var issue: PocketIssue?
-    var visibleOptions: ExamOptions? { token?.isValid() == true ? options : nil }
-    var visibleRows: [ExamRow]? { token?.isValid() == true ? rows : nil }
+    var isAuthorized: Bool { token?.isValid() == true && sections[.arrangements]?.options != nil }
+    var visibleOptions: ExamOptions? { isAuthorized ? sections[section]?.options : nil }
+    var visibleRows: [ExamRow]? { isAuthorized ? sections[section]?.rows : nil }
+    var visibleMakeupStatus: String? { isAuthorized ? makeupStatus : nil }
+    var term: String { sections[section]?.term ?? "" }
+    var category: String { sections[section]?.category ?? "" }
+    var canQuery: Bool {
+        guard !busy, isAuthorized else { return false }
+        if !section.usesTerm { return true }
+        guard let options = visibleOptions, options.terms.contains(where: { $0.id == term }) else { return false }
+        return !section.usesCategory || options.categories.contains { $0.id == category }
+    }
+
     init(service: (any ExamService)? = nil) { self.service = service ?? ExamKitService() }
 
     func sync(account: SchoolAccountModel) async {
@@ -98,7 +214,8 @@ struct ExamAttempt {
                   account.authorizationToken() === t, t.isValid() else { issue = .superseded; return }
             credential = saved
         } catch { issue = .storage; return }
-        token = t; busy = true
+        token = t
+        busy = true
         let current = generation
         let result = await service.begin()
         guard current == generation, t.isValid() else {
@@ -115,33 +232,102 @@ struct ExamAttempt {
             switch outcome {
             case .failure(let error): issue = error; close()
             case .success(let value):
-                options = value
-                term = (value.terms.first { $0.selected } ?? value.terms.first)?.id ?? ""
-                category = (value.categories.first { $0.selected } ?? value.categories.first)?.id ?? ""
+                sections[.arrangements, default: SectionData()].setOptions(value)
+                await loadSelectedSection()
             }
         }
     }
-    func select(term: String, category: String) {
-        guard !busy, visibleOptions?.terms.contains(where: { $0.id == term }) == true,
-              visibleOptions?.categories.contains(where: { $0.id == category }) == true else { return }
-        self.term = term; self.category = category; rows = nil; issue = nil; readID = UUID()
+
+    func open(_ section: ExamSection) async {
+        guard !busy, self.section != section else { return }
+        self.section = section
+        issue = nil
+        await loadSelectedSection()
     }
-    func query() async {
-        guard !busy, let t = token, t.isValid(), let attempt = active, !term.isEmpty, !category.isEmpty else { return }
-        let current = generation, read = UUID(); readID = read; busy = true; issue = nil; rows = nil
-        let result = await attempt.query(term, category)
-        guard generation == current, readID == read, t.isValid() else { return }
-        busy = false
-        switch result {
-        case .success(let value): rows = value
-        case .failure(let error):
-            issue = error
-            if error == .authRequired || error == .superseded { options = nil; rows = nil; close() }
+
+    func loadSelectedSection() async {
+        guard !busy, isAuthorized, let t = token, let attempt = active else { return }
+        let selected = section
+        switch selected {
+        case .arrangements:
+            return
+        case .level:
+            if visibleRows == nil { await query() }
+        case .inClass, .deferred:
+            guard visibleOptions == nil else { return }
+            let current = generation
+            busy = true
+            issue = nil
+            let result = await attempt.loadOptions(selected)
+            guard current == generation, t.isValid() else { return }
+            busy = false
+            switch result {
+            case .success(let options): sections[selected, default: SectionData()].setOptions(options)
+            case .failure(let error): handle(error)
+            }
         }
     }
-    func clear() {
-        generation = UUID(); readID = UUID(); close(); token = nil; options = nil; rows = nil
-        term = ""; category = ""; busy = false; issue = nil
+
+    func select(term: String, category: String) {
+        guard !busy, let options = visibleOptions,
+              options.terms.contains(where: { $0.id == term }),
+              !section.usesCategory || options.categories.contains(where: { $0.id == category }) else { return }
+        sections[section]?.term = term
+        sections[section]?.category = category
+        sections[section]?.rows = nil
+        issue = nil
     }
-    private func close() { if let attempt = active { active = nil; attempt.cancel(); Task { await attempt.end() } } }
+
+    func query() async {
+        guard canQuery, let t = token, let attempt = active else { return }
+        let current = generation
+        let selected = section
+        busy = true
+        issue = nil
+        sections[selected]?.rows = nil
+        let result = await attempt.query(selected, term, category)
+        guard current == generation, t.isValid() else { return }
+        busy = false
+        switch result {
+        case .success(let rows): sections[selected, default: SectionData()].rows = rows
+        case .failure(let error): handle(error)
+        }
+    }
+
+    func queryMakeupStatus() async {
+        guard !busy, isAuthorized, section == .deferred, let t = token, let attempt = active else { return }
+        let current = generation
+        busy = true
+        issue = nil
+        makeupStatus = nil
+        let result = await attempt.makeupStatus()
+        guard current == generation, t.isValid() else { return }
+        busy = false
+        switch result {
+        case .success(let status): makeupStatus = status
+        case .failure(let error): handle(error)
+        }
+    }
+
+    func clear() {
+        generation = UUID()
+        close()
+        token = nil
+        sections.removeAll()
+        makeupStatus = nil
+        busy = false
+        issue = nil
+    }
+
+    private func handle(_ error: PocketIssue) {
+        if error == .authRequired || error == .superseded { clear() }
+        issue = error
+    }
+
+    private func close() {
+        guard let attempt = active else { return }
+        active = nil
+        attempt.cancel()
+        Task { await attempt.end() }
+    }
 }

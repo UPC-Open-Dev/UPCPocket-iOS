@@ -9,6 +9,7 @@ import com.upcpocket.shared.fail
 import com.upcpocket.shared.pocketResult
 import com.upcpocket.shared.network.CasBusinessCookies
 import com.upcpocket.shared.network.CasService
+import com.upcpocket.shared.network.JwxtRead
 import com.upcpocket.shared.network.SchoolHttp
 import com.upcpocket.shared.network.campusCallback
 import com.upcpocket.shared.network.campusHop
@@ -36,6 +37,8 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
         var busy = false
         var cookies: CasBusinessCookies? = null
         var options: JwxtExamOptionsResult? = null
+        var inClassOptions: JwxtExamOptionsResult? = null
+        var deferredOptions: JwxtExamOptionsResult? = null
         var studentId: String? = null
     }
     private val lock = Mutex()
@@ -125,7 +128,7 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
             }
             if (!home) fail(PocketError.PROTOCOL)
             jar = verifyIdentity(login, jar, username)
-            val selected = read(login, jar, "/jsxsd/xsks/xsksap_query", null)
+            val selected = read(login, jar, JwxtRead.ARRANGEMENT_OPTIONS, null)
             jar = if (sameSession(jar, selected.second)) selected.second else verifyIdentity(login, selected.second, username)
             val options = JwxtExamProtocol.parseOptions(selected.first)
             if (options.status == JwxtExamStatus.AUTH_REQUIRED) fail(PocketError.AUTH_REQUIRED)
@@ -134,34 +137,113 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
         } catch (failure: PocketFailure) { lock.withLock { check(login) }; throw failure }
         finally { withContext(NonCancellable) { lock.withLock { attempt.busy = false } } }
     }
-    suspend fun query(login: JwxtLogin, termId: String, categoryId: String): PocketResult<JwxtExamResult> = pocketResult {
-        val attempt = lock.withLock {
-            val a = check(login)
-            if (a.busy) fail(PocketError.LOGIN_IN_PROGRESS)
-            val options = a.options ?: fail(PocketError.AUTH_REQUIRED)
-            if (options.terms.count { it.value == termId } != 1 || options.categories.count { it.value == categoryId } != 1) fail(PocketError.INVALID_INPUT)
-            if (termId.length > 256 || categoryId.length > 256) fail(PocketError.INVALID_INPUT)
-            a.busy = true; a
+    suspend fun query(login: JwxtLogin, termId: String, categoryId: String): PocketResult<JwxtExamResult> =
+        readSection(login, JwxtRead.ARRANGEMENTS, form = { examForm(it.options, termId, categoryId) }) { html ->
+            JwxtExamProtocol.parseArrangements(html).also { requireResult(it.status) }
+        }
+
+    suspend fun loadInClassOptions(login: JwxtLogin): PocketResult<JwxtExamOptionsResult> =
+        readSection(login, JwxtRead.IN_CLASS_OPTIONS, record = { attempt, options -> attempt.inClassOptions = options }) { html ->
+            JwxtExamProtocol.parseOptions(html).also {
+                requireResult(it.status)
+                if (it.terms.isEmpty() || it.categories.isEmpty()) fail(PocketError.PROTOCOL)
+            }
+        }
+
+    suspend fun queryInClass(
+        login: JwxtLogin, termId: String, categoryId: String,
+    ): PocketResult<JwxtExamTable<JwxtInClassExam>> =
+        readSection(login, JwxtRead.IN_CLASS, form = { examForm(it.inClassOptions, termId, categoryId) }) { html ->
+            JwxtExamProtocol.parseInClassExams(html).also { requireResult(it.status) }
+        }
+
+    suspend fun queryLevel(login: JwxtLogin): PocketResult<JwxtExamTable<JwxtLevelExam>> =
+        readSection(login, JwxtRead.LEVEL) { html ->
+            JwxtExamProtocol.parseLevelExams(html).also { requireResult(it.status) }
+        }
+
+    suspend fun loadDeferredOptions(login: JwxtLogin): PocketResult<JwxtExamOptionsResult> =
+        readSection(login, JwxtRead.DEFERRED_OPTIONS, record = { attempt, options -> attempt.deferredOptions = options }) { html ->
+            JwxtExamProtocol.parseDeferredOptions(html).also { requireResult(it.status) }
+        }
+
+    suspend fun queryDeferred(login: JwxtLogin, termId: String): PocketResult<JwxtExamTable<JwxtDeferredExam>> =
+        readSection(login, JwxtRead.DEFERRED, form = { attempt ->
+            val options = attempt.deferredOptions ?: fail(PocketError.INVALID_INPUT)
+            requireTerm(options, termId)
+            parameters { append("xnxqid", termId); append("kch", ""); append("iswfmes", "") }
+        }) { html ->
+            JwxtExamProtocol.parseDeferredExams(html).also { requireResult(it.status) }
+        }
+
+    suspend fun queryMakeupStatus(login: JwxtLogin): PocketResult<JwxtMakeupStatus> =
+        readSection(login, JwxtRead.MAKEUP_STATUS, parse = JwxtExamProtocol::parseMakeupStatus)
+
+    private fun requireTerm(options: JwxtExamOptionsResult, termId: String) {
+        if (termId.length > 256 || options.terms.count { it.value == termId } != 1) fail(PocketError.INVALID_INPUT)
+    }
+
+    private fun examForm(options: JwxtExamOptionsResult?, termId: String, categoryId: String): Parameters {
+        if (options == null) fail(PocketError.INVALID_INPUT)
+        requireTerm(options, termId)
+        val category = options.categories.singleOrNull { it.value == categoryId }
+        if (category == null || categoryId.length > 256) fail(PocketError.INVALID_INPUT)
+        return parameters { append("xnxqid", termId); append("xqlb", categoryId); append("xqlbmc", category.label) }
+    }
+
+    private fun requireResult(status: JwxtExamStatus) {
+        when (status) {
+            JwxtExamStatus.AUTH_REQUIRED -> fail(PocketError.AUTH_REQUIRED)
+            JwxtExamStatus.SUCCESS, JwxtExamStatus.EMPTY -> Unit
+            else -> fail(PocketError.PROTOCOL)
+        }
+    }
+
+    private suspend fun <T : Any> readSection(
+        login: JwxtLogin,
+        endpoint: JwxtRead,
+        form: (Attempt) -> Parameters? = { null },
+        record: (Attempt, T) -> Unit = { _, _ -> },
+        parse: (String) -> T,
+    ): PocketResult<T> = pocketResult {
+        val (attempt, payload) = lock.withLock {
+            val attempt = check(login)
+            if (attempt.busy) fail(PocketError.LOGIN_IN_PROGRESS)
+            if (attempt.cookies == null || attempt.studentId == null) fail(PocketError.AUTH_REQUIRED)
+            val payload = form(attempt)
+            attempt.busy = true
+            attempt to payload
         }
         try {
-            val jar = lock.withLock { check(login); attempt.cookies ?: fail(PocketError.AUTH_REQUIRED) }
-            val category = attempt.options!!.categories.single { it.value == categoryId }
-            val form = parameters { append("xnxqid", termId); append("xqlb", categoryId); append("xqlbmc", category.label) }
-            val response = read(login, jar, "/jsxsd/xsks/xsksap_list", form)
-            val expected = lock.withLock { check(login); attempt.studentId ?: fail(PocketError.AUTH_REQUIRED) }
-            val verifiedJar = if (sameSession(jar, response.second)) response.second else verifyIdentity(login, response.second, expected)
-            val parsed = JwxtExamProtocol.parseArrangements(response.first)
-            when (parsed.status) {
-                JwxtExamStatus.AUTH_REQUIRED -> fail(PocketError.AUTH_REQUIRED)
-                JwxtExamStatus.SUCCESS, JwxtExamStatus.EMPTY -> Unit
-                else -> fail(PocketError.PROTOCOL)
+            val jar = attempt.cookies ?: fail(PocketError.AUTH_REQUIRED)
+            val expected = attempt.studentId ?: fail(PocketError.AUTH_REQUIRED)
+            val (html, responseJar) = read(login, jar, endpoint, payload)
+            val verifiedJar = if (sameSession(jar, responseJar)) responseJar else verifyIdentity(login, responseJar, expected)
+            val result = parse(html)
+            lock.withLock {
+                commit(login, attempt) {
+                    attempt.cookies = verifiedJar
+                    record(attempt, result)
+                    result
+                }
             }
-            lock.withLock { commit(login, attempt) { attempt.cookies = verifiedJar; parsed } }
         } catch (failure: PocketFailure) {
-            lock.withLock { check(login); if (failure.error == PocketError.AUTH_REQUIRED) { attempt.cookies = null; attempt.options = null; attempt.studentId = null } }
+            lock.withLock {
+                check(login)
+                if (failure.error == PocketError.AUTH_REQUIRED) {
+                    attempt.cookies = null
+                    attempt.options = null
+                    attempt.inClassOptions = null
+                    attempt.deferredOptions = null
+                    attempt.studentId = null
+                }
+            }
             throw failure
-        } finally { withContext(NonCancellable) { lock.withLock { attempt.busy = false } } }
+        } finally {
+            withContext(NonCancellable) { lock.withLock { attempt.busy = false } }
+        }
     }
+
     // Compare the effective business jar, including scope and security attributes, but not expiry:
     // a same-value renewal does not change the session identity.
     private fun sameSession(first: CasBusinessCookies, second: CasBusinessCookies): Boolean {
@@ -174,7 +256,7 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
     private suspend fun verifyIdentity(login: JwxtLogin, initial: CasBusinessCookies, expected: String): CasBusinessCookies {
         var current = initial
         repeat(3) {
-            val response = read(login, current, "/jsxsd/grxx/xsxx", null)
+            val response = read(login, current, JwxtRead.IDENTITY, null)
             val identity = JwxtExamProtocol.parseIdentity(response.first)
             if (identity.status != JwxtExamStatus.SUCCESS || identity.studentId != expected) fail(PocketError.AUTH_REQUIRED)
             if (sameSession(current, response.second)) return response.second
@@ -183,7 +265,8 @@ class JwxtExamsRepository internal constructor(private val http: SchoolHttp, pri
         fail(PocketError.AUTH_REQUIRED)
     }
 
-    private suspend fun read(login: JwxtLogin, jar: CasBusinessCookies, path: String, form: Parameters?): Pair<String, CasBusinessCookies> {
+    private suspend fun read(login: JwxtLogin, jar: CasBusinessCookies, endpoint: JwxtRead, form: Parameters?): Pair<String, CasBusinessCookies> {
+        val path = endpoint.path
         val response = request(login) { http.requestCampusRead(CasService.JWXT, path, Parameters.Empty, form, jar.headerFor(path, now())) }
         lock.withLock { check(login) }
         if (response.status in 300..399 || response.status in setOf(401, 403, 429)) fail(PocketError.AUTH_REQUIRED)

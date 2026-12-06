@@ -1,11 +1,13 @@
 import XCTest
+import UPCPocketKit
 @testable import UPCPocket
 
 @MainActor final class NativeReadModulesTests: XCTestCase {
     func testExamMappingPreservesCampusSeatAndTicket() {
-        let row = ExamRow.make(id: "1", title: "课程", time: "时间", location: "考场",
-                               campus: "唐岛湾", examCampus: "古镇口", session: "期末", courseCode: "C01",
-                               teacher: "教师", seat: " 03 ", ticket: "00017", remark: " ")
+        let item = JwxtExamArrangement(campus: "唐岛湾", examCampus: "古镇口", sessionName: "期末",
+                                       courseCode: "C01", courseName: "课程", teacher: "教师", examTime: "时间",
+                                       room: "考场", seatNo: " 03 ", ticketNo: "00017", remark: " ")
+        let row = ExamRow(id: 1, arrangement: item)
         XCTAssertEqual(row.details.first { $0.label == "校区" }?.value, "唐岛湾")
         XCTAssertEqual(row.details.first { $0.label == "考试校区" }?.value, "古镇口")
         XCTAssertEqual(row.details.first { $0.label == "座位号" }?.value, "03")
@@ -57,6 +59,43 @@ import XCTest
         model.clear()
         XCTAssertEqual(service.cancelCount, 1)
     }
+    func testExamSectionsLoadOnDemandAndKeepTheirOwnResults() async {
+        let service = ExamFake(), model = JwxtExamsModel(service: service)
+        let account = account()
+        await model.sync(account: account)
+        XCTAssertTrue(service.loadedSections.isEmpty)
+        XCTAssertTrue(service.queries.isEmpty)
+
+        service.options = ExamOptions(terms: [ExamChoice(id: "", title: "全部学期")],
+                                      categories: [ExamChoice(id: "", title: "全部类别")])
+        await model.open(.inClass)
+        XCTAssertEqual(service.loadedSections, [.inClass])
+        XCTAssertTrue(model.canQuery)
+        await model.query()
+        XCTAssertEqual(service.queries.last?.0, .inClass)
+        XCTAssertEqual(service.queries.last?.1, "")
+        XCTAssertEqual(service.queries.last?.2, "")
+        XCTAssertEqual(model.visibleRows, [])
+
+        await model.open(.deferred)
+        XCTAssertEqual(service.loadedSections, [.inClass, .deferred])
+        XCTAssertNil(model.visibleRows)
+        await model.queryMakeupStatus()
+        XCTAssertNotNil(model.visibleMakeupStatus)
+
+        await model.open(.level)
+        XCTAssertEqual(service.queries.last?.0, .level)
+        await model.open(.inClass)
+        XCTAssertEqual(model.visibleRows, [])
+        XCTAssertEqual(service.loadedSections, [.inClass, .deferred])
+
+        model.clear()
+        XCTAssertNil(model.visibleRows)
+        XCTAssertNil(model.visibleOptions)
+        XCTAssertNil(model.visibleMakeupStatus)
+        XCTAssertFalse(model.canQuery)
+    }
+
     func testExamClearDiscardsLateResult() async {
         let service = ExamFake(), model = JwxtExamsModel(service: service)
         service.delay = true
@@ -143,15 +182,23 @@ import XCTest
     func delete() throws { }
 }
 @MainActor private final class ExamFake: ExamService {
-    let options = ExamOptions(terms: [ExamChoice(id: "1", title: "学期")], categories: [ExamChoice(id: "1", title: "类别")])
+    var options = ExamOptions(terms: [ExamChoice(id: "1", title: "学期")], categories: [ExamChoice(id: "1", title: "类别")])
     var queryResult: Result<[ExamRow], PocketIssue> = .success([])
+    var loadedSections: [ExamSection] = []
+    var queries: [(ExamSection, String, String)] = []
     var delay = false, cancelCount = 0
     var pending: CheckedContinuation<Result<ExamOptions, PocketIssue>, Never>?
     func begin() async -> Result<ExamAttempt, PocketIssue> {
         .success(ExamAttempt(authenticate: { _, _ in
             if self.delay { return await withCheckedContinuation { self.pending = $0 } }
             return .success(self.options)
-        }, query: { _, _ in self.queryResult }, cancel: { self.cancelCount += 1 }, end: {}))
+        }, loadOptions: { section in
+            self.loadedSections.append(section)
+            return .success(self.options)
+        }, query: { section, term, category in
+            self.queries.append((section, term, category))
+            return self.queryResult
+        }, makeupStatus: { .success("当前不在补考报名时间") }, cancel: { self.cancelCount += 1 }, end: {}))
     }
 }
 @MainActor private final class ActivityFake: ActivityService {

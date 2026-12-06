@@ -13,6 +13,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.parseQueryString
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -58,6 +60,77 @@ class JwxtExamsRepositoryTest {
         assertEquals(JwxtExamStatus.EMPTY, assertNotNull(repo.query(login, "t", "c").value).status)
         assertEquals(9, paths.size)
         assertEquals("POST /jsxsd/xsks/xsksap_list", paths.last())
+        client.close()
+    }
+
+    @Test fun additionalExamReadsUseSeparateFiltersAndInvalidateOnIdentityChange() = runTest {
+        val paths = mutableListOf<String>()
+        val client = HttpClient(MockEngine { request ->
+            val path = request.url.encodedPath
+            paths += path
+            assertEquals("https", request.url.protocol.name)
+            when (paths.size) {
+                1 -> respond("<script>location='$entry'</script>", headers = headersOf("Strict-Transport-Security", "max-age=3600"))
+                2 -> respond(form)
+                3 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "http://jwxt.upc.edu.cn/sso.jsp?ticket=ST-synthetic"))
+                4 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/xk/LoginToXk?method=login&ticket1=fixture"))
+                5 -> respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/framework/xsMainV.htmlx"))
+                6 -> respond("<html><a href='/jsxsd/grxx/xsxx'>教务</a></html>", headers = headersOf(HttpHeaders.SetCookie, "session=A; Path=/jsxsd"))
+                else -> when (path) {
+                    "/jsxsd/grxx/xsxx" -> {
+                        val student = if (request.headers[HttpHeaders.Cookie] == "session=B") "2026000002" else "2026000001"
+                        respond("<table id='xjkpTable'><tr><td>学号</td><td>$student</td></tr></table>")
+                    }
+                    "/jsxsd/xsks/xsksap_query" -> respond(options)
+                    "/jsxsd/xsks/xsstk_query" -> respond(
+                        options.replace("value=\"t\"", "value=\"in-class\"")
+                            .replace("value=\"c\"", "value=\"\"").replace(">考试<", ">全部<"),
+                    )
+                    "/jsxsd/xsks/xsstk_list" -> {
+                        assertEquals(HttpMethod.Post, request.method)
+                        val payload = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString(), decode = true)
+                        assertEquals("in-class", payload["xnxqid"])
+                        assertEquals("", payload["xqlb"])
+                        assertEquals("全部", payload["xqlbmc"])
+                        respond("<table id='dataList'><tr><th>课程名称</th><th>考试周次</th><th>考试时间</th></tr></table>")
+                    }
+                    "/jsxsd/kscj/djkscj_list" -> {
+                        assertEquals(HttpMethod.Get, request.method)
+                        respond("<table id='dataList'><tr><th>考级课程</th><th>总成绩</th></tr></table>")
+                    }
+                    "/jsxsd/kscj/hksq_query" -> respond("<select name='xnxqid'><option value=''>全部学期</option></select>")
+                    "/jsxsd/kscj/hksq_list" -> {
+                        assertEquals(HttpMethod.Post, request.method)
+                        val payload = parseQueryString((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString(), decode = true)
+                        assertEquals(setOf("xnxqid", "kch", "iswfmes"), payload.names())
+                        assertEquals(setOf(listOf("")), payload.entries().map { it.value }.toSet())
+                        respond("<table id='dataList'><tr><th>课程名称</th><th>缓考原因</th><th>审核状态</th></tr></table>")
+                    }
+                    "/jsxsd/kscj/bkbm_query" -> {
+                        assertEquals(HttpMethod.Get, request.method)
+                        respond("<p>补考报名</p>", headers = headersOf(HttpHeaders.SetCookie, "session=B; Path=/jsxsd"))
+                    }
+                    else -> error("Unexpected path: $path")
+                }
+            }
+        }) { configureSchoolHttp() }
+        val repo = JwxtExamsRepository(SchoolHttp(client), Clock.System)
+        val login = repo.beginLogin()
+        assertEquals(PocketError.AUTH_REQUIRED, repo.queryLevel(login).error)
+        assertNotNull(repo.completeSavedLogin(login, "2026000001", "fixture", gate).value)
+        assertEquals(8, paths.size)
+        assertEquals(PocketError.INVALID_INPUT, repo.queryInClass(login, "t", "c").error)
+        assertNotNull(repo.loadInClassOptions(login).value)
+        assertEquals(PocketError.INVALID_INPUT, repo.queryInClass(login, "t", "").error)
+        assertEquals(JwxtExamStatus.EMPTY, repo.queryInClass(login, "in-class", "").value?.status)
+        assertEquals(JwxtExamStatus.EMPTY, repo.queryLevel(login).value?.status)
+        assertNotNull(repo.loadDeferredOptions(login).value)
+        assertEquals(JwxtExamStatus.EMPTY, repo.queryDeferred(login, "").value?.status)
+        assertEquals(PocketError.AUTH_REQUIRED, repo.queryMakeupStatus(login).error)
+        assertEquals(listOf("/jsxsd/kscj/bkbm_query", "/jsxsd/grxx/xsxx"), paths.takeLast(2))
+        val before = paths.size
+        assertEquals(PocketError.AUTH_REQUIRED, repo.queryDeferred(login, "").error)
+        assertEquals(before, paths.size)
         client.close()
     }
 
