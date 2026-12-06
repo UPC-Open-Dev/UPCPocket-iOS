@@ -2,6 +2,8 @@ package com.upcpocket.shared.power
 
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.fail
+import com.upcpocket.shared.storage.protectLocalStorageDirectory
+import com.upcpocket.shared.storage.protectLocalStorageFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
@@ -26,10 +28,13 @@ internal class FilePowerStore(private val directory: Path?) : PowerStore {
 
     override suspend fun write(record: PowerRecord) = disk { dir ->
         SystemFileSystem.createDirectories(dir)
+        protectLocalStorageDirectory(dir)
         val pending = Path(dir, "power.pending")
+        val target = Path(dir, "power.json")
         try {
             SystemFileSystem.sink(pending).buffered().use { it.write(json.encodeToString(record).encodeToByteArray()) }
-            SystemFileSystem.atomicMove(pending, Path(dir, "power.json"))
+            SystemFileSystem.atomicMove(pending, target)
+            protectLocalStorageFile(target)
         } catch (e: Exception) {
             runCatching { SystemFileSystem.delete(pending, mustExist = false) }; throw e
         }

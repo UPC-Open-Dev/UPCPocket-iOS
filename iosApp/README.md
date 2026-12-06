@@ -37,14 +37,11 @@ App 支持 iPhone 和 iPad，最低版本为 iOS/iPadOS 17.0。首页、课表�
 构建共享框架使用 Xcode 26.0.1 和 JDK 17 或更新版本。首次使用可通过 `brew install xcodegen` 安装 XcodeGen。CI 使用 Xcode 26.2 和 iOS 26.2 平台构建宿主及运行模拟器测试。 [XcodeGen 安装说明](https://github.com/yonaskolb/XcodeGen#installing)
 
 ```sh
-./gradlew :shared:assembleUPCPocketKitReleaseXCFramework
-mkdir -p iosApp/Frameworks
-ditto shared/build/XCFrameworks/release/UPCPocketKit.xcframework iosApp/Frameworks/UPCPocketKit.xcframework
-(cd iosApp && xcodegen generate)
+./scripts/prepare-ios.sh --build
 open iosApp/UPCPocket.xcodeproj
 ```
 
-如需使用 CI 构建的框架，下载并解包至同一目录后直接生成工程。更新框架时先将旧框架移出该目录。生成工程以 `project.yml` 为准，修改目标配置后再次生成。 [框架下载说明](../docs/ios-integration.md#从-github-actions-获取框架)
+如使用 CI 构建的框架，将 `UPCPocketKit.xcframework` 解包至 `iosApp/Frameworks/` 后运行 `./scripts/prepare-ios.sh --allow-prebuilt` 验证切片并生成工程；`scripts/prepare-ios.sh` 默认校验 staged 框架的源码 SHA-256 戳记，若检测到 `shared/` 已改动但未重编则会明确报错阻止使用过期二进制。生成工程以 `project.yml` 为准，修改目标配置后再次生成。 [准备脚本](../scripts/prepare-ios.sh) · [框架下载说明](../docs/ios-integration.md#从-github-actions-获取框架)
 
 在 Xcode 选择 `UPCPocket` Scheme 和一个 iPad 或 iPhone 模拟器，执行 **Product → Test**。命令行可用 `xcodebuild -project iosApp/UPCPocket.xcodeproj -scheme UPCPocket -showdestinations` 列出设备，再使用相应的模拟器 ID。
 
@@ -83,4 +80,4 @@ iOS 版包含独立 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.wid
 
 - **首页设置**（设置 → 首页设置）：支持控制「时段横幅」开关（启用全局背景图时自动隐藏插画头图）、「座右铭」开关及模式切换（随农历/公历节日与早晚时段变化的每日诗句，或最多 60 字的自定义座右铭）、「首页纪念日」（上海日历日期与倒计时/正计时显示），以及四个首页模块（今日日程、校园账户、常用服务、教学周）的显隐开关、顺序调整和首页顶部快速排序模式。 [首页偏好模型](Sources/HomePreferences.swift) · [节日诗词表](Sources/HomeHeroPoems.swift)
 - **自定义外观与背景**（设置 → 外观）：除浅/深色、液态玻璃/质感与 8 组强调色外，支持「取色卡」模式（系统色板、HEX 输入、12 色快捷色卡与从背景图自动提取配色），以及通过系统 `PhotosPicker` 免权限选取「全局背景」与「校园卡背景」（下采样存放在应用私有目录、排除系统备份并支持 15%–90% 可见度调节）。 [外观模型](Sources/AppearanceModel.swift) · [背景存储](Sources/CustomBackgroundStore.swift)
-- **关于与本机脱敏诊断**（设置 → 关于 UPC Pocket）：汇总使用指南、数据边界与随包开源许可全文查看；提供默认关闭的本机诊断记录开关，仅存储固定枚举状态码与耗时/计数（最多 24 小时 / 1 MiB），不含 URL、Cookie、账号、正文或报错原文，可在应用内预览或导出文本报告，换号/删号或关闭开关时立即清空。 [诊断存储](Sources/Diagnostics/DiagnosticStore.swift) · [关于页](Sources/AboutSettingsView.swift)
+- **关于与本机脱敏诊断**（设置 → 关于 UPC Pocket）：汇总使用指南、数据边界与随包开源许可全文查看；提供默认关闭的本机诊断记录开关，仅存储固定枚举状态码与耗时/计数（最多 24 小时 / 1 MiB），不含 URL、Cookie、账号、正文或报错原文，可在应用内预览或导出文本报告，换号/删号或关闭开关时立即清空。 [诊断模型](Sources/Diagnostics/DiagnosticSettingsModel.swift) · [关于页](Sources/AboutSettingsView.swift)

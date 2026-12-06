@@ -58,24 +58,6 @@ final class ChaoxingModel {
         var id: String { rawValue }
     }
 
-    private struct SessionContext: Equatable {
-        let id: UUID
-        let cookieHeader: String
-        let accountRevision: Int
-        let username: String
-    }
-
-    private struct QueryKey: Equatable {
-        let sessionID: UUID?
-        let kind: ChaoxingSeatKind
-        let date: String
-        let roomID: Int?
-        let seatMode: SeatMode
-        let start: Int?
-        let end: Int?
-        let queryGeneration: Int
-    }
-
     private(set) var hasSession = false
     private(set) var authBusy = false
     private(set) var authIssue: String?
@@ -109,17 +91,19 @@ final class ChaoxingModel {
     private(set) var reserving = false
     private(set) var reservationMessage: String?
     private(set) var reservationSucceeded = false
-    private(set) var reservationUnknown = false
     private(set) var interactionRequired = false
+    private(set) var pendingUnknownSubmissions: [ChaoxingPendingScope: ChaoxingPendingSubmission] = [:]
 
-    @ObservationIgnored private let client: any ChaoxingClient
+    @ObservationIgnored let client: any ChaoxingClient
     @ObservationIgnored private let loginService: any ChaoxingLoginService
-    @ObservationIgnored private let clock: @Sendable () -> Date
-    @ObservationIgnored private var session: SessionContext?
+    @ObservationIgnored let clock: @Sendable () -> Date
+    @ObservationIgnored var session: ChaoxingSessionContext?
     @ObservationIgnored private var activeLoginAttempt: ChaoxingLoginAttempt?
+    @ObservationIgnored private var loginGeneration: UInt64 = 0
+    @ObservationIgnored private var lastObservedAccountRevision: Int?
     @ObservationIgnored private var listGeneration = 0
     @ObservationIgnored private var roomGeneration = 0
-    @ObservationIgnored private var usedTimesGeneration = 0
+    @ObservationIgnored var usedTimesGeneration = 0
 
     init(
         client: any ChaoxingClient = LiveChaoxingRepository(),
@@ -136,33 +120,18 @@ final class ChaoxingModel {
 
     var officialURL: URL { kind.officialURL }
 
+    var currentPendingUnknown: ChaoxingPendingSubmission? {
+        guard let scope = currentPendingScope() else { return nil }
+        return pendingUnknownSubmissions[scope]
+    }
+
+    var reservationUnknown: Bool {
+        currentPendingUnknown != nil
+    }
+
     var candidatePlaces: [ChaoxingSeatPlace] {
         guard usedSeatsLoaded, let detail else { return [] }
         return detail.places.filter { !usedSeats.contains($0.seatNum) && !detail.disabledSeatNums.contains($0.seatNum) }
-    }
-
-    func validInterval(now: Date? = nil) -> Bool {
-        guard let detail, let start = selectedStart, let end = selectedEnd else { return false }
-        return ChaoxingSeatTimes.endOptions(detail: detail, start: start, date: selectedDate, now: now ?? clock())
-            .contains(end)
-    }
-
-    func canConfirm(now: Date? = nil) -> Bool {
-        guard let detail,
-              validInterval(now: now),
-              detail.hasCompleteSeats,
-              !reserving,
-              !querying,
-              !reservationUnknown,
-              !reservationSucceeded,
-              usedSeatsLoaded,
-              let seat = selectedSeat,
-              !detail.disabledSeatNums.contains(seat),
-              !usedSeats.contains(seat),
-              detail.places.contains(where: { $0.seatNum == seat }) else {
-            return false
-        }
-        return true
     }
 
     func open(initialKind: ChaoxingSeatKind) {
@@ -183,18 +152,27 @@ final class ChaoxingModel {
     }
 
     func handleAccountRevisionChange(_ revision: Int) {
-        if let session, session.accountRevision != revision {
+        if let previous = lastObservedAccountRevision {
+            guard previous != revision else { return }
+            lastObservedAccountRevision = revision
             signOut()
+        } else {
+            lastObservedAccountRevision = revision
+            if let session, session.accountRevision != revision {
+                signOut()
+            }
         }
     }
 
     func signOut() {
+        loginGeneration &+= 1
         activeLoginAttempt?.cancel()
         activeLoginAttempt = nil
         authBusy = false
         authIssue = nil
         webLoginPresented = false
         webLoginInitialIssue = nil
+        pendingUnknownSubmissions.removeAll()
         session = nil
         hasSession = false
         sessionExpired = false
@@ -219,6 +197,17 @@ final class ChaoxingModel {
         webLoginInitialIssue = nil
     }
 
+    func confirmCheckedOfficialRecord() {
+        guard let scope = currentPendingScope() else { return }
+        pendingUnknownSubmissions.removeValue(forKey: scope)
+        if reservationMessage == ChaoxingSeatTimes.unknownSubmissionMessage ||
+            pendingUnknownSubmissions[scope] == nil {
+            if !reservationSucceeded {
+                reservationMessage = nil
+            }
+        }
+    }
+
     func signInWithSavedAccount(account: SchoolAccountModel) async {
         guard !authBusy, !account.isChanging else { return }
         let revision = account.revision
@@ -233,11 +222,16 @@ final class ChaoxingModel {
             authIssue = "学校账号当前不可用，请到设置中核对。"
             return
         }
-        guard let token = account.authorizationToken() else {
+        guard account.revision == revision,
+              !account.isChanging,
+              let token = account.authorizationToken() else {
             authIssue = "账号状态已变更，请重试。"
             return
         }
 
+        lastObservedAccountRevision = revision
+        loginGeneration &+= 1
+        let loginGen = loginGeneration
         authBusy = true
         authIssue = nil
         sessionExpired = false
@@ -247,14 +241,30 @@ final class ChaoxingModel {
         case .success(let value):
             attempt = value
         case .failure(let issue):
-            authBusy = false
-            authIssue = savedLoginMessage(issue)
+            if loginGen == loginGeneration {
+                authBusy = false
+                authIssue = savedLoginMessage(issue)
+            }
             return
         }
+        guard loginGen == loginGeneration,
+              token.isValid(),
+              !account.isChanging,
+              account.revision == revision else {
+            if loginGen == loginGeneration {
+                authBusy = false
+                authIssue = "账号已变更，请重新登录。"
+            }
+            await attempt.end()
+            return
+        }
+
         activeLoginAttempt = attempt
         defer {
-            activeLoginAttempt = nil
-            authBusy = false
+            if loginGen == loginGeneration {
+                activeLoginAttempt = nil
+                authBusy = false
+            }
             Task { await attempt.end() }
         }
 
@@ -263,32 +273,55 @@ final class ChaoxingModel {
         case .success(let header):
             cookieHeader = header
         case .failure(.superseded):
-            authIssue = "登录已被取消或账号已变更。"
+            if loginGen == loginGeneration {
+                authIssue = "登录已被取消或账号已变更。"
+            }
             return
         case .failure(.authRequired):
-            authIssue = savedLoginMessage(.authRequired)
-            beginWebLogin(account: account)
+            if loginGen == loginGeneration,
+               !account.isChanging,
+               account.revision == revision,
+               token.isValid() {
+                authIssue = savedLoginMessage(.authRequired)
+                beginWebLogin(account: account)
+            } else if loginGen == loginGeneration {
+                authIssue = "账号已变更，请重新登录。"
+            }
             return
         case .failure(let issue):
-            authIssue = savedLoginMessage(issue)
+            if loginGen == loginGeneration {
+                authIssue = savedLoginMessage(issue)
+            }
             return
         }
 
-        guard account.revision == revision, !account.isChanging else {
-            authIssue = "账号已变更，请重新登录。"
+        guard loginGen == loginGeneration,
+              token.isValid(),
+              account.revision == revision,
+              !account.isChanging else {
+            if loginGen == loginGeneration {
+                authIssue = "账号已变更，请重新登录。"
+            }
             return
         }
         if let issue = await verifyAndActivate(
             cookieHeader: cookieHeader,
             expectedUsername: credential.username,
-            accountRevision: revision
+            account: account,
+            accountRevision: revision,
+            token: token,
+            loginGen: loginGen
         ) {
-            authIssue = issue
+            if loginGen == loginGeneration {
+                authIssue = issue
+            }
         }
     }
 
     func completeWebLogin(cookieHeader: String, account: SchoolAccountModel) async -> String? {
-        guard !account.isChanging else { return "账号正在变更中，请稍后重试。" }
+        guard !account.isChanging, let token = account.authorizationToken() else {
+            return "账号正在变更中，请稍后重试。"
+        }
         let revision = account.revision
         let balanceAccount: SchoolAccountModel.BalanceAccount
         do {
@@ -299,13 +332,26 @@ final class ChaoxingModel {
         } catch {
             return "账号状态不可用，请返回设置核对。"
         }
+        guard account.revision == revision, !account.isChanging, token.isValid() else {
+            return "账号已变更，请重新登录。"
+        }
+
+        lastObservedAccountRevision = revision
+        activeLoginAttempt?.cancel()
+        activeLoginAttempt = nil
+        authBusy = false
+        loginGeneration &+= 1
+        let loginGen = loginGeneration
 
         let issue = await verifyAndActivate(
             cookieHeader: cookieHeader,
             expectedUsername: balanceAccount.studentId,
-            accountRevision: revision
+            account: account,
+            accountRevision: revision,
+            token: token,
+            loginGen: loginGen
         )
-        if issue == nil {
+        if issue == nil, loginGen == loginGeneration {
             webLoginPresented = false
             webLoginInitialIssue = nil
         }
@@ -315,23 +361,39 @@ final class ChaoxingModel {
     private func verifyAndActivate(
         cookieHeader: String,
         expectedUsername: String,
-        accountRevision: Int
+        account: SchoolAccountModel,
+        accountRevision: Int,
+        token: SchoolAccountAuthorizationToken,
+        loginGen: UInt64
     ) async -> String? {
         guard ChaoxingLoginPolicy.hasSessionCookie(cookieHeader) else {
             return "登录后未取得有效座位会话。"
         }
+        guard loginGen == loginGeneration,
+              token.isValid(),
+              !account.isChanging,
+              account.revision == accountRevision else {
+            return "账号已变更，请重新登录。"
+        }
         do {
             let user = try await client.identity(cookieHeader: cookieHeader)
+            guard loginGen == loginGeneration,
+                  token.isValid(),
+                  !account.isChanging,
+                  account.revision == accountRevision else {
+                return "账号已变更，请重新登录。"
+            }
             let actual = user.sno.trimmingCharacters(in: .whitespacesAndNewlines)
             let expected = expectedUsername.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !actual.isEmpty, actual == expected else {
                 return "登录账号与本机保存账号不一致，已拒绝。"
             }
-            session = SessionContext(
+            session = ChaoxingSessionContext(
                 id: UUID(),
                 cookieHeader: cookieHeader,
                 accountRevision: accountRevision,
-                username: expected
+                username: expected,
+                authorizationToken: token
             )
             hasSession = true
             authIssue = nil
@@ -371,7 +433,7 @@ final class ChaoxingModel {
     }
 
     func loadRooms() async {
-        guard let activeSession = session else { return }
+        guard let activeSession = session, activeSession.authorizationToken.isValid() else { return }
         let targetKind = kind
         let targetDate = selectedDate
         listGeneration += 1
@@ -383,6 +445,7 @@ final class ChaoxingModel {
         func isCurrent() -> Bool {
             requestGen == listGeneration &&
                 session?.id == activeSession.id &&
+                activeSession.authorizationToken.isValid() &&
                 kind == targetKind &&
                 selectedDate == targetDate
         }
@@ -414,7 +477,7 @@ final class ChaoxingModel {
     }
 
     func openRoom(_ room: ChaoxingSeatRoom) async {
-        guard let activeSession = session else { return }
+        guard let activeSession = session, activeSession.authorizationToken.isValid() else { return }
         let targetKind = kind
         let targetDate = selectedDate
         roomGeneration += 1
@@ -425,6 +488,7 @@ final class ChaoxingModel {
         func isCurrent() -> Bool {
             requestGen == roomGeneration &&
                 session?.id == activeSession.id &&
+                activeSession.authorizationToken.isValid() &&
                 kind == targetKind &&
                 selectedDate == targetDate
         }
@@ -495,236 +559,21 @@ final class ChaoxingModel {
         }
     }
 
-    func searchSeats() async {
-        guard !querying else { return }
-        await queryUsedSeats()
+    func currentPendingScope(
+        accountRevision: Int? = nil,
+        kind: ChaoxingSeatKind? = nil,
+        date: String? = nil
+    ) -> ChaoxingPendingScope? {
+        guard let rev = accountRevision ?? session?.accountRevision else { return nil }
+        return ChaoxingPendingScope(
+            accountRevision: rev,
+            kind: kind ?? self.kind,
+            date: date ?? self.selectedDate
+        )
     }
 
-    func queryUsedSeats() async {
-        guard validInterval(), let detail, let start = selectedStart, let end = selectedEnd else {
-            invalidateQuery()
-            applyLegalTimes()
-            return
-        }
-        invalidateQuery()
-        querying = true
-        let key = currentKey()
-
-        do {
-            guard let activeSession = session, detail.hasCompleteSeats, !detail.closed else {
-                throw ChaoxingError.protocolError("座位集合不完整")
-            }
-            let used = try await client.usedSeatNums(
-                kind: key.kind,
-                cookieHeader: activeSession.cookieHeader,
-                roomId: detail.roomId,
-                startMinute: start,
-                endMinute: end,
-                date: key.date
-            )
-            let validNums = Set(detail.places.map(\.seatNum))
-            guard used.isSubset(of: validNums) else {
-                throw ChaoxingError.protocolError("座位集合已变化")
-            }
-            guard currentKey() == key else { return }
-            usedSeats = used
-            usedSeatsLoaded = true
-            querying = false
-        } catch is CancellationError {
-            return
-        } catch ChaoxingError.sessionExpired {
-            if currentKey() == key { expireSession() }
-        } catch {
-            if currentKey() == key {
-                querying = false
-                usedSeatsLoaded = false
-                detailError = "查询失败，请重试。"
-            }
-        }
-    }
-
-    func selectSeat(_ seatNum: String) {
-        guard hasSession,
-              !reserving,
-              !reservationSucceeded,
-              usedSeatsLoaded,
-              !querying,
-              let detail,
-              !detail.disabledSeatNums.contains(seatNum),
-              !usedSeats.contains(seatNum),
-              detail.places.contains(where: { $0.seatNum == seatNum }) else {
-            return
-        }
-        selectedSeat = selectedSeat == seatNum ? nil : seatNum
-        reservationMessage = nil
-        reservationUnknown = false
-        interactionRequired = false
-        selectedSeatUsedTimes = []
-        usedTimesError = nil
-        usedTimesGeneration += 1
-        if let target = selectedSeat {
-            Task { await loadUsedTimes(for: target, roomID: detail.roomId) }
-        }
-    }
-
-    func clearReservationMessage() {
-        reservationMessage = nil
-    }
-
-    func reserveSelected() async {
-        let key = currentKey()
-        guard let activeSession = session,
-              let roomDetail = detail,
-              let start = selectedStart,
-              let end = selectedEnd,
-              let seat = selectedSeat,
-              canConfirm(),
-              currentKey() == key else {
-            return
-        }
-
-        reserving = true
-        reservationMessage = nil
-        var postStarted = false
-
-        func selectionStillMatches() -> Bool {
-            currentKey() == key &&
-                selectedSeat == seat &&
-                validInterval()
-        }
-
-        do {
-            let freshDetail = try await client.seatRoomDetail(
-                kind: key.kind,
-                cookieHeader: activeSession.cookieHeader,
-                roomId: roomDetail.roomId,
-                date: key.date
-            )
-            guard selectionStillMatches(),
-                  canConfirmAfterPreflight(freshDetail, seatNum: seat) else {
-                if currentKey() == key {
-                    reserving = false
-                    selectedSeat = nil
-                    reservationMessage = "座位或时间规则已变化，请重新选择。"
-                }
-                return
-            }
-
-            let freshUsed = try await client.usedSeatNums(
-                kind: key.kind,
-                cookieHeader: activeSession.cookieHeader,
-                roomId: roomDetail.roomId,
-                startMinute: start,
-                endMinute: end,
-                date: key.date
-            )
-            guard selectionStillMatches() else {
-                if currentKey() == key { reserving = false }
-                return
-            }
-            let validNums = Set(freshDetail.places.map(\.seatNum))
-            guard freshUsed.isSubset(of: validNums) else {
-                throw ChaoxingError.protocolError("座位集合已变化")
-            }
-            if freshUsed.contains(seat) {
-                detail = freshDetail
-                usedSeats = freshUsed
-                reserving = false
-                selectedSeat = nil
-                reservationMessage = "座位状态已变化，请重新选择。"
-                return
-            }
-
-            detail = freshDetail
-            let outcome = try await client.submitReservation(
-                kind: key.kind,
-                cookieHeader: activeSession.cookieHeader,
-                roomId: roomDetail.roomId,
-                date: key.date,
-                startMinute: start,
-                endMinute: end,
-                seatNum: seat,
-                beforePost: { @MainActor in
-                    let ok = self.session?.id == activeSession.id &&
-                        self.currentKey() == key &&
-                        self.selectedSeat == seat &&
-                        self.validInterval()
-                    if ok { postStarted = true }
-                    return ok
-                }
-            )
-            guard currentKey() == key, selectedSeat == seat else { return }
-            reserving = false
-            switch outcome {
-            case .success:
-                reservationSucceeded = true
-                reservationUnknown = false
-                interactionRequired = false
-                reservationMessage = "预约成功，请按时到馆签到。"
-            case .rejected(let message):
-                reservationSucceeded = false
-                reservationUnknown = false
-                interactionRequired = false
-                reservationMessage = message
-            case .unknown(let message):
-                reservationUnknown = true
-                reservationSucceeded = false
-                interactionRequired = false
-                reservationMessage = message
-            case .interactionRequired(let message):
-                interactionRequired = true
-                reservationSucceeded = false
-                reservationUnknown = false
-                reservationMessage = message
-            }
-        } catch is CancellationError {
-            return
-        } catch ChaoxingError.sessionExpired {
-            if currentKey() == key { expireSession() }
-        } catch {
-            guard currentKey() == key else { return }
-            reserving = false
-            reservationUnknown = postStarted
-            reservationMessage = postStarted
-                ? ChaoxingSeatTimes.unknownSubmissionMessage
-                : "提交前检查失败，未提交，请重试。"
-        }
-    }
-
-    private func loadUsedTimes(for seatNum: String, roomID: Int) async {
-        guard let activeSession = session else { return }
-        let key = currentKey()
-        let gen = usedTimesGeneration
-        usedTimesBusy = true
-        usedTimesError = nil
-        do {
-            let intervals = try await client.usedTimes(
-                kind: key.kind,
-                cookieHeader: activeSession.cookieHeader,
-                roomId: roomID,
-                seatNum: seatNum,
-                date: key.date
-            )
-            guard gen == usedTimesGeneration,
-                  currentKey() == key,
-                  selectedSeat == seatNum else { return }
-            selectedSeatUsedTimes = intervals
-            usedTimesBusy = false
-        } catch is CancellationError {
-            return
-        } catch ChaoxingError.sessionExpired {
-            if gen == usedTimesGeneration && currentKey() == key { expireSession() }
-        } catch {
-            guard gen == usedTimesGeneration,
-                  currentKey() == key,
-                  selectedSeat == seatNum else { return }
-            usedTimesBusy = false
-            usedTimesError = "已占时段读取失败"
-        }
-    }
-
-    private func currentKey() -> QueryKey {
-        QueryKey(
+    func currentKey() -> ChaoxingQueryKey {
+        ChaoxingQueryKey(
             sessionID: session?.id,
             kind: kind,
             date: selectedDate,
@@ -734,6 +583,172 @@ final class ChaoxingModel {
             end: selectedEnd,
             queryGeneration: queryGeneration
         )
+    }
+
+    func invalidateQuery() {
+        queryGeneration += 1
+        usedTimesGeneration += 1
+        selectedSeat = nil
+        selectedSeatUsedTimes = []
+        usedTimesBusy = false
+        usedTimesError = nil
+        usedSeats = []
+        usedSeatsLoaded = false
+        querying = false
+        detailError = nil
+        reserving = false
+        reservationMessage = nil
+        reservationSucceeded = false
+        interactionRequired = false
+    }
+
+    func applyLegalTimes() {
+        guard let detail else { return }
+        let now = clock()
+        let starts = ChaoxingSeatTimes.startOptions(detail: detail, date: selectedDate, now: now)
+        let start = selectedStart.flatMap { starts.contains($0) ? $0 : nil } ?? starts.first
+        let ends = start.map { ChaoxingSeatTimes.endOptions(detail: detail, start: $0, date: selectedDate, now: now) } ?? []
+        selectedStart = start
+        selectedEnd = selectedEnd.flatMap { ends.contains($0) ? $0 : nil } ?? ends.first
+        timeUnavailableReason = ChaoxingSeatTimes.timeUnavailableReason(detail: detail, date: selectedDate, now: now)
+    }
+
+    func expireSession() {
+        loginGeneration &+= 1
+        session = nil
+        hasSession = false
+        authBusy = false
+        sessionExpired = true
+        authIssue = "超星会话已过期，请重新登录。"
+        roomsBusy = false
+        rooms = []
+        closeRoom()
+    }
+
+    func beginUsedSeatsQuery() {
+        querying = true
+    }
+
+    func finishUsedSeatsQuery(used: Set<String>) {
+        usedSeats = used
+        usedSeatsLoaded = true
+        querying = false
+    }
+
+    func failUsedSeatsQuery(message: String) {
+        querying = false
+        usedSeatsLoaded = false
+        detailError = message
+    }
+
+    func updateSelectedSeat(_ seatNum: String?) {
+        selectedSeat = seatNum
+        reservationMessage = nil
+        interactionRequired = false
+        selectedSeatUsedTimes = []
+        usedTimesError = nil
+        usedTimesGeneration += 1
+    }
+
+    func clearReservationMessage() {
+        reservationMessage = nil
+    }
+
+    func beginReservation() {
+        reserving = true
+        reservationMessage = nil
+        interactionRequired = false
+    }
+
+    func finishReservationRuleMismatch(message: String) {
+        reserving = false
+        selectedSeat = nil
+        reservationMessage = message
+    }
+
+    func finishReservationConflict(
+        updatedDetail: ChaoxingSeatRoomDetail,
+        updatedUsed: Set<String>,
+        message: String
+    ) {
+        detail = updatedDetail
+        usedSeats = updatedUsed
+        reserving = false
+        selectedSeat = nil
+        reservationMessage = message
+    }
+
+    func cancelReservationInProgress() {
+        reserving = false
+    }
+
+    func replaceDetailDuringReservation(_ freshDetail: ChaoxingSeatRoomDetail) {
+        detail = freshDetail
+    }
+
+    func applyReservationOutcome(
+        _ outcome: ChaoxingReservationResult,
+        scope: ChaoxingPendingScope,
+        pendingCandidate: ChaoxingPendingSubmission
+    ) {
+        reserving = false
+        switch outcome {
+        case .success:
+            pendingUnknownSubmissions.removeValue(forKey: scope)
+            reservationSucceeded = true
+            interactionRequired = false
+            reservationMessage = "预约成功，请按时到馆签到。"
+        case .rejected(let message):
+            reservationSucceeded = false
+            interactionRequired = false
+            reservationMessage = message
+        case .unknown(let message):
+            let entry = ChaoxingPendingSubmission(
+                roomId: pendingCandidate.roomId,
+                roomName: pendingCandidate.roomName,
+                seatNum: pendingCandidate.seatNum,
+                startMinute: pendingCandidate.startMinute,
+                endMinute: pendingCandidate.endMinute,
+                message: message
+            )
+            pendingUnknownSubmissions[scope] = entry
+            reservationSucceeded = false
+            interactionRequired = false
+            reservationMessage = message
+        case .interactionRequired(let message):
+            interactionRequired = true
+            reservationSucceeded = false
+            reservationMessage = message
+        }
+    }
+
+    func finishReservationFailure(
+        postStarted: Bool,
+        scope: ChaoxingPendingScope,
+        pendingCandidate: ChaoxingPendingSubmission
+    ) {
+        reserving = false
+        if postStarted {
+            pendingUnknownSubmissions[scope] = pendingCandidate
+            reservationMessage = pendingCandidate.message
+        } else {
+            reservationMessage = "提交前检查失败，未提交，请重试。"
+        }
+    }
+
+    func beginUsedTimesQuery() {
+        usedTimesBusy = true
+        usedTimesError = nil
+    }
+
+    func finishUsedTimesQuery(_ intervals: [ChaoxingTimeInterval]) {
+        selectedSeatUsedTimes = intervals
+        usedTimesBusy = false
+    }
+
+    func failUsedTimesQuery(message: String) {
+        usedTimesBusy = false
+        usedTimesError = message
     }
 
     private func resetDetailState() {
@@ -754,60 +769,7 @@ final class ChaoxingModel {
         reserving = false
         reservationMessage = nil
         reservationSucceeded = false
-        reservationUnknown = false
         interactionRequired = false
-    }
-
-    private func invalidateQuery() {
-        queryGeneration += 1
-        usedTimesGeneration += 1
-        selectedSeat = nil
-        selectedSeatUsedTimes = []
-        usedTimesBusy = false
-        usedTimesError = nil
-        usedSeats = []
-        usedSeatsLoaded = false
-        querying = false
-        detailError = nil
-        reserving = false
-        reservationMessage = nil
-        reservationSucceeded = false
-        reservationUnknown = false
-        interactionRequired = false
-    }
-
-    private func applyLegalTimes() {
-        guard let detail else { return }
-        let now = clock()
-        let starts = ChaoxingSeatTimes.startOptions(detail: detail, date: selectedDate, now: now)
-        let start = selectedStart.flatMap { starts.contains($0) ? $0 : nil } ?? starts.first
-        let ends = start.map { ChaoxingSeatTimes.endOptions(detail: detail, start: $0, date: selectedDate, now: now) } ?? []
-        selectedStart = start
-        selectedEnd = selectedEnd.flatMap { ends.contains($0) ? $0 : nil } ?? ends.first
-        timeUnavailableReason = ChaoxingSeatTimes.timeUnavailableReason(detail: detail, date: selectedDate, now: now)
-    }
-
-    private func canConfirmAfterPreflight(_ freshDetail: ChaoxingSeatRoomDetail, seatNum: String) -> Bool {
-        let now = clock()
-        guard let start = selectedStart, let end = selectedEnd,
-              ChaoxingSeatTimes.endOptions(detail: freshDetail, start: start, date: selectedDate, now: now).contains(end),
-              freshDetail.hasCompleteSeats,
-              !freshDetail.disabledSeatNums.contains(seatNum),
-              freshDetail.places.contains(where: { $0.seatNum == seatNum }) else {
-            return false
-        }
-        return true
-    }
-
-    private func expireSession() {
-        session = nil
-        hasSession = false
-        authBusy = false
-        sessionExpired = true
-        authIssue = "超星会话已过期，请重新登录。"
-        roomsBusy = false
-        rooms = []
-        closeRoom()
     }
 
     private func savedLoginMessage(_ issue: PocketIssue) -> String {

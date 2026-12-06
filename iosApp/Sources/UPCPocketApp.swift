@@ -35,18 +35,23 @@ struct UPCPocketApp: App {
         let gradesModel = GradesModel(snapshotStore: GradesSnapshotStore(), diagnostics: diagnosticsModel)
         let powerModel = PowerModel(diagnostics: diagnosticsModel)
         let targetStore = CurriculumTargetStore()
+        let coordinator = AccountCleanupCoordinator(
+            signOutChaoxing: { seat.signOut() },
+            clearCardBalance: { try await balance.clearForAccountChange() },
+            clearGrades: { try await gradesModel.clearForAccountChange() },
+            clearCurriculumTarget: { try targetStore.clearForAccountChange() },
+            clearWidgetBridge: {
+                try bridge.clearForAccountChange(
+                    showImported: UserDefaults.standard.bool(forKey: "timetable.showImported"),
+                    imported: importedStore,
+                    timetable: timetableModel,
+                    palette: appearanceModel.palette
+                )
+            },
+            clearDiagnostics: { try await diagnosticsModel.clearForAccountChange() }
+        )
         account.onAccountCleanup = {
-            seat.signOut()
-            try await balance.clearForAccountChange()
-            try await gradesModel.clearForAccountChange()
-            try targetStore.clearForAccountChange()
-            bridge.clearForAccountChange(
-                showImported: UserDefaults.standard.bool(forKey: "timetable.showImported"),
-                imported: importedStore,
-                timetable: timetableModel,
-                palette: appearanceModel.palette
-            )
-            diagnosticsModel.clearForAccountChange()
+            try await coordinator.run()
         }
         _diagnostics = State(initialValue: diagnosticsModel)
         _timetable = State(initialValue: timetableModel)
@@ -329,22 +334,16 @@ struct CampusRootView: View {
     }
 
     private func handleDeepLink(_ url: URL) {
-        guard url.scheme?.lowercased() == "upcpocket",
-              let host = url.host?.lowercased() else { return }
-        switch host {
-        case "timetable":
+        guard let link = CampusDeepLink.parse(url) else { return }
+        switch link {
+        case .timetable(let day):
             path = []
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            let requestedDay = components?.queryItems?.first(where: { $0.name == "day" })?.value
-            let day = (requestedDay.flatMap { CampusClock.date($0) != nil ? $0 : nil }) ?? CampusClock.day(.now)
             showTimetable(on: day)
-        case "account":
+        case .account:
             pendingCampusJump = nil
             timetable.clearLoginJump()
             destination = .home
             path = [.schoolAccount]
-        default:
-            break
         }
     }
 

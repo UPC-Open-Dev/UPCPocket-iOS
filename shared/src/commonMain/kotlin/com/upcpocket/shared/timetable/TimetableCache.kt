@@ -2,6 +2,8 @@ package com.upcpocket.shared.timetable
 
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.fail
+import com.upcpocket.shared.storage.protectLocalStorageDirectory
+import com.upcpocket.shared.storage.protectLocalStorageFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
@@ -46,10 +48,13 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
         val bytes = json.encodeToString(snapshot).encodeToByteArray()
         if (bytes.size > MAX_BYTES) fail(PocketError.STORAGE)
         SystemFileSystem.createDirectories(folder)
+        protectLocalStorageDirectory(folder)
         val pending = Path(folder, PENDING_FILE)
+        val target = Path(folder, CACHE_FILE)
         try {
             SystemFileSystem.sink(pending).buffered().use { it.write(bytes) }
-            commit { SystemFileSystem.atomicMove(pending, Path(folder, CACHE_FILE)) }
+            commit { SystemFileSystem.atomicMove(pending, target) }
+            protectLocalStorageFile(target)
         } catch (failure: Exception) {
             runCatching { SystemFileSystem.delete(pending, mustExist = false) }
             throw failure

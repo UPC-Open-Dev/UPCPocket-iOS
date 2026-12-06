@@ -8,6 +8,7 @@ local.properties
 DerivedData/
 xcuserdata/
 /iosApp/Frameworks/UPCPocketKit.xcframework/
+/iosApp/Frameworks/.upcpocketkit-stamp
 /iosApp/UPCPocket.xcodeproj/
 /iosApp/Info.plist
 /iosApp/Widgets/Info.plist

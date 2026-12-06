@@ -382,17 +382,38 @@ private struct ChaoxingRoomDetailView: View {
             StatePanel(title: "暂无可选时段", detail: reason, icon: "clock.badge.exclamationmark")
         }
 
-        if let statusMessage = model.reservationMessage {
+        if let pending = model.currentPendingUnknown {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("提交结果未知", systemImage: "info.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text("\(pending.roomName) · \(pending.seatNum) 号（\(ChaoxingSeatTimes.formatMinute(pending.startMinute))–\(ChaoxingSeatTimes.formatMinute(pending.endMinute))）：\(pending.message)")
+                        .font(.subheadline)
+                    HStack(spacing: 10) {
+                        Button("前往学校页面核对记录") {
+                            openOfficial(model.officialURL)
+                        }
+                        .pocketPrimaryButton()
+
+                        Button("已核对，解除锁定") {
+                            model.confirmCheckedOfficialRecord()
+                        }
+                        .pocketSecondaryButton()
+                    }
+                }
+            }
+        } else if let statusMessage = model.reservationMessage {
             PocketCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(
-                        model.reservationSucceeded ? "预约已提交" : (model.reservationUnknown ? "提交结果未知" : "预约状态"),
+                        model.reservationSucceeded ? "预约已提交" : "预约状态",
                         systemImage: model.reservationSucceeded ? "checkmark.circle.fill" : "info.circle.fill"
                     )
                     .font(.headline)
-                    .foregroundStyle(model.reservationSucceeded ? .green : (model.reservationUnknown || model.interactionRequired ? .orange : .red))
+                    .foregroundStyle(model.reservationSucceeded ? .green : (model.interactionRequired ? .orange : .red))
                     Text(statusMessage).font(.subheadline)
-                    if model.reservationSucceeded || model.reservationUnknown || model.interactionRequired {
+                    if model.reservationSucceeded || model.interactionRequired {
                         Button(model.interactionRequired ? "前往学校页面完成验证" : "前往学校页面核对记录") {
                             openOfficial(model.officialURL)
                         }

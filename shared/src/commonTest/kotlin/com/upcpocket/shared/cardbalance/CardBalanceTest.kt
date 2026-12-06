@@ -11,9 +11,11 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
+import kotlinx.io.readByteArray
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -167,18 +169,59 @@ class CardBalanceTest {
             assertEquals("26.00", saved.snapshot?.totalBalanceText)
             assertEquals(1, saved.history.size)
 
+            // Single-file atomic v2 store never writes raw studentId on disk.
+            val v2File = Path(dir, "card-balance-state-v2.json")
+            assertTrue(SystemFileSystem.exists(v2File))
+            assertFalse(SystemFileSystem.exists(Path(dir, "card-balance-v1.json")))
+            assertFalse(SystemFileSystem.exists(Path(dir, "card-balance-history-v1.json")))
+            val rawV2 = SystemFileSystem.source(v2File).buffered().use { it.readByteArray().decodeToString() }
+            assertFalse(rawV2.contains("12345678"), "Raw studentId must not be persisted on disk")
+            assertTrue(rawV2.contains(cardBalanceOwnerDigest("v1", "12345678")))
+
             val reloaded = store.read("v1", "12345678")
             assertEquals("26.00", reloaded.snapshot?.totalBalanceText)
             assertEquals(1, reloaded.history.size)
 
-            val isolated = store.read("v2", "12345678")
-            assertNull(isolated.snapshot)
-            assertTrue(isolated.history.isEmpty())
+            val wrongVersion = store.read("v2", "12345678")
+            assertNull(wrongVersion.snapshot)
+            assertTrue(wrongVersion.history.isEmpty())
+
+            val wrongStudent = store.read("v1", "87654321")
+            assertNull(wrongStudent.snapshot)
+            assertTrue(wrongStudent.history.isEmpty())
 
             store.clear()
+            assertFalse(SystemFileSystem.exists(v2File))
             val afterClear = store.read("v1", "12345678")
             assertNull(afterClear.snapshot)
             assertTrue(afterClear.history.isEmpty())
+        } finally {
+            runCatching { store.clear() }
+            runCatching { SystemFileSystem.delete(dir, mustExist = false) }
+        }
+    }
+
+    @Test fun fileStoreMigratesLegacyV1AndCleansOldFiles() = runTest {
+        val dir = Path(SystemTemporaryDirectory, "upcpocket-cardbalance-v1-${Random.nextInt(100000, 999999)}")
+        val store = FileCardBalanceStore(dir)
+        try {
+            SystemFileSystem.createDirectories(dir)
+            val legacySnapshot = """{"format":"upcpocket.card-balance","version":1,"accountVersion":"v1","studentId":"12345678","balanceCents":1500,"transitionCents":200,"fetchedAtEpochMillis":1000000000}"""
+            val legacyHistory = """{"format":"upcpocket.card-balance.history","version":1,"accountVersion":"v1","studentId":"12345678","samples":[{"fetchedAtEpochMillis":1000000000,"balanceCents":1500,"transitionCents":200}]}"""
+            val legacySnapshotPath = Path(dir, "card-balance-v1.json")
+            val legacyHistoryPath = Path(dir, "card-balance-history-v1.json")
+            SystemFileSystem.sink(legacySnapshotPath).buffered().use { it.write(legacySnapshot.encodeToByteArray()) }
+            SystemFileSystem.sink(legacyHistoryPath).buffered().use { it.write(legacyHistory.encodeToByteArray()) }
+
+            val migratedRead = store.read("v1", "12345678")
+            assertEquals("17.00", migratedRead.snapshot?.totalBalanceText)
+            assertEquals(1, migratedRead.history.size)
+
+            val saved = store.save(CardBalanceSnapshot("v1", "12345678", 1800L, 100L, 1_003_600_000L))
+            assertEquals(2, saved.history.size)
+            assertTrue(SystemFileSystem.exists(Path(dir, "card-balance-state-v2.json")))
+            assertFalse(SystemFileSystem.exists(legacySnapshotPath))
+            assertFalse(SystemFileSystem.exists(legacyHistoryPath))
         } finally {
             runCatching { store.clear() }
             runCatching { SystemFileSystem.delete(dir, mustExist = false) }
