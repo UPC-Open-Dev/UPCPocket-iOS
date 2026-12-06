@@ -1,0 +1,181 @@
+import Foundation
+
+enum ClassroomPeriodGroup: String, CaseIterable, Identifiable {
+    case morning
+    case afternoon
+    case evening
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .morning: "上午"
+        case .afternoon: "下午"
+        case .evening: "晚上"
+        }
+    }
+
+    var periods: Set<Int> {
+        switch self {
+        case .morning: [1, 2, 3, 4, 5]
+        case .afternoon: [6, 7, 8, 9]
+        case .evening: [10, 11, 12, 13]
+        }
+    }
+
+    var rangeLabel: String {
+        let minPeriod = periods.min() ?? 1
+        let maxPeriod = periods.max() ?? 1
+        return "\(minPeriod)–\(maxPeriod)"
+    }
+}
+
+enum ClassroomQueryMode: Equatable {
+    case preset
+    case custom
+}
+
+enum ClassroomGroupSelectionState: Equatable {
+    case none
+    case partial
+    case all
+}
+
+enum ZhuoyueWingFilter: String, CaseIterable, Identifiable {
+    case all
+    case a
+    case b
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .all: "全部"
+        case .a: "卓越 A"
+        case .b: "卓越 B"
+        }
+    }
+
+    private var wingLetter: String? {
+        switch self {
+        case .all: nil
+        case .a: "A"
+        case .b: "B"
+        }
+    }
+
+    func matches(_ room: AvailableClassroom) -> Bool {
+        guard let wingLetter else { return true }
+        guard room.building == "卓越教学楼" else { return false }
+        let trimmed = room.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.range(of: "^卓越\\s*\(wingLetter)\\s*\\d", options: .regularExpression) != nil
+    }
+}
+
+struct BuildingRoomGroup: Identifiable, Equatable {
+    var id: String { building }
+    let building: String
+    let rooms: [AvailableClassroom]
+    let freeCount: Int
+    let totalCount: Int
+}
+
+enum ClassroomPresentation {
+    static func groupSelectionState(
+        selected: Set<Int>,
+        group: ClassroomPeriodGroup
+    ) -> ClassroomGroupSelectionState {
+        let count = group.periods.filter { selected.contains($0) }.count
+        if count == 0 { return .none }
+        if count == group.periods.count { return .all }
+        return .partial
+    }
+
+    static func toggleGroup(
+        selected: Set<Int>,
+        group: ClassroomPeriodGroup
+    ) -> Set<Int> {
+        if groupSelectionState(selected: selected, group: group) == .all {
+            return selected.subtracting(group.periods)
+        }
+        return selected.union(group.periods)
+    }
+
+    static func formatPeriods(_ periods: Set<Int>) -> String {
+        let sorted = periods.filter { (1...13).contains($0) }.sorted()
+        guard let first = sorted.first else { return "" }
+        var ranges: [ClosedRange<Int>] = []
+        var start = first
+        var previous = first
+        for value in sorted.dropFirst() {
+            if value == previous + 1 {
+                previous = value
+            } else {
+                ranges.append(start...previous)
+                start = value
+                previous = value
+            }
+        }
+        ranges.append(start...previous)
+        return ranges.map { range in
+            range.lowerBound == range.upperBound ? "\(range.lowerBound)" : "\(range.lowerBound)–\(range.upperBound)"
+        }.joined(separator: "、")
+    }
+
+    static func filterZhuoyueWing(
+        _ result: ClassroomAvailability,
+        campus: CampusChoice,
+        filter: ZhuoyueWingFilter
+    ) -> ClassroomAvailability {
+        guard campus == .guzhenkou, filter != .all else { return result }
+        return ClassroomAvailability(
+            buildings: result.buildings,
+            rooms: result.rooms.filter(filter.matches),
+            fetchedAt: result.fetchedAt,
+            query: result.query
+        )
+    }
+
+    static func displayGroups(
+        for rooms: [AvailableClassroom],
+        onlyAvailable: Bool
+    ) -> [BuildingRoomGroup] {
+        var order: [String] = []
+        var buckets: [String: [AvailableClassroom]] = [:]
+        for room in rooms {
+            if buckets[room.building] == nil {
+                order.append(room.building)
+                buckets[room.building] = []
+            }
+            buckets[room.building]?.append(room)
+        }
+        return order.compactMap { building in
+            let allRooms = buckets[building] ?? []
+            let shown = onlyAvailable ? allRooms.filter(\.available) : allRooms
+            guard !shown.isEmpty else { return nil }
+            return BuildingRoomGroup(
+                building: building,
+                rooms: shown,
+                freeCount: allRooms.filter(\.available).count,
+                totalCount: allRooms.count
+            )
+        }
+    }
+
+    static func shanghaiClockTimestamp(_ date: Date) -> String {
+        let parts = CampusClock.calendar.dateComponents([.month, .day, .hour, .minute, .second], from: date)
+        return String(
+            format: "%02d-%02d %02d:%02d:%02d",
+            parts.month ?? 0,
+            parts.day ?? 0,
+            parts.hour ?? 0,
+            parts.minute ?? 0,
+            parts.second ?? 0
+        )
+    }
+
+    static func datePillLabel(for day: String) -> String {
+        let weekday = CampusClock.weekday(day)
+        return weekday.isEmpty ? day : "\(day) \(weekday)"
+    }
+}

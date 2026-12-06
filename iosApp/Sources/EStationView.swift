@@ -189,20 +189,20 @@ private struct EStationScreen: View {
                     personalModel.invalidate()
                     openOfficial(catalogModel.officialURL)
                 }
-                .buttonStyle(.bordered)
+                .pocketSecondaryButton()
 
                 if personalModel.phase == .authorized && personalModel.canPresent {
                     Button("结束授权", role: .destructive) {
                         personalModel.invalidate()
                     }
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton(tint: .red)
                 } else if personalModel.canUseAccount && personalModel.phase == .signedOut {
                     Button(personalModel.presentedIssue != nil ? "重试登录" : "登录") {
                         let targetSection = tab.personalSection ?? .pending
                         personalModel.selectSection(targetSection)
                         Task { await personalModel.begin() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .pocketPrimaryButton()
                     .disabled(isPersonalBusy)
                 }
             }
@@ -226,7 +226,7 @@ private struct EStationScreen: View {
                 .submitLabel(.search)
                 .onSubmit { catalogModel.search(query) }
             Button("搜索") { catalogModel.search(query) }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(catalogModel.loading)
         }
         if catalogModel.loading {

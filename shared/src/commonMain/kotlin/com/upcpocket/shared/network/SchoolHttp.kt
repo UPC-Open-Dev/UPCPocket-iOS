@@ -240,6 +240,7 @@ internal class SchoolHttp(private val client: HttpClient) {
             header(HttpHeaders.CacheControl, "no-store")
             if (cookie != null) header(HttpHeaders.Cookie, cookie)
             if (form != null) {
+                // Public Synjones H5 OAuth client id/secret ("mobile_service_platform") retained only for compatibility-only CardHistoryRepository.
                 header(HttpHeaders.Authorization, "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0")
                 header("synAccessSource", "h5")
                 header(HttpHeaders.Origin, CARD_ORIGIN)

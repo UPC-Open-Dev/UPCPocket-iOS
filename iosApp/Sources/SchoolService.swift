@@ -124,9 +124,21 @@ struct SchoolKitService: TimetableService, ClassroomService {
             periods: filters.periods.sorted().map { KotlinInt(int: Int32($0)) }
         )
         return await read({ try await UpcPocket.shared.classrooms.query(query: query) }) { result in
-            ClassroomAvailability(buildings: result.buildings, rooms: result.availableRooms.map {
-                AvailableClassroom(id: $0.code, name: $0.name, building: $0.building, capacity: $0.capacity.map { Int($0.intValue) })
-            })
+            ClassroomAvailability(
+                buildings: result.buildings,
+                rooms: result.rooms.map {
+                    AvailableClassroom(
+                        id: $0.code,
+                        name: $0.name,
+                        building: $0.building,
+                        capacity: $0.capacity.map { Int($0.intValue) },
+                        available: $0.available,
+                        campus: filters.campus.schoolLabel
+                    )
+                },
+                fetchedAt: Date(timeIntervalSince1970: Double(result.fetchedAtEpochMillis) / 1000),
+                query: filters
+            )
         }
     }
 

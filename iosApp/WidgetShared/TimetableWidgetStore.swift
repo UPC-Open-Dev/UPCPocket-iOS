@@ -63,9 +63,17 @@ final class TimetableWidgetStore {
         }
     }
 
-    func clear() {
-        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        try? FileManager.default.removeItem(at: fileURL)
+    @discardableResult
+    func clear() -> Bool {
+        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else {
+            return true
+        }
+        do {
+            try FileManager.default.removeItem(at: fileURL)
+            return true
+        } catch {
+            return false
+        }
     }
 
     static func reloadAllTimetableWidgets() {

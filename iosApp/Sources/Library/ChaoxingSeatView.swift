@@ -184,9 +184,7 @@ struct ChaoxingSeatView: View {
                         Button("\(prefix) \(ChaoxingSeatTimes.shortDate(date))") {
                             model.selectDate(date)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(selected ? .blue : .secondary.opacity(0.25))
-                        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
                         .disabled(model.roomsBusy)
                     }
                     Spacer()
@@ -213,7 +211,7 @@ struct ChaoxingSeatView: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .pocketPrimaryButton()
                     .disabled(model.authBusy || account.isChanging)
                 } else {
                     Text("尚未保存学校账号；可先前往“设置 → 学校账号”保存后再自动登录。")
@@ -226,13 +224,13 @@ struct ChaoxingSeatView: View {
                         Button("网页登录") {
                             model.beginWebLogin(account: account)
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                         .disabled(model.authBusy || account.isChanging)
                     }
                     Button("打开学校页面") {
                         openOfficial(model.officialURL)
                     }
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton()
                 }
 
                 if let issue = model.authIssue {
@@ -384,21 +382,42 @@ private struct ChaoxingRoomDetailView: View {
             StatePanel(title: "暂无可选时段", detail: reason, icon: "clock.badge.exclamationmark")
         }
 
-        if let statusMessage = model.reservationMessage {
+        if let pending = model.currentPendingUnknown {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("提交结果未知", systemImage: "info.circle.fill")
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text("\(pending.roomName) · \(pending.seatNum) 号（\(ChaoxingSeatTimes.formatMinute(pending.startMinute))–\(ChaoxingSeatTimes.formatMinute(pending.endMinute))）：\(pending.message)")
+                        .font(.subheadline)
+                    HStack(spacing: 10) {
+                        Button("前往学校页面核对记录") {
+                            openOfficial(model.officialURL)
+                        }
+                        .pocketPrimaryButton()
+
+                        Button("已核对，解除锁定") {
+                            model.confirmCheckedOfficialRecord()
+                        }
+                        .pocketSecondaryButton()
+                    }
+                }
+            }
+        } else if let statusMessage = model.reservationMessage {
             PocketCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(
-                        model.reservationSucceeded ? "预约已提交" : (model.reservationUnknown ? "提交结果未知" : "预约状态"),
+                        model.reservationSucceeded ? "预约已提交" : "预约状态",
                         systemImage: model.reservationSucceeded ? "checkmark.circle.fill" : "info.circle.fill"
                     )
                     .font(.headline)
-                    .foregroundStyle(model.reservationSucceeded ? .green : (model.reservationUnknown || model.interactionRequired ? .orange : .red))
+                    .foregroundStyle(model.reservationSucceeded ? .green : (model.interactionRequired ? .orange : .red))
                     Text(statusMessage).font(.subheadline)
-                    if model.reservationSucceeded || model.reservationUnknown || model.interactionRequired {
+                    if model.reservationSucceeded || model.interactionRequired {
                         Button(model.interactionRequired ? "前往学校页面完成验证" : "前往学校页面核对记录") {
                             openOfficial(model.officialURL)
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                     }
                 }
             }
@@ -478,7 +497,7 @@ private struct ChaoxingRoomDetailView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(!model.validInterval() || model.querying || model.reserving)
             }
         }
@@ -620,7 +639,7 @@ private struct ChaoxingRoomDetailView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(!openOfficialOnly && !model.canConfirm())
                 .accessibilityHint("确认并在选定时间提交超星预约")
                 if !detail.hasCompleteSeats {
@@ -688,7 +707,7 @@ private struct ChaoxingSeatCanvas: View {
                     Button("还原") { zoom = 1; pan = .zero }
                         .font(.caption)
                 }
-                .buttonStyle(.bordered)
+                .pocketSecondaryButton()
 
                 GeometryReader { proxy in
                     let viewport = proxy.size

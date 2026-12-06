@@ -6,6 +6,7 @@ struct HomeView: View {
     @Environment(\.homePreferences) private var homePreferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let timetable: TimetableModel
     let imported: ImportedTimetableStore
     @AppStorage("timetable.showImported") private var showImported = false
@@ -128,7 +129,7 @@ struct HomeView: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .modifier(PocketSurface(shape: Capsule(), fallback: .card, usesGlass: true))
+                        .modifier(PocketSurface(shape: Capsule(), role: .control, fallback: .card, usesGlass: true))
                         .onAppear { draggingModule = module }
                 }
                 .dropDestination(for: String.self) { items, _ in
@@ -167,7 +168,7 @@ struct HomeView: View {
                     .font(.caption.weight(.semibold))
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.bordered)
+            .pocketSecondaryButton()
             .disabled(idx == nil || idx == 0)
             .accessibilityLabel("上移\(module.label)")
 
@@ -181,7 +182,7 @@ struct HomeView: View {
                     .font(.caption.weight(.semibold))
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.bordered)
+            .pocketSecondaryButton()
             .disabled(idx == nil || idx == visible.count - 1)
             .accessibilityLabel("下移\(module.label)")
         }
@@ -263,6 +264,7 @@ struct HomeView: View {
         .padding(.top, topInset)
         .frame(maxWidth: .infinity, minHeight: (showIllustration ? 172 : 122) + topInset, alignment: .leading)
         .background {
+            let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
             if showIllustration {
                 GeometryReader { geometry in
                     Image("banner_upc_\(campus.rawValue)_\(night ? "night" : "day")")
@@ -283,15 +285,21 @@ struct HomeView: View {
                             .frame(height: topInset + 20)
                     }
                 }
-                .overlay {
-                    LinearGradient(stops: [.init(color: .clear, location: 0.56),
-                                           .init(color: PocketStyle.background, location: 1)],
-                                   startPoint: .top, endPoint: .bottom)
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.74),
+                            .init(color: .clear, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             } else {
                 LinearGradient(
                     colors: [
-                        appearance.resolvedAccentColor.opacity(scheme == .dark ? 0.20 : 0.10),
+                        appearance.resolvedAccentColor.opacity(scheme == .dark ? (transparent ? 0.24 : 0.16) : (transparent ? 0.14 : 0.08)),
                         .clear,
                     ],
                     startPoint: .top,
@@ -301,31 +309,42 @@ struct HomeView: View {
         }
         .clipped()
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 8) {
-                if homePreferences.moduleReorderEnabled && homePreferences.visibleModules.count > 1 {
-                    Button {
-                        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                            isReorderingModules.toggle()
-                        }
-                        PocketHaptics.selection()
-                    } label: {
-                        Image(systemName: isReorderingModules ? "checkmark" : "arrow.up.arrow.down")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(isReorderingModules ? Color.white : Color.primary)
-                            .frame(width: 44, height: 48)
-                            .background(
-                                isReorderingModules ? appearance.resolvedSelectionColor : PocketStyle.card,
-                                in: Capsule()
-                            )
-                            .overlay { Capsule().strokeBorder(Color.primary.opacity(0.07)) }
+            let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+            let nightGlassForeground: Color? = (showIllustration && night && transparent) ? .white : nil
+            heroControls(transparent: transparent, nightGlassForeground: nightGlassForeground)
+                .padding(.horizontal, 20)
+                .padding(.top, topInset + 8)
+        }
+    }
+
+    @ViewBuilder
+    private func heroControls(transparent: Bool, nightGlassForeground: Color?) -> some View {
+        let buttons = HStack(spacing: 10) {
+            if homePreferences.moduleReorderEnabled && homePreferences.visibleModules.count > 1 {
+                CampusIconButton(
+                    icon: isReorderingModules ? "checkmark" : "arrow.up.arrow.down",
+                    label: isReorderingModules ? "完成首页排序" : "调整首页模块顺序",
+                    tinted: isReorderingModules
+                        ? appearance.resolvedSelectionColor.opacity(transparent ? 0.78 : 1.0)
+                        : nil,
+                    foreground: isReorderingModules ? .white : nightGlassForeground
+                ) {
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        isReorderingModules.toggle()
                     }
-                    .buttonStyle(PocketPressButtonStyle(pressedScale: 0.94))
-                    .accessibilityLabel(isReorderingModules ? "完成首页排序" : "调整首页模块顺序")
                 }
-                CampusIconButton(icon: "gearshape", label: "设置", action: openSettings)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, topInset + 8)
+            CampusIconButton(
+                icon: "gearshape",
+                label: "设置",
+                foreground: nightGlassForeground,
+                action: openSettings
+            )
+        }
+        if #available(iOS 26.0, *), transparent {
+            GlassEffectContainer(spacing: 10) { buttons }
+        } else {
+            buttons
         }
     }
 

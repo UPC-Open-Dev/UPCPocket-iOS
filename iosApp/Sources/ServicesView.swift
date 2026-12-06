@@ -119,6 +119,8 @@ final class ServiceDirectory {
 struct ServicesView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var searchFocused: Bool
     let directory: ServiceDirectory
     let open: (CampusService) -> Void
@@ -202,13 +204,19 @@ struct ServicesView: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
-        .modifier(PocketSurface(shape: Capsule(), fallback: .card, usesGlass: false))
-        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.07)) }
+        .modifier(PocketSurface(shape: Capsule(), role: .control, fallback: .card, interactive: true, usesGlass: true))
     }
 
     private func filterButton(_ item: ServiceCategory) -> some View {
         let selected = category == item
         let accent = appearance.resolvedAccentColor
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        let shape = RoundedRectangle(cornerRadius: 14)
+        let chipTint: Color? = if transparent {
+            selected ? accent.opacity(scheme == .dark ? 0.34 : 0.24) : nil
+        } else {
+            selected ? accent.opacity(scheme == .dark ? 0.24 : 0.16) : PocketStyle.card
+        }
         return Button {
             PocketHaptics.selection()
             PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
@@ -221,9 +229,35 @@ struct ServicesView: View {
                 .foregroundStyle(selected ? accent : Color.primary)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 42)
-                .background(selected ? accent.opacity(0.19) : PocketStyle.card,
-                            in: RoundedRectangle(cornerRadius: 14))
-                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.primary.opacity(0.09)) }
+                .modifier(PocketSurface(
+                    shape: shape,
+                    role: .control,
+                    tint: chipTint,
+                    interactive: true,
+                    usesGlass: true,
+                    showsBorder: false
+                ))
+                .overlay {
+                    if transparent {
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    selected ? accent.opacity(0.75) : Color.white.opacity(scheme == .dark ? 0.36 : 0.84),
+                                    Color.white.opacity(scheme == .dark ? 0.08 : 0.16),
+                                    (selected ? accent : Color.primary).opacity(selected ? 0.40 : 0.10),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: selected ? 1.0 : 0.85
+                        )
+                    } else {
+                        shape.strokeBorder(
+                            selected ? accent.opacity(0.60) : Color.primary.opacity(0.10),
+                            lineWidth: selected ? 1.0 : 0.75
+                        )
+                    }
+                }
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -268,6 +302,8 @@ struct LearningPlatformsView: View {
 
 private struct CampusServiceRow: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var textSize
     let service: CampusService
     let directory: ServiceDirectory
@@ -276,6 +312,7 @@ private struct CampusServiceRow: View {
     var body: some View {
         let pinned = directory.isPinned(service)
         let accent = appearance.resolvedAccentColor
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
         let shape = RoundedRectangle(cornerRadius: 22)
         HStack(spacing: 6) {
             Button {
@@ -312,8 +349,16 @@ private struct CampusServiceRow: View {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(pinned ? accent : Color.secondary)
-                        .frame(width: 46, height: 46)
-                        .background(Color.primary.opacity(pinned ? 0.11 : 0.05), in: Circle())
+                        .frame(width: 44, height: 44)
+                        .modifier(PocketSurface(
+                            shape: Circle(),
+                            role: .control,
+                            tint: pinned
+                                ? accent.opacity(transparent ? 0.22 : 0.14)
+                                : (transparent ? nil : Color.primary.opacity(0.06)),
+                            interactive: true,
+                            usesGlass: true
+                        ))
                         .contentShape(Circle())
                 }
                 .buttonStyle(PocketPressButtonStyle(pressedScale: 0.92))
@@ -322,8 +367,13 @@ private struct CampusServiceRow: View {
             }
         }
         .padding(.trailing, 8)
-        .modifier(PocketSurface(shape: shape, fallback: .card, usesGlass: false))
-        .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
+        .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: true))
+        .shadow(
+            color: .black.opacity(transparent ? (scheme == .dark ? 0.18 : 0.06) : (scheme == .dark ? 0.14 : 0.04)),
+            radius: transparent ? 10 : 4,
+            x: 0,
+            y: transparent ? 4 : 1
+        )
     }
 }
 

@@ -110,7 +110,7 @@ struct DirectoryView: View {
                             Button { UIPasteboard.general.string = phone.number } label: {
                                 Label("复制", systemImage: "doc.on.doc")
                             }
-                        }.buttonStyle(.bordered)
+                        }.pocketSecondaryButton()
                     }
                 }
                 if !office.checkedOn.isEmpty {

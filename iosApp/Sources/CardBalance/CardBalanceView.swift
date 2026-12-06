@@ -183,11 +183,11 @@ struct CardBalanceView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .pocketPrimaryButton()
             .disabled(model.busy || model.refreshing || account.isChanging)
 
             Button("校园卡官网", action: openOfficial)
-                .buttonStyle(.bordered)
+                .pocketSecondaryButton()
         }
     }
 
@@ -197,9 +197,9 @@ struct CardBalanceView: View {
             Text(detail).font(.subheadline).foregroundStyle(.secondary)
             HStack(spacing: 10) {
                 Button("前往学校账号设置", action: openAccount)
-                    .buttonStyle(.borderedProminent)
+                    .pocketPrimaryButton()
                 Button("校园卡官网", action: openOfficial)
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton()
             }
         }
     }

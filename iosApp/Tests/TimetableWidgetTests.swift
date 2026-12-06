@@ -22,9 +22,30 @@ final class TimetableWidgetTests: XCTestCase {
         try oversized.write(to: fileURL)
         XCTAssertNil(store.load())
 
-        store.clear()
+        XCTAssertTrue(store.clear())
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
         XCTAssertNil(store.load())
+    }
+
+    func testWidgetStoreClearReturnsFalseWhenDirectoryIsReadOnly() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("widget-readonly-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let fileURL = dir.appendingPathComponent("timetable-widget-v1.json")
+        let store = TimetableWidgetStore(fileURL: fileURL)
+        XCTAssertTrue(store.save(samplePayload()))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        XCTAssertFalse(store.clear())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        XCTAssertTrue(store.clear())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
     }
 
     func testTodayPresentationResolvesInProgressUpcomingUnknownEndedEmptyAndStates() throws {
@@ -172,11 +193,106 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "导入物理")
 
         // Account cleanup clears campus snapshot while leaving imported intact if showImported == true
-        bridge.clearForAccountChange(showImported: true, imported: imported, timetable: timetable, palette: .classic, now: now)
+        XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, imported: imported, timetable: timetable, palette: .classic, now: now))
         XCTAssertEqual(reloadCount, 2)
-        bridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now)
+        XCTAssertTrue(try bridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now))
         XCTAssertEqual(reloadCount, 3)
         XCTAssertEqual(store.load()?.status, .noAccount)
+    }
+
+    func testBridgeDiscardsStaleAsyncSyncAfterAccountClearAndRetriesAfterSaveFailure() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-race-\(UUID().uuidString)", isDirectory: true)
+        let roDir = dir.appendingPathComponent("locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: roDir, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: roDir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+
+        let widgetFile = dir.appendingPathComponent("widget.json")
+        let importDir = dir.appendingPathComponent("imports")
+        let defaults = UserDefaults(suiteName: "TimetableWidgetTests.Race.\(UUID().uuidString)")!
+        defer { defaults.removePersistentDomain(forName: "TimetableWidgetTests.Race.\(UUID().uuidString)") }
+
+        let now = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 500))
+        let service = WidgetStubTimetableService(day: "2026-09-01")
+        let timetable = TimetableModel(service: service, defaults: defaults, now: { now })
+        await timetable.reloadCache()
+        let imported = ImportedTimetableStore(directory: importDir)
+        let vault = WidgetAccountVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u1", password: "p1"), version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+
+        var reloadCount = 0
+        let store = TimetableWidgetStore(fileURL: widgetFile)
+        let bridge = TimetableWidgetBridge(store: store) { reloadCount += 1 }
+
+        // Suspend an in-flight sync inside buildPayload while account change clears widget snapshot.
+        let entered = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        var triggered = false
+        service.onCachedWeekOnDay = {
+            if !triggered {
+                triggered = true
+                entered.continuation.finish()
+                for await _ in release.stream {}
+            }
+        }
+
+        let syncTask = Task {
+            await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        }
+        for await _ in entered.stream {}
+
+        vault.record = nil
+        account.restore()
+        _ = try bridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now)
+        XCTAssertEqual(store.load()?.status, .noAccount)
+
+        release.continuation.finish()
+        await syncTask.value
+
+        // Late sync payload must NOT overwrite .noAccount written during cleanup!
+        XCTAssertEqual(store.load()?.status, .noAccount)
+
+        // Save failure must NOT cache lastSyncedContent so retry succeeds once writable.
+        let nestedFile = roDir.appendingPathComponent("sub/widget.json")
+        let failingStore = TimetableWidgetStore(fileURL: nestedFile)
+        var lockedReloads = 0
+        let retryBridge = TimetableWidgetBridge(store: failingStore) { lockedReloads += 1 }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: roDir.path)
+
+        await retryBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        XCTAssertEqual(lockedReloads, 0)
+        XCTAssertNil(failingStore.load())
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: roDir.path)
+        await retryBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        XCTAssertEqual(lockedReloads, 1)
+        XCTAssertNotNil(failingStore.load())
+
+        // Failed clearForAccountChange throws SchoolAccountError.cleanup, latches cleanupPending, and recovers later.
+        let lockableFile = roDir.appendingPathComponent("widget-lockable.json")
+        let lockableStore = TimetableWidgetStore(fileURL: lockableFile)
+        let pendingBridge = TimetableWidgetBridge(store: lockableStore) {}
+        XCTAssertTrue(lockableStore.save(samplePayload()))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: roDir.path)
+
+        do {
+            try pendingBridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now)
+            XCTFail("Expected cleanup error")
+        } catch SchoolAccountError.cleanup {
+            XCTAssertTrue(pendingBridge.cleanupPending)
+        }
+
+        // Subsequent sync skips while clear remains blocked, then recovers once writable.
+        await pendingBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .classic, now: now)
+        XCTAssertTrue(pendingBridge.cleanupPending)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: roDir.path)
+        await pendingBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .classic, now: now)
+        XCTAssertFalse(pendingBridge.cleanupPending)
     }
 
     private func samplePayload() -> TimetableWidgetPayload {
@@ -265,6 +381,7 @@ private final class WidgetAccountVault: SchoolAccountVault {
 private final class WidgetStubTimetableService: TimetableService {
     let day: String
     let termID = TermID(year: "2026-2027", term: "1")
+    var onCachedWeekOnDay: (() async -> Void)?
     init(day: String) { self.day = day }
 
     func cachedIndex() async -> Result<SchoolIndex, PocketIssue> {
@@ -277,6 +394,7 @@ private final class WidgetStubTimetableService: TimetableService {
     }
 
     func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> {
+        if let onCachedWeekOnDay { await onCachedWeekOnDay() }
         guard day >= "2026-08-31", day <= "2026-09-06" else { return .failure(.cacheMissing) }
         return .success(makeWeek())
     }

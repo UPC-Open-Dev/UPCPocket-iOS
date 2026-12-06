@@ -43,12 +43,12 @@ struct CurriculumView: View {
                                     if let target = curriculumTarget.target,
                                        let entry = catalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId) {
                                         Button("查看目标方案") { selectedTargetEntry = entry }
-                                            .buttonStyle(.bordered)
+                                            .pocketSecondaryButton()
                                     }
                                     Button("清除目标", role: .destructive) {
                                         try? curriculumTarget.clear()
                                     }
-                                    .buttonStyle(.bordered)
+                                    .pocketSecondaryButton(tint: .red)
                                 }
                             }
                         }
@@ -252,7 +252,7 @@ private struct CurriculumMajorView: View {
                                 Text(dir.name)
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                     }
                 }
                 HStack(spacing: 12) {
@@ -272,7 +272,7 @@ private struct CurriculumMajorView: View {
                             saveFailed = true
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .pocketPrimaryButton()
                     .disabled(account.isChanging)
                     if isCurrent {
                         Button("清除目标", role: .destructive) {
@@ -280,7 +280,7 @@ private struct CurriculumMajorView: View {
                             saveSucceeded = false
                             saveFailed = false
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton(tint: .red)
                     }
                 }
                 if saveFailed {

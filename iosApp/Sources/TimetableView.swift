@@ -160,7 +160,7 @@ struct TimetableView: View {
                 HStack {
                     Text("个人日程").font(.headline)
                     Spacer()
-                    Button("新增") { editor = PlannerEditorState(day: day) }.buttonStyle(.bordered)
+                    Button("新增") { editor = PlannerEditorState(day: day) }.pocketSecondaryButton()
                 }
                 HStack {
                     CampusIconButton(icon: "chevron.left", label: "前一天") { moveAgenda(-1, from: day) }

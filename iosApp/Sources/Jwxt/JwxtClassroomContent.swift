@@ -49,6 +49,7 @@ struct JwxtClassroomContent: View {
                                 )
                                 Task { await model.queryClassroom(query) }
                             }
+                            .pocketPrimaryButton()
                         }
                         .onChange(of: options.campus) { _, _ in building = "" }
                         .onChange(of: options.maxSections) { _, max in
@@ -58,6 +59,7 @@ struct JwxtClassroomContent: View {
                     }
                 } else if !model.busy {
                     Button("重新读取教室查询选项") { Task { await model.loadClassroom() } }
+                        .pocketSecondaryButton()
                 }
                 if let page = model.visibleClassroomGrid {
                     JwxtAcademicResults(page: page)

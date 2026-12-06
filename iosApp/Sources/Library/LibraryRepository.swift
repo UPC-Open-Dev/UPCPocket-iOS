@@ -311,13 +311,7 @@ struct LibraryRepository {
         let pageNumber = String(page)
         let body = try await request("GET", ["rest", "v2", "history", pageNumber, String(size)], token: token,
                                      query: ["page": pageNumber, "pageSize": String(size)])
-        do {
-            return try Self.parseHistory(body, size: size)
-        } catch {
-            Self.logHistorySchema(body, page: page)
-            NSLog("LIBRARY_HISTORY_ERROR %@", String(describing: error))
-            throw error
-        }
+        return try Self.parseHistory(body, size: size)
     }
 
     static func parseHistory(_ body: Any, size: Int = 50) throws -> LibraryHistoryPage {
@@ -341,61 +335,6 @@ struct LibraryRepository {
         // Some deployments report a page-local or stale count. Showing the rows
         // that were actually returned is safer than failing the whole list.
         return LibraryHistoryPage(records: parsed, total: max(reported ?? parsed.count, parsed.count))
-    }
-
-    /// Log only field names and value types when the school changes the history
-    /// payload. Record contents and tokens are never logged.
-    static func logHistorySchema(_ body: Any, page: Int) {
-        func shape(_ value: Any) -> String {
-            switch value {
-            case is NSNull: "null"
-            case is [String: Any]: "object"
-            case is [Any]: "array"
-            case is String: "string"
-            case is NSNumber: "number"
-            default: "other"
-            }
-        }
-        var parts = ["page=\(page)", "type=\(shape(body))"]
-        if let object = body as? [String: Any] {
-            parts.append("keys=\(object.keys.sorted().joined(separator: ","))")
-            for key in ["reservations", "records", "list", "count", "total"] where object[key] != nil {
-                parts.append("\(key)=\(shape(object[key]!))")
-            }
-            if let reported = Self.text(object["count"] ?? object["total"] ?? object["totalCount"]).flatMap(Int.init) {
-                parts.append("countValue=\(reported)")
-            }
-            let rows = (object["reservations"] ?? object["records"] ?? object["list"]) as? [Any]
-            if let rows {
-                parts.append("rows=\(rows.count)")
-                if let first = rows.first as? [String: Any] {
-                    parts.append("rowKeys=\(first.keys.sorted().joined(separator: ","))")
-                }
-                let required = ["id", "date", "begin", "end", "loc"]
-                var issues: [String] = []
-                for (index, item) in rows.enumerated() {
-                    guard let row = item as? [String: Any] else {
-                        issues.append("row\(index):notObject")
-                        continue
-                    }
-                    let missing = required.filter { key in
-                        let value = key == "loc" ? (row["loc"] ?? row["location"]) : row[key]
-                        guard let raw = Self.text(value) else { return true }
-                        return raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    }
-                    if !missing.isEmpty { issues.append("row\(index):missing=\(missing.joined(separator: ","))") }
-                }
-                let ids = rows.compactMap { ($0 as? [String: Any]).flatMap { Self.text($0["id"]) } }
-                if Set(ids).count != ids.count { issues.append("duplicateIds") }
-                if !issues.isEmpty { parts.append("issues=\(issues.joined(separator: ";"))") }
-            }
-        } else if let rows = body as? [Any] {
-            parts.append("rows=\(rows.count)")
-            if let first = rows.first as? [String: Any] {
-                parts.append("rowKeys=\(first.keys.sorted().joined(separator: ","))")
-            }
-        }
-        NSLog("LIBRARY_HISTORY_SCHEMA %@", parts.joined(separator: " "))
     }
 
     private static func reservationRows(_ body: Any) throws -> [LibraryReservation] {

@@ -236,10 +236,10 @@ struct GradesView: View {
         }
     }
     private func termButton(_ title: String, key: String) -> some View {
-        Button(title) { termKey = key; nature = ""; bandKey = ""; includedOnly = false }
-            .buttonStyle(.borderedProminent)
-            .tint(termKey == key ? Color.accentColor : Color.secondary.opacity(0.35))
-            .accessibilityAddTraits(termKey == key ? .isSelected : [])
+        let selected = termKey == key
+        return Button(title) { termKey = key; nature = ""; bandKey = ""; includedOnly = false }
+            .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func metricCard(_ value: String, title: String, detail: String) -> some View {
         PocketCard {

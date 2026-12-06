@@ -2,10 +2,23 @@ import Foundation
 
 @MainActor
 final class TimetableWidgetBridge {
+    private struct SyncSnapshot {
+        let generation: UInt64
+        let accountRevision: Int
+        let accountIsChanging: Bool
+        let timetableSession: SchoolSession
+        let timetableCacheRevision: Int
+        let importedRevision: Int
+        let showImported: Bool
+        let palette: AppearancePalette
+    }
+
     private let store: TimetableWidgetStore
     private let reloadWidgets: () -> Void
     private let diagnostics: DiagnosticSettingsModel?
     private var lastSyncedContent: TimetableWidgetPayload?
+    private var syncGeneration: UInt64 = 0
+    private(set) var cleanupPending = false
 
     init(
         store: TimetableWidgetStore = TimetableWidgetStore(),
@@ -35,6 +48,23 @@ final class TimetableWidgetBridge {
             }
         }
 
+        if !showImported && cleanupPending {
+            guard store.clear() else { return }
+            cleanupPending = false
+        }
+
+        syncGeneration &+= 1
+        let snapshot = SyncSnapshot(
+            generation: syncGeneration,
+            accountRevision: account.revision,
+            accountIsChanging: account.isChanging,
+            timetableSession: timetable.session,
+            timetableCacheRevision: timetable.cacheRevision,
+            importedRevision: imported.revision,
+            showImported: showImported,
+            palette: palette
+        )
+
         let payload = await buildPayload(
             timetable: timetable,
             imported: imported,
@@ -43,18 +73,30 @@ final class TimetableWidgetBridge {
             palette: palette,
             now: now
         )
+        guard isCurrent(snapshot, account: account, timetable: timetable, imported: imported, showImported: showImported, palette: palette) else {
+            return
+        }
         publish(payload)
     }
 
+    @discardableResult
     func clearForAccountChange(
         showImported: Bool,
         imported: ImportedTimetableStore,
         timetable: TimetableModel,
         palette: AppearancePalette,
         now: Date = .now
-    ) {
-        guard !showImported else { return }
-        store.clear()
+    ) throws -> Bool {
+        syncGeneration &+= 1
+        guard !showImported else { return true }
+        guard store.clear() else {
+            cleanupPending = true
+            lastSyncedContent = nil
+            diagnostics?.record(module: .widget, action: .clear, result: .fail, reason: .cleanup)
+            throw SchoolAccountError.cleanup
+        }
+        cleanupPending = false
+        lastSyncedContent = nil
         let emptyPayload = TimetableWidgetPayload(
             schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
             source: .campus,
@@ -64,6 +106,7 @@ final class TimetableWidgetBridge {
             days: []
         )
         publish(emptyPayload)
+        return true
     }
 
     func buildPayload(
@@ -192,14 +235,33 @@ final class TimetableWidgetBridge {
         )
     }
 
+    private func isCurrent(
+        _ snapshot: SyncSnapshot,
+        account: SchoolAccountModel,
+        timetable: TimetableModel,
+        imported: ImportedTimetableStore,
+        showImported: Bool,
+        palette: AppearancePalette
+    ) -> Bool {
+        syncGeneration == snapshot.generation &&
+            account.revision == snapshot.accountRevision &&
+            account.isChanging == snapshot.accountIsChanging &&
+            timetable.session == snapshot.timetableSession &&
+            timetable.cacheRevision == snapshot.timetableCacheRevision &&
+            imported.revision == snapshot.importedRevision &&
+            showImported == snapshot.showImported &&
+            palette == snapshot.palette &&
+            (!cleanupPending || showImported)
+    }
+
     private func publish(_ payload: TimetableWidgetPayload) {
         let existing = lastSyncedContent ?? store.load()
         if payload.contentEquals(existing) {
             lastSyncedContent = existing
             return
         }
-        lastSyncedContent = payload
         let saved = store.save(payload)
+        lastSyncedContent = saved ? payload : nil
         diagnostics?.record(
             module: .widget,
             action: .widgetSync,

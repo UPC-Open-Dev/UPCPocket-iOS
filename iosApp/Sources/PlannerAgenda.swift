@@ -38,7 +38,7 @@ struct PlannerAgenda: View {
                     if let openTodos { openTodos() }
                     else { showTodos.toggle() }
                 }
-                .buttonStyle(.bordered)
+                .pocketSecondaryButton()
                 CampusIconButton(icon: "plus", label: "添加") {
                     editor = PlannerEditorState(day: selectedDay, newTodo: showTodos)
                 }
@@ -80,7 +80,7 @@ struct PlannerAgenda: View {
                         Text("暂无待办").foregroundStyle(.secondary)
                         Spacer()
                         Button("添加一条") { editor = PlannerEditorState(day: selectedDay, newTodo: true) }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                     }.font(.subheadline)
                 }
             }

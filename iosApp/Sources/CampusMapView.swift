@@ -174,7 +174,7 @@ struct CampusMapView: View {
                     Button("放大") { setScale(scale * 1.5) }.disabled(scale >= 8)
                     Button("重置地图") { setScale(1) }.disabled(scale <= 1)
                 }
-                .buttonStyle(.bordered)
+                .pocketSecondaryButton()
                 Text("© OpenStreetMap contributors · ODbL 1.0").font(.caption)
                 Link("地图数据来源与许可", destination: Self.copyrightURL)
                     .font(.caption)
@@ -215,10 +215,10 @@ struct CampusMapView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: bike) { _, _ in clearRoute() }
-                Button("预览路线") { calculate(data) }.buttonStyle(.borderedProminent)
+                Button("预览路线") { calculate(data) }.pocketPrimaryButton()
                 if !message.isEmpty { Text(message).font(.footnote) }
                 if offerWalking {
-                    Button("改为步行") { bike = false }.buttonStyle(.bordered)
+                    Button("改为步行") { bike = false }.pocketSecondaryButton()
                 }
             }
         }

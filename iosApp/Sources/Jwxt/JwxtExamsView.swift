@@ -11,8 +11,10 @@ struct JwxtExamsView: View {
                 PocketCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Button("同步教务") { Task { await model.sync(account: account) } }
+                            .pocketPrimaryButton()
                             .disabled(model.busy || account.isChanging)
                         Button("打开教务官网", action: openOfficial)
+                            .pocketSecondaryButton()
                     }
                 }
                 moduleMenu
@@ -114,21 +116,25 @@ struct JwxtExamsView: View {
                         }
                     }
                     Button("查询考试") { Task { await model.query() } }
+                        .pocketPrimaryButton()
                         .disabled(!model.canQuery)
                 }
                 .disabled(model.busy)
             }
         } else if model.section == .level {
             Button("查询等级考试") { Task { await model.query() } }
+                .pocketPrimaryButton()
                 .disabled(!model.canQuery)
         } else if !model.busy {
             Button("重新读取查询选项") { Task { await model.loadSelectedSection() } }
+                .pocketSecondaryButton()
         }
 
         if model.section == .deferred {
             PocketCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Button("查询补考报名状态") { Task { await model.queryMakeupStatus() } }
+                        .pocketPrimaryButton()
                         .disabled(model.busy)
                     if let status = model.visibleMakeupStatus {
                         Text(status).font(.footnote).foregroundStyle(.secondary)

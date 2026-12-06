@@ -26,7 +26,12 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 enum AppearanceSurface: String, CaseIterable, Identifiable {
     case glass, solid
     var id: Self { self }
-    var title: String { self == .glass ? "轻量玻璃" : "质感" }
+    var title: String { self == .glass ? "液态玻璃" : "质感" }
+    var subtitle: String {
+        self == .glass
+            ? "通透折射玻璃卡片、玻璃按键与可拖动液态底栏"
+            : "实色高对比卡片、清晰边界与沉稳质感按键"
+    }
     func usesTransparency(reduceTransparency: Bool) -> Bool { self == .glass && !reduceTransparency }
 }
 
