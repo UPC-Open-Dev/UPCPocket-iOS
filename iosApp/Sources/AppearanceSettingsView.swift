@@ -85,9 +85,18 @@ struct AppearanceSettingsView: View {
 
     private var previewCard: some View {
         let accent = appearance.resolvedAccentColor
-        let tintShape = RoundedRectangle(cornerRadius: 20)
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        let tintShape = RoundedRectangle(cornerRadius: 22)
         return ZStack(alignment: .bottomLeading) {
-            PocketStyle.background
+            LinearGradient(
+                colors: [
+                    accent.opacity(scheme == .dark ? 0.55 : 0.42),
+                    Color.cyan.opacity(scheme == .dark ? 0.35 : 0.28),
+                    Color.indigo.opacity(scheme == .dark ? 0.48 : 0.34),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
             if let bg = appearance.customBackgroundImage {
                 GeometryReader { proxy in
                     Image(uiImage: bg)
@@ -98,7 +107,7 @@ struct AppearanceSettingsView: View {
                         .opacity(appearance.customBackgroundOpacity)
                 }
                 .overlay {
-                    (scheme == .dark ? Color.black : PocketStyle.background).opacity(0.32)
+                    (scheme == .dark ? Color.black : PocketStyle.background).opacity(transparent ? 0.20 : 0.42)
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -106,32 +115,41 @@ struct AppearanceSettingsView: View {
                     Circle().fill(accent).frame(width: 10, height: 10)
                     Text("实时预览")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(scheme == .dark || appearance.hasCustomBackground ? .white : .primary)
                     Spacer()
                     Text(appearance.surface.title)
                         .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(accent.opacity(0.16), in: Capsule())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .modifier(PocketSurface(shape: Capsule(), role: .control, tint: accent.opacity(transparent ? 0.22 : 0.14), usesGlass: true))
                         .foregroundStyle(accent)
                 }
                 HStack(spacing: 10) {
                     PocketIconBadge(icon: "sparkles", tint: accent, size: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("UPC Pocket").font(.subheadline.weight(.semibold))
-                        Text("当前配色、材质与背景效果").font(.caption).foregroundStyle(.secondary)
+                        Text(transparent ? "通透折射玻璃卡片与按键" : "实色清晰卡片与质感按键")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    CampusIconButton(icon: "gearshape", label: "预览图标按键") {}
+                        .allowsHitTesting(false)
                 }
                 .padding(12)
-                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 16), fallback: .card, usesGlass: true))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.08))
+                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 16), role: .card, fallback: .card, usesGlass: true))
+
+                HStack(spacing: 8) {
+                    Button("主按钮") {}
+                        .pocketPrimaryButton()
+                    Button("次按钮") {}
+                        .pocketSecondaryButton()
                 }
+                .allowsHitTesting(false)
             }
             .padding(14)
         }
-        .frame(height: 126)
+        .frame(minHeight: 168)
         .clipShape(tintShape)
         .overlay { tintShape.strokeBorder(Color.primary.opacity(0.08)) }
         .accessibilityElement(children: .ignore)
@@ -155,6 +173,10 @@ struct AppearanceSettingsView: View {
                     ForEach(AppearanceSurface.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+
+                Text(appearance.surface.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                 if reduceTransparency && appearance.surface == .glass {
                     Text("已按系统「减弱透明度」辅助设置自动使用实色卡片背景。")
@@ -254,7 +276,7 @@ struct AppearanceSettingsView: View {
                                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
                                 .onSubmit(applyHexInput)
                             Button("应用", action: applyHexInput)
-                                .buttonStyle(.borderedProminent)
+                                .pocketPrimaryButton()
                         }
                         if let hexValidationError {
                             Text(hexValidationError)
@@ -447,12 +469,12 @@ struct AppearanceSettingsView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(isImporting)
 
                 if image != nil {
                     Button("恢复默认", role: .destructive, action: clearAction)
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton(tint: .red)
                         .disabled(isImporting)
                 }
             }

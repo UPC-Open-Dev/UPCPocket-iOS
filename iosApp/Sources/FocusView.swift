@@ -52,9 +52,7 @@ struct FocusView: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 42)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .tint(appearance.resolvedSelectionColor)
+                        .pocketPrimaryButton(tint: appearance.resolvedSelectionColor)
                         .disabled(model.storageIssue != nil)
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 8) {
@@ -64,8 +62,7 @@ struct FocusView: View {
                                 timerActions
                             }
                         }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.capsule)
+                        .pocketSecondaryButton()
                         .disabled(timer == nil || model.storageIssue != nil)
                         if let completed = model.completedPhase, timer == nil {
                             Text(completed == .work ? "专注完成，已保存记录" : "休息结束")

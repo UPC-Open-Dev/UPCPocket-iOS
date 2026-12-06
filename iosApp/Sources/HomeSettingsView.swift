@@ -109,7 +109,7 @@ struct HomeSettingsView: View {
                                 }
 
                                 Button("保存", action: saveCustomMotto)
-                                    .buttonStyle(.borderedProminent)
+                                    .pocketPrimaryButton()
                                     .disabled(!hasUnsaved)
                             }
                             HStack {
@@ -203,7 +203,7 @@ struct HomeSettingsView: View {
                                 Image(systemName: "chevron.up")
                                     .frame(width: 30, height: 30)
                             }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                             .disabled(index == 0)
                             .accessibilityLabel("上移\(module.label)")
 
@@ -216,7 +216,7 @@ struct HomeSettingsView: View {
                                 Image(systemName: "chevron.down")
                                     .frame(width: 30, height: 30)
                             }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                             .disabled(index == prefs.moduleOrder.count - 1)
                             .accessibilityLabel("下移\(module.label)")
                         }
@@ -370,7 +370,7 @@ struct HomeAnniversarySettingsView: View {
                     Text("保存")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(trimmedTitle.isEmpty)
 
                 if prefs.anniversary.day != nil || !prefs.anniversary.title.isEmpty {
@@ -379,7 +379,7 @@ struct HomeAnniversarySettingsView: View {
                         PocketHaptics.selection()
                         dismiss()
                     }
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton(tint: .red)
                     .frame(maxWidth: .infinity)
                 }
             }

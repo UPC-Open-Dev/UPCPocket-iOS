@@ -12,6 +12,13 @@ enum CampusChoice: String, CaseIterable, Identifiable {
         case .guzhenkou: "古镇口"
         }
     }
+
+    var schoolLabel: String {
+        switch self {
+        case .tangdaowan: "唐岛湾校区"
+        case .guzhenkou: "古镇口校区"
+        }
+    }
 }
 
 enum CampusClock {
@@ -212,16 +219,22 @@ struct ClassroomFilters: Equatable {
     var periods: Set<Int> = [1, 2, 3, 4, 5]
 }
 
-struct AvailableClassroom: Identifiable {
+struct AvailableClassroom: Identifiable, Equatable {
     let id: String
     let name: String
     let building: String
     let capacity: Int?
+    var available: Bool = true
+    var campus: String = ""
 }
 
-struct ClassroomAvailability {
+struct ClassroomAvailability: Equatable {
     let buildings: [String]
     let rooms: [AvailableClassroom]
+    var fetchedAt: Date = .now
+    var query: ClassroomFilters? = nil
+
+    var availableRooms: [AvailableClassroom] { rooms.filter(\.available) }
 }
 
 enum LoadPhase<Value> {

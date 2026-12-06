@@ -26,9 +26,11 @@ struct PocketBackdrop: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
         let glow = appearance.accent == .blue ? Color.blue : appearance.resolvedAccentColor
+        let secondaryGlow = appearance.accent.isIndigoLike ? Color.teal : Color.indigo
         ZStack {
-            PocketStyle.background
+            backdropBase(transparent: transparent)
             if let image = appearance.customBackgroundImage {
                 GeometryReader { proxy in
                     Image(uiImage: image)
@@ -39,24 +41,48 @@ struct PocketBackdrop: View {
                         .opacity(appearance.customBackgroundOpacity)
                 }
                 .overlay {
-                    let scrimColor = scheme == .dark ? Color.black : PocketStyle.background
-                    let scrimOpacity = scheme == .dark
-                        ? (reduceTransparency ? 0.54 : 0.30)
-                        : (reduceTransparency ? 0.58 : 0.34)
+                    let scrimColor = scheme == .dark ? Color.black : backdropBase(transparent: transparent)
+                    let scrimOpacity: Double = if transparent {
+                        scheme == .dark ? 0.22 : 0.18
+                    } else {
+                        scheme == .dark ? 0.44 : 0.40
+                    }
                     scrimColor.opacity(scrimOpacity)
                 }
                 .transition(.opacity)
-            }
-            if scheme == .light {
-                RadialGradient(colors: [glow.opacity(appearance.hasCustomBackground ? 0.06 : 0.10), .clear],
-                               center: .topTrailing,
-                               startRadius: 12,
-                               endRadius: 460)
+            } else if transparent {
+                RadialGradient(
+                    colors: [glow.opacity(scheme == .dark ? 0.28 : 0.26), .clear],
+                    center: .topTrailing,
+                    startRadius: 16,
+                    endRadius: 460
+                )
+                RadialGradient(
+                    colors: [secondaryGlow.opacity(scheme == .dark ? 0.20 : 0.18), .clear],
+                    center: .bottomLeading,
+                    startRadius: 16,
+                    endRadius: 420
+                )
             }
         }
         .ignoresSafeArea()
         .accessibilityHidden(true)
     }
+
+    private func backdropBase(transparent: Bool) -> Color {
+        if transparent {
+            return scheme == .dark
+                ? Color(red: 0.05, green: 0.07, blue: 0.11)
+                : Color(red: 0.91, green: 0.95, blue: 0.99)
+        }
+        return scheme == .dark
+            ? Color(red: 0.075, green: 0.078, blue: 0.086)
+            : Color(red: 0.945, green: 0.949, blue: 0.962)
+    }
+}
+
+private extension AppearanceAccent {
+    var isIndigoLike: Bool { self == .purple }
 }
 
 struct PageScroll<Content: View>: View {
@@ -67,22 +93,13 @@ struct PageScroll<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            pageContent
+            content()
                 .frame(maxWidth: maxWidth)
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity)
         }
         .background { PocketBackdrop() }
-    }
-
-    @ViewBuilder
-    private var pageContent: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 0) { content() }
-        } else {
-            content()
-        }
     }
 }
 
@@ -99,21 +116,33 @@ struct CampusPageTitle: View {
 }
 
 struct CampusIconButton: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
     let icon: String
     let label: String
+    var tinted: Color? = nil
+    var foreground: Color? = nil
     let action: () -> Void
 
     var body: some View {
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        let resolvedForeground = foreground ?? (tinted != nil ? Color.white : Color.primary)
         Button {
             PocketHaptics.impactLight()
             action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(Color.primary)
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(resolvedForeground)
                 .frame(width: 48, height: 48)
-                .modifier(PocketSurface(shape: Circle(), fallback: .card, usesGlass: false))
-                .overlay { Circle().strokeBorder(Color.primary.opacity(0.07)) }
+                .modifier(PocketSurface(shape: Circle(), role: .control, tint: tinted, interactive: true, usesGlass: true))
+                .shadow(
+                    color: .black.opacity(transparent ? (scheme == .dark ? 0.24 : 0.10) : (scheme == .dark ? 0.16 : 0.05)),
+                    radius: transparent ? 10 : 4,
+                    x: 0,
+                    y: transparent ? 3 : 1
+                )
                 .contentShape(Circle())
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.94))
@@ -206,39 +235,116 @@ enum PocketSurfaceFallback {
     case card, material, clear
 }
 
-struct PocketSurface<Surface: Shape>: ViewModifier {
+enum PocketSurfaceRole {
+    case card, control, dock
+}
+
+struct PocketSurface<Surface: InsettableShape>: ViewModifier {
     let shape: Surface
+    var role: PocketSurfaceRole = .card
     var fallback: PocketSurfaceFallback = .material
+    var tint: Color? = nil
+    var interactive: Bool = false
     var usesGlass = true
+    var showsBorder = true
+
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
-        if #available(iOS 26.0, *) {
-            content
-                .background { legacyBackground(transparent: transparent, native: usesGlass && transparent) }
-                .glassEffect(usesGlass && transparent ? .regular : .identity, in: shape)
+        let activeGlass = transparent && usesGlass
+        Group {
+            if #available(iOS 26.0, *), activeGlass {
+                content
+                    .glassEffect(resolvedNativeGlass(), in: shape)
+            } else {
+                content
+                    .background { fallbackSurface(activeGlass: activeGlass) }
+            }
+        }
+        .overlay {
+            if showsBorder {
+                specularBorder(transparent: activeGlass)
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func resolvedNativeGlass() -> Glass {
+        let resolvedTint: Color = if let tint {
+            tint
         } else {
-            content.background { legacyBackground(transparent: transparent, native: false) }
+            switch role {
+            case .card:
+                if appearance.hasCustomBackground {
+                    scheme == .dark ? Color.black.opacity(0.32) : Color.white.opacity(0.46)
+                } else {
+                    scheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.30)
+                }
+            case .control:
+                scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.22)
+            case .dock:
+                scheme == .dark ? Color(white: 0.12).opacity(0.42) : Color.white.opacity(0.26)
+            }
+        }
+        let base = Glass.clear.tint(resolvedTint)
+        return interactive ? base.interactive() : base
+    }
+
+    @ViewBuilder
+    private func fallbackSurface(activeGlass: Bool) -> some View {
+        if !activeGlass {
+            shape.fill(tint ?? PocketStyle.card)
+        } else {
+            switch role {
+            case .card:
+                shape.fill(.ultraThinMaterial)
+                    .overlay {
+                        if let tint {
+                            shape.fill(tint)
+                        } else {
+                            let overlayOpacity = appearance.hasCustomBackground
+                                ? (scheme == .dark ? 0.36 : 0.48)
+                                : (scheme == .dark ? 0.26 : 0.36)
+                            shape.fill(PocketStyle.card.opacity(overlayOpacity))
+                        }
+                    }
+            case .control:
+                shape.fill(.ultraThinMaterial)
+                    .overlay {
+                        shape.fill(tint ?? Color.white.opacity(scheme == .dark ? 0.08 : 0.22))
+                    }
+            case .dock:
+                shape.fill(.ultraThinMaterial)
+                    .overlay {
+                        shape.fill(tint ?? (scheme == .dark ? Color(white: 0.12).opacity(0.36) : Color.white.opacity(0.26)))
+                    }
+            }
         }
     }
 
     @ViewBuilder
-    private func legacyBackground(transparent: Bool, native: Bool) -> some View {
-        if !transparent {
-            shape.fill(PocketStyle.card)
-        } else if !native {
-            switch fallback {
-            case .card:
-                shape.fill(.thinMaterial)
-                    .overlay { shape.fill(PocketStyle.card.opacity(scheme == .dark ? 0.60 : 0.72)) }
-            case .material:
-                shape.fill(.regularMaterial)
-            case .clear:
-                Color.clear
-            }
+    private func specularBorder(transparent: Bool) -> some View {
+        if transparent {
+            shape.strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(scheme == .dark ? 0.38 : 0.85),
+                        Color.white.opacity(scheme == .dark ? 0.08 : 0.18),
+                        (tint ?? appearance.resolvedAccentColor).opacity(scheme == .dark ? 0.24 : 0.16),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 0.9
+            )
+        } else {
+            shape.strokeBorder(
+                Color.primary.opacity(scheme == .dark ? 0.12 : 0.09),
+                lineWidth: 0.75
+            )
         }
     }
 }
@@ -251,7 +357,7 @@ struct VerificationOverlay: View {
             PocketStyle.card
             ProgressView(title)
                 .padding(16)
-                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
+                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12), role: .card))
         }
         .contentShape(Rectangle())
     }
@@ -260,28 +366,24 @@ struct VerificationOverlay: View {
 struct PocketCard<Content: View>: View {
     var usesGlass = true
     @ViewBuilder var content: () -> Content
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
     private let shape = RoundedRectangle(cornerRadius: 22)
 
     var body: some View {
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) && usesGlass
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .modifier(PocketSurface(shape: shape, fallback: .card, usesGlass: usesGlass))
-            .overlay {
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            scheme == .dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.08),
-                            Color.primary.opacity(0.06),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            }
-            .shadow(color: .black.opacity(scheme == .dark ? 0.14 : 0.06), radius: 12, x: 0, y: 4)
+            .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: usesGlass))
+            .shadow(
+                color: .black.opacity(transparent ? (scheme == .dark ? 0.22 : 0.08) : (scheme == .dark ? 0.18 : 0.05)),
+                radius: transparent ? 14 : 6,
+                x: 0,
+                y: transparent ? 6 : 2
+            )
     }
 }
 
@@ -304,7 +406,9 @@ struct PocketIconBadge: View {
 
 struct PocketChip: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     let title: String
     let selected: Bool
     var expands = false
@@ -312,6 +416,12 @@ struct PocketChip: View {
 
     var body: some View {
         let tint = appearance.resolvedAccentColor
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        let chipTint: Color? = if transparent {
+            selected ? tint.opacity(scheme == .dark ? 0.36 : 0.24) : nil
+        } else {
+            selected ? tint.opacity(scheme == .dark ? 0.26 : 0.16) : PocketStyle.card
+        }
         Button {
             PocketHaptics.selection()
             PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
@@ -321,14 +431,144 @@ struct PocketChip: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(selected ? tint : Color.primary)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .frame(maxWidth: expands ? .infinity : nil, minHeight: 44)
-                .background(selected ? tint.opacity(0.15) : PocketStyle.card, in: Capsule())
-                .overlay { Capsule().strokeBorder(selected ? tint.opacity(0.55) : Color.primary.opacity(0.08)) }
+                .modifier(PocketSurface(
+                    shape: Capsule(),
+                    role: .control,
+                    tint: chipTint,
+                    interactive: true,
+                    usesGlass: true,
+                    showsBorder: false
+                ))
+                .overlay {
+                    if transparent {
+                        Capsule().strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    selected ? tint.opacity(0.75) : Color.white.opacity(scheme == .dark ? 0.38 : 0.85),
+                                    Color.white.opacity(scheme == .dark ? 0.08 : 0.18),
+                                    (selected ? tint : Color.primary).opacity(selected ? 0.40 : 0.10),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: selected ? 1.0 : 0.85
+                        )
+                    } else {
+                        Capsule().strokeBorder(
+                            selected ? tint.opacity(0.65) : Color.primary.opacity(0.10),
+                            lineWidth: selected ? 1.1 : 0.75
+                        )
+                    }
+                }
                 .contentShape(Capsule())
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96))
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+enum PocketButtonProminence {
+    case primary, secondary
+}
+
+struct PocketActionButtonStyle<Surface: InsettableShape>: ButtonStyle {
+    var prominence: PocketButtonProminence
+    var shape: Surface
+    var tintOverride: Color? = nil
+
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        let accent = tintOverride ?? appearance.resolvedAccentColor
+        let selectionFill = tintOverride ?? appearance.resolvedSelectionColor
+        let foreground: Color = switch prominence {
+        case .primary: .white
+        case .secondary: accent
+        }
+        let surfaceTint: Color = switch prominence {
+        case .primary:
+            transparent
+                ? accent.opacity(scheme == .dark ? 0.72 : 0.78)
+                : selectionFill
+        case .secondary:
+            transparent
+                ? (scheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.24))
+                : PocketStyle.card
+        }
+        let pressed = configuration.isPressed
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(foreground)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .modifier(PocketSurface(
+                shape: shape,
+                role: .control,
+                tint: surfaceTint,
+                interactive: true,
+                usesGlass: true,
+                showsBorder: false
+            ))
+            .overlay {
+                if transparent {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(prominence == .primary ? 0.58 : (scheme == .dark ? 0.42 : 0.88)),
+                                Color.white.opacity(0.10),
+                                (prominence == .primary ? accent : Color.primary).opacity(prominence == .primary ? 0.35 : 0.14),
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 0.9
+                    )
+                } else {
+                    shape.strokeBorder(
+                        prominence == .primary
+                            ? selectionFill.opacity(0.25)
+                            : Color.primary.opacity(scheme == .dark ? 0.16 : 0.12),
+                        lineWidth: 0.85
+                    )
+                }
+            }
+            .shadow(
+                color: (prominence == .primary && transparent)
+                    ? accent.opacity(scheme == .dark ? 0.28 : 0.22)
+                    : .black.opacity(transparent ? (scheme == .dark ? 0.22 : 0.08) : (scheme == .dark ? 0.14 : 0.04)),
+                radius: transparent ? 10 : 4,
+                x: 0,
+                y: transparent ? 4 : 1
+            )
+            .contentShape(shape)
+            .scaleEffect(pressed && !reduceMotion ? 0.97 : 1.0)
+            .opacity(isEnabled ? (pressed ? 0.92 : 1.0) : 0.48)
+            .animation(PocketMotion.animation(PocketMotion.tactile, reduceMotion: reduceMotion), value: pressed)
+    }
+}
+
+extension View {
+    func pocketPrimaryButton(tint: Color? = nil) -> some View {
+        buttonStyle(PocketActionButtonStyle(prominence: .primary, shape: Capsule(), tintOverride: tint))
+    }
+
+    func pocketPrimaryButton<S: InsettableShape>(shape: S, tint: Color? = nil) -> some View {
+        buttonStyle(PocketActionButtonStyle(prominence: .primary, shape: shape, tintOverride: tint))
+    }
+
+    func pocketSecondaryButton(tint: Color? = nil) -> some View {
+        buttonStyle(PocketActionButtonStyle(prominence: .secondary, shape: Capsule(), tintOverride: tint))
+    }
+
+    func pocketSecondaryButton<S: InsettableShape>(shape: S, tint: Color? = nil) -> some View {
+        buttonStyle(PocketActionButtonStyle(prominence: .secondary, shape: shape, tintOverride: tint))
     }
 }
 
@@ -352,7 +592,7 @@ struct StatePanel: View {
                     .foregroundStyle(.secondary)
                 if let actionLabel, let action {
                     Button(actionLabel, action: action)
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                 }
             }
         }

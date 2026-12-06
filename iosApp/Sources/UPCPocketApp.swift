@@ -148,11 +148,15 @@ struct CampusRootView: View {
     @State private var serviceQuery = ""
 
     var body: some View {
-        stack.safeAreaInset(edge: .bottom, spacing: 0) {
+        ZStack(alignment: .bottom) {
+            stack
+                .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollContent)
+                .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollIndicators)
             if path.isEmpty {
                 CampusTabBar(selection: destination, select: select)
                     .padding(.horizontal, 20)
-                    .padding(.vertical, 6)
+                    .padding(.bottom, 6)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -403,52 +407,5 @@ struct CampusRootView: View {
         case .web(let url):
             browser.open(url)
         }
-    }
-}
-
-private struct CampusTabBar: View {
-    @Environment(\.appearance) private var appearance
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var tabNamespace
-    let selection: CampusDestination
-    let select: (CampusDestination) -> Void
-
-    var body: some View {
-        let accent = appearance.resolvedAccentColor
-        HStack(spacing: 4) {
-            ForEach(CampusDestination.allCases) { item in
-                let selected = selection == item
-                Button {
-                    PocketHaptics.selection()
-                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                        select(item)
-                    }
-                } label: {
-                    Image(systemName: selected ? item.selectedIcon : item.icon)
-                        .font(.system(size: 23, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? accent : Color.secondary)
-                        .frame(width: 56, height: 44)
-                        .background {
-                            if selected {
-                                Capsule()
-                                    .fill(accent.opacity(0.16))
-                                    .matchedGeometryEffect(id: "campusTabSelection", in: tabNamespace)
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.94, pressedOpacity: 0.95))
-                .accessibilityLabel(item.title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(6)
-        .frame(maxWidth: 520)
-        .modifier(PocketSurface(shape: Capsule()))
-        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.08)) }
-        .shadow(color: .black.opacity(0.16), radius: 16, x: 0, y: 6)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("主导航")
     }
 }

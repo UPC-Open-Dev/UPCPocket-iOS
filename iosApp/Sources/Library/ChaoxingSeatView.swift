@@ -184,9 +184,7 @@ struct ChaoxingSeatView: View {
                         Button("\(prefix) \(ChaoxingSeatTimes.shortDate(date))") {
                             model.selectDate(date)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(selected ? .blue : .secondary.opacity(0.25))
-                        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
                         .disabled(model.roomsBusy)
                     }
                     Spacer()
@@ -213,7 +211,7 @@ struct ChaoxingSeatView: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .pocketPrimaryButton()
                     .disabled(model.authBusy || account.isChanging)
                 } else {
                     Text("尚未保存学校账号；可先前往“设置 → 学校账号”保存后再自动登录。")
@@ -226,13 +224,13 @@ struct ChaoxingSeatView: View {
                         Button("网页登录") {
                             model.beginWebLogin(account: account)
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                         .disabled(model.authBusy || account.isChanging)
                     }
                     Button("打开学校页面") {
                         openOfficial(model.officialURL)
                     }
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton()
                 }
 
                 if let issue = model.authIssue {
@@ -398,7 +396,7 @@ private struct ChaoxingRoomDetailView: View {
                         Button(model.interactionRequired ? "前往学校页面完成验证" : "前往学校页面核对记录") {
                             openOfficial(model.officialURL)
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                     }
                 }
             }
@@ -478,7 +476,7 @@ private struct ChaoxingRoomDetailView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(!model.validInterval() || model.querying || model.reserving)
             }
         }
@@ -620,7 +618,7 @@ private struct ChaoxingRoomDetailView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(!openOfficialOnly && !model.canConfirm())
                 .accessibilityHint("确认并在选定时间提交超星预约")
                 if !detail.hasCompleteSeats {
@@ -688,7 +686,7 @@ private struct ChaoxingSeatCanvas: View {
                     Button("还原") { zoom = 1; pan = .zero }
                         .font(.caption)
                 }
-                .buttonStyle(.bordered)
+                .pocketSecondaryButton()
 
                 GeometryReader { proxy in
                     let viewport = proxy.size

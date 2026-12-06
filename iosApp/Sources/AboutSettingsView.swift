@@ -82,7 +82,7 @@ struct AboutSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("当前可用能力", icon: "checkmark.seal", color: .teal)
                 bullet("首页个性化：支持模块显示与排序、时段校园横幅、节日诗词或自定义座右铭、纪念日计时及隐私遮罩。")
-                bullet("外观与背景：支持浅/深色、轻量玻璃/质感表面、8 组强调色与取色卡、全局及校园卡背景图与透明度。")
+                bullet("外观与背景：支持浅/深色、液态玻璃/质感表面、8 组强调色与取色卡、全局及校园卡背景图与透明度。")
                 bullet("课表与成绩：离线学期缓存、WidgetKit 14 天只读快照、AES-GCM 加密成绩离线快照与培养方案学分进度。")
                 bullet("校园日常：本机待办与一次性提醒、番茄钟与统计、e站通三栏一体化、教务查询、离线校园地图、卓越楼平面图、通讯录与教师名录。")
             }
@@ -163,7 +163,7 @@ struct AboutSettingsView: View {
                         Text("预览报告")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton()
                     .disabled(diagnosticBusy || diagnostics.busy || diagnostics.recordCount == 0)
 
                     Button {
@@ -184,7 +184,7 @@ struct AboutSettingsView: View {
                         Text("导出分享")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .pocketPrimaryButton()
                     .disabled(diagnosticBusy || diagnostics.busy || diagnostics.recordCount == 0)
 
                     Button("清除", role: .destructive) {
@@ -196,7 +196,7 @@ struct AboutSettingsView: View {
                             PocketHaptics.selection()
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .pocketSecondaryButton(tint: .red)
                     .disabled(diagnosticBusy || diagnostics.busy)
                 }
             }
@@ -358,7 +358,7 @@ private struct DiagnosticExportShareSheet: View {
                             Label("分享诊断报告", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .pocketPrimaryButton()
                     }
                 }
             }

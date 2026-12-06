@@ -181,7 +181,7 @@ struct PowerView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
                 .disabled(model.queryBusy || model.busy)
 
                 if let buildingsIssue = model.buildingsIssue {
@@ -240,7 +240,7 @@ struct PowerView: View {
                         Button("保存手工记录") {
                             Task { await model.save(building: building, room: room, kwh: kwh) }
                         }
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                         .disabled(model.busy || model.queryBusy)
                         if let issue = model.issue {
                             Text(issue).foregroundStyle(.red).font(.subheadline)
@@ -256,7 +256,7 @@ struct PowerView: View {
                         TextField("拟充值金额（元）", text: $amount).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                         TextField("每度单价（元）", text: $price).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
                         Button("计算估算电量") { model.calculate(amount: amount, price: price) }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                         if let estimate = model.estimate { Text("约 \(estimate) 度") }
                         if let issue = model.estimateIssue { Text(issue).foregroundStyle(.red).font(.subheadline) }
                     }
@@ -269,11 +269,11 @@ struct PowerView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         HStack(spacing: 10) {
                             Button("打开学校页面", action: openOfficialPage)
-                                .buttonStyle(.bordered)
+                                .pocketSecondaryButton()
                             ShareLink(item: officialURL) {
                                 Label("分享入口", systemImage: "square.and.arrow.up")
                             }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                         }
                     }
                 }
@@ -324,7 +324,7 @@ struct PowerView: View {
                     Label("在 Safari 打开", systemImage: "safari")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .pocketPrimaryButton()
             }
         }
     }

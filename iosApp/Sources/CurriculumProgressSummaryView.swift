@@ -70,13 +70,13 @@ struct CurriculumProgressSummaryView: View {
             if showSelectionButton, let onOpenTargetSelection {
                 HStack(spacing: 12) {
                     Button(targetStore.target == nil ? "选择培养方案目标" : "更换培养方案目标", action: onOpenTargetSelection)
-                        .buttonStyle(.bordered)
+                        .pocketSecondaryButton()
                     if let target = targetStore.target,
                        let activeCatalog,
                        let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId),
                        let onOpenMajorDetail {
                         Button("查看目标方案") { onOpenMajorDetail(entry) }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                     }
                 }
             }
@@ -221,14 +221,14 @@ struct CurriculumProgressSummaryView: View {
                     .font(.footnote)
                     .foregroundStyle(.red)
                 if let onOpenGrades {
-                    Button("打开成绩页", action: onOpenGrades).buttonStyle(.bordered)
+                    Button("打开成绩页", action: onOpenGrades).pocketSecondaryButton()
                 }
             case .missing, .idle:
                 Text("暂无成绩缓存，请打开成绩页完成同步后查看学分进度。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if let onOpenGrades {
-                    Button("打开成绩页", action: onOpenGrades).buttonStyle(.bordered)
+                    Button("打开成绩页", action: onOpenGrades).pocketSecondaryButton()
                 }
             case .ready:
                 Text("成绩缓存不可用。")

@@ -83,10 +83,10 @@ struct LibraryView: View {
                 } else {
                     if let error = model.error { Text(error).font(.subheadline).foregroundStyle(.secondary) }
                     Button("同步图书馆", systemImage: "person.crop.circle") { model.start(account: account) }
-                        .buttonStyle(.borderedProminent)
+                        .pocketPrimaryButton()
                         .disabled(account.isChanging || model.isWriting)
                 }
-                Button("打开官方预约网页", action: openOfficial).buttonStyle(.bordered)
+                Button("打开官方预约网页", action: openOfficial).pocketSecondaryButton()
             }
         }
     }

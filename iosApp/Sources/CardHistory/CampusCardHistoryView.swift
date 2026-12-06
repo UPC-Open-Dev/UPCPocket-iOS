@@ -16,7 +16,7 @@ struct CampusCardHistoryView: View {
                         Text("仅显示全部日期的第一页，本页不提供余额、充值或支付。")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button("同步流水") { webError = nil; Task { await model.sync(account: account) } }
-                            .buttonStyle(.borderedProminent).disabled(model.busy || account.isChanging)
+                            .pocketPrimaryButton().disabled(model.busy || account.isChanging)
                         Button("清除") { model.clear() }
                         Button("打开校园卡官网", action: openOfficial)
                     }

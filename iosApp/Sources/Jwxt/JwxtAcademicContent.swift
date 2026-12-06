@@ -66,6 +66,7 @@ struct JwxtAcademicContent: View {
                 Button(model.visibleAcademic?.page?.options == nil ? "读取\(model.academicSection.rawValue)" : "查询") {
                     Task { await model.queryAcademic() }
                 }
+                .pocketPrimaryButton()
             }
         }
         .disabled(model.busy)

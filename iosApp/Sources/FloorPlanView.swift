@@ -67,7 +67,7 @@ struct FloorPlanView: View {
                         .focused($searchFocused)
                         .onSubmit { search(catalog) }
                     Button("查找") { search(catalog) }
-                        .buttonStyle(.borderedProminent)
+                        .pocketPrimaryButton()
                         .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .onChange(of: query) { _, _ in
@@ -88,7 +88,7 @@ struct FloorPlanView: View {
                                 Label("\(match.label) · \(match.location)",
                                       systemImage: highlighted?.id == match.id ? "checkmark.circle.fill" : "mappin")
                             }
-                            .buttonStyle(.bordered)
+                            .pocketSecondaryButton()
                         }
                     } else if let highlighted {
                         Label("\(highlighted.label) · \(highlighted.location)", systemImage: "mappin.circle.fill")

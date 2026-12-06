@@ -165,7 +165,7 @@ struct ChaoxingLoginSheet: View {
                             validating = false
                             reloadGeneration += 1
                         }
-                        .buttonStyle(.borderedProminent)
+                        .pocketPrimaryButton()
                     }
                     .padding(24)
                     .frame(maxWidth: 340)

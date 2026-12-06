@@ -45,7 +45,7 @@ struct SportsVenueView: View {
                     Text("在微信搜索公众号「\(SportsVenue.account)」，按以下菜单查看场次并预约。")
                     Text(venue.menu).font(.headline)
                     Button("复制公众号名并打开微信", systemImage: "doc.on.doc", action: openWeChat)
-                        .buttonStyle(.borderedProminent)
+                        .pocketPrimaryButton()
                     if let status {
                         Text(status).font(.footnote).foregroundStyle(.secondary)
                     }

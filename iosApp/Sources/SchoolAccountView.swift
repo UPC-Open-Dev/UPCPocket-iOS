@@ -99,7 +99,7 @@ struct SchoolAccountView: View {
                                 .submitLabel(.done).onSubmit { submit() }
                             if fieldError == .confirmation { fieldErrorText(confirmationError) }
                         }.id(secureFieldsID).disabled(isBusy)
-                        Button("保存", action: submit).buttonStyle(.borderedProminent)
+                        Button("保存", action: submit).pocketPrimaryButton()
                             .disabled(!canChangeAccount || account.status == .loading || account.status == .unavailable || account.status == .corrupted)
                         if account.hasSavedAccount {
                             Button("删除账号", role: .destructive) {

@@ -58,7 +58,7 @@ struct SettingsView: View {
                         LabeledContent("状态", value: timetable.session.description)
                         if timetable.session == .signedOut {
                             Button("使用校方网页登录") { Task { await timetable.beginLogin(account: account, useSavedCredentials: false) } }
-                                .buttonStyle(.borderedProminent).disabled(!timetable.allowsWeekActions)
+                                .pocketPrimaryButton().disabled(!timetable.allowsWeekActions)
                         }
                         if timetable.session == .cleanupRequired {
                             Button("重试清除缓存", role: .destructive) { Task { await timetable.signOut() } }
