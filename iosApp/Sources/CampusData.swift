@@ -96,7 +96,7 @@ struct SchoolTerm: Identifiable {
     }
 }
 
-struct WeekSelection: Equatable {
+struct WeekSelection: Hashable {
     let term: TermID
     let number: Int
 }

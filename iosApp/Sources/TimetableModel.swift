@@ -429,6 +429,13 @@ final class TimetableModel {
         return BellTime(startsAt: start.startsAt, endsAt: end.endsAt)
     }
 
+    func cachedWeekForWidget(on day: String) async -> Result<SchoolWeek, PocketIssue> {
+        guard !session.isChanging, session != .cleanupRequired else {
+            return .failure(.storage)
+        }
+        return await service.cachedWeek(on: day)
+    }
+
     private func resumeCacheReads() async {
         let currentSession = sessionID
         let day = CampusClock.day(now())

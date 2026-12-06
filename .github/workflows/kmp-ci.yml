@@ -168,6 +168,20 @@ jobs:
           xcrun lipo "$app/UPCPocket" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
           test ! -e "$app/_CodeSignature"
+          appex="$app/PlugIns/UPCPocketWidgets.appex"
+          test -d "$appex"
+          APPEX_PATH="$appex" python3 -c '
+          import os, plistlib
+          with open(os.path.join(os.environ["APPEX_PATH"], "Info.plist"), "rb") as f:
+              info = plistlib.load(f)
+          assert info["MinimumOSVersion"] == "17.0", info.get("MinimumOSVersion")
+          assert sorted(info["UIDeviceFamily"]) == [1, 2], info.get("UIDeviceFamily")
+          ext = info.get("NSExtension") or {}
+          assert ext.get("NSExtensionPointIdentifier") == "com.apple.widgetkit-extension", ext
+          '
+          xcrun lipo "$appex/UPCPocketWidgets" -verify_arch arm64
+          test ! -e "$appex/embedded.mobileprovision"
+          test ! -e "$appex/_CodeSignature"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$app" "$RUNNER_TEMP/ipa/Payload/UPCPocket.app"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/UPCPocket-unsigned.ipa" Payload)
