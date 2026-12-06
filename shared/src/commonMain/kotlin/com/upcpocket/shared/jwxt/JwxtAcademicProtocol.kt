@@ -127,8 +127,14 @@ internal object JwxtAcademicProtocol {
             JwxtAcademicPageKind.STATUS_CHANGES -> setOf("异动类别", "异动类型") to setOf("原班级", "原学籍", "新班级", "审核状态")
             else -> fail(PocketError.INVALID_INPUT)
         }
-        val table = findTable(html, "dataList", titles, markers, allowUnmarkedTable = true)
-        return JwxtAcademicPage(listOf(JwxtAcademicGroup("", table.rows.map { table.row(it, titles) })))
+        val table = findTable(
+            html, "dataList", titles, markers, allowUnmarkedTable = true,
+            allowTableNotes = kind == JwxtAcademicPageKind.STATUS_CHANGES,
+        )
+        return JwxtAcademicPage(
+            listOf(JwxtAcademicGroup("", table.rows.map { table.row(it, titles) })),
+            summary = table.notes.map { JwxtAcademicField("校方说明", it) },
+        )
     }
 
     fun notices(html: String, kind: JwxtAcademicPageKind, page: Int): JwxtAcademicPage {
@@ -285,13 +291,14 @@ internal object JwxtAcademicProtocol {
 
     private fun findTable(
         html: String, id: String, vararg required: Set<String>, allowUnmarkedTable: Boolean = false,
+        allowTableNotes: Boolean = false,
     ): Table {
         requirePage(html)
         val named = JwxtHtmlLite.findTableById(html, id)
-        if (named != null) return matchedTable(named, *required) ?: fail(PocketError.PROTOCOL)
+        if (named != null) return matchedTable(named, *required, allowFooters = allowTableNotes) ?: fail(PocketError.PROTOCOL)
         return JwxtHtmlLite.findAllTables(html).firstNotNullOfOrNull { table ->
             if (allowUnmarkedTable || table.className.orEmpty().contains("layui-table", true)) {
-                matchedTable(table, *required)
+                matchedTable(table, *required, allowFooters = allowTableNotes)
             } else null
         } ?: fail(PocketError.PROTOCOL)
     }
@@ -309,18 +316,22 @@ internal object JwxtAcademicProtocol {
         if (bodyRows.size == 1 && bodyRows.single().cells.any { JwxtHtmlLite.isExplicitEmptyMessage(it.text) }) {
             return Table(headers, emptyList())
         }
-        // Completion reports include full-width captions that may omit the colspan attribute.
-        // They sit between sections in an otherwise recognized report table.
-        val records = if (allowFooters && headers.size > 1) {
-            bodyRows.filter { it.cells.size != 1 }
-        } else bodyRows
+        // Completion and status-change reports use one-cell captions in otherwise recognized tables.
+        val (captions, records) = if (allowFooters && headers.size > 1) {
+            bodyRows.partition { it.cells.size == 1 }
+        } else emptyList<JwxtHtmlRow>() to bodyRows
         if (records.any { row -> row.cells.size != headers.size || row.cells.any { JwxtHtmlLite.isExplicitEmptyMessage(it.text) } }) {
             fail(PocketError.PROTOCOL)
         }
-        return Table(headers, records.map { it.cells })
+        val notes = captions.map { inline(it.cells.single().text) }.filter { it.isNotBlank() }
+        return Table(headers, records.map { it.cells }, notes)
     }
 
-    private class Table(val headers: List<String>, val rows: List<List<JwxtHtmlCell>>) {
+    private class Table(
+        val headers: List<String>,
+        val rows: List<List<JwxtHtmlCell>>,
+        val notes: List<String> = emptyList(),
+    ) {
         fun row(cells: List<JwxtHtmlCell>, titles: Set<String>, hasDetail: Boolean = false): JwxtAcademicRow {
             val index = headers.indexOfFirst { key(it) in titles }
             val title = cells.getOrNull(index)?.text?.let(::inline).orEmpty()

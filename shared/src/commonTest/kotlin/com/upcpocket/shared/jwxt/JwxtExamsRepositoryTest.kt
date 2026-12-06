@@ -181,6 +181,10 @@ class JwxtExamsRepositoryTest {
                         respond("<table><tr><th>课程属性</th><th>要求学分</th><th>已修学分</th></tr><tr><td>必修</td><td>90</td><td>60</td></tr><tr><td colspan='3'>合成表注</td></tr></table>")
                     }
                     "/jsxsd/pyfa/pyfa_query" -> respond(course)
+                    "/jsxsd/xsxj/xsydxx.do" -> respond(
+                        "<table class='layui-table'><tr><th>原班级</th><th>异动类别</th><th>终审状态</th></tr>" +
+                            "<tr><td>合成校方说明</td></tr></table>",
+                    )
                     "/jsxsd/ggly/ysgg_query" -> {
                         if (request.method == HttpMethod.Post) assertEquals("2", body()["pageIndex"])
                         respond("<p>共 2 页</p><table id='dataList'><tr><th>公告标题</th><th>发布时间</th></tr><tr><td>合成公告</td><td>合成日期</td></tr></table>")
@@ -255,6 +259,9 @@ class JwxtExamsRepositoryTest {
         val profile = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.PROFILE, null, null, 1).value)
         assertEquals("2026000001", profile.summary.single().value)
         assertEquals(beforeProfile, paths.size)
+        val statusChanges = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.STATUS_CHANGES, null, null, 1).value)
+        assertEquals(emptyList(), statusChanges.groups.single().rows)
+        assertEquals("合成校方说明", statusChanges.summary.single().value)
         val announcements = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.ANNOUNCEMENTS, null, null, 1).value)
         assertEquals(true, announcements.hasNextPage)
         val lastPage = assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.ANNOUNCEMENTS, null, null, 2).value)
