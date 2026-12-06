@@ -70,23 +70,48 @@ struct DirectoryView: View {
     private func officeCard(_ office: DirectoryOffice) -> some View {
         PocketCard(usesGlass: false) {
             VStack(alignment: .leading, spacing: 9) {
-                Text(office.unit).font(.headline)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(office.unit).font(.headline)
+                    if office.campus == "all" {
+                        Text("两校区通用")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    }
+                    if !office.category.isEmpty {
+                        Text(office.category)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 if office.name != office.unit { Text(office.name).font(.subheadline) }
+                if !office.duties.isEmpty {
+                    Text(office.duties)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 if !office.address.isEmpty { Label(office.address, systemImage: "mappin") }
-                ForEach(office.phones, id: \.number) { phone in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(phone.number).monospacedDigit()
-                            if !phone.label.isEmpty { Text(phone.label).font(.caption).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        if let url = URL(string: "tel:" + phone.number.filter { $0.isNumber }) {
-                            Link(destination: url) { Label("拨号", systemImage: "phone") }
-                        }
-                        Button { UIPasteboard.general.string = phone.number } label: {
-                            Label("复制", systemImage: "doc.on.doc")
-                        }
-                    }.buttonStyle(.bordered)
+                if office.phones.isEmpty {
+                    Text("暂未公开办公电话，请参考地址、职责或官网来源")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(office.phones, id: \.number) { phone in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(phone.number).monospacedDigit()
+                                if !phone.label.isEmpty { Text(phone.label).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if let url = URL(string: "tel:" + phone.number.filter { $0.isNumber }) {
+                                Link(destination: url) { Label("拨号", systemImage: "phone") }
+                            }
+                            Button { UIPasteboard.general.string = phone.number } label: {
+                                Label("复制", systemImage: "doc.on.doc")
+                            }
+                        }.buttonStyle(.bordered)
+                    }
                 }
                 if !office.checkedOn.isEmpty {
                     Text("资料核对：\(office.checkedOn)").font(.caption).foregroundStyle(.secondary)

@@ -1,0 +1,156 @@
+import Foundation
+import Observation
+
+struct CurriculumTarget: Codable, Equatable {
+    let cohort: String
+    let collegeId: String
+    let majorId: String
+    let directionCode: String?
+    let accountVersion: String?
+}
+
+enum CurriculumTargetError: Error {
+    case storage
+    case accountUnavailable
+}
+
+@MainActor @Observable
+final class CurriculumTargetStore {
+    private let fileURL: URL?
+    private(set) var target: CurriculumTarget?
+    private(set) var storageIssue: String?
+    @ObservationIgnored private var pendingClear = false
+
+    init(fileURL: URL? = nil) {
+        self.fileURL = fileURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("UPCPocketKit", isDirectory: true)
+            .appendingPathComponent("curriculum", isDirectory: true)
+            .appendingPathComponent("target-v1.json")
+    }
+
+    func restore(account: SchoolAccountModel) {
+        if account.isChanging || pendingClear {
+            target = nil
+            return
+        }
+        switch account.status {
+        case .loading, .unavailable, .corrupted:
+            target = nil
+            return
+        case .missing, .saved:
+            break
+        }
+
+        let currentVersion: String?
+        if account.hasSavedAccount {
+            guard let resolved = try? account.balanceAccount()?.version else {
+                target = nil
+                return
+            }
+            currentVersion = resolved
+        } else {
+            currentVersion = nil
+        }
+
+        guard let fileURL else {
+            target = nil
+            storageIssue = "本机存储目录不可用。"
+            return
+        }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            target = nil
+            storageIssue = nil
+            return
+        }
+        do {
+            let data = try Data(contentsOf: fileURL)
+            let saved = try JSONDecoder().decode(CurriculumTarget.self, from: data)
+            storageIssue = nil
+            if let savedVersion = saved.accountVersion {
+                target = (savedVersion == currentVersion) ? saved : nil
+            } else {
+                target = saved
+            }
+        } catch {
+            target = nil
+            storageIssue = "已保存的培养方案目标无法读取，可重新选择。"
+        }
+    }
+
+    func save(
+        cohort: String,
+        collegeId: String,
+        majorId: String,
+        directionCode: String?,
+        account: SchoolAccountModel
+    ) throws {
+        guard !account.isChanging else { throw CurriculumTargetError.accountUnavailable }
+        guard account.status != .loading, account.status != .unavailable, account.status != .corrupted else {
+            throw CurriculumTargetError.accountUnavailable
+        }
+        let accountVersion: String?
+        if account.hasSavedAccount {
+            guard let resolved = try? account.balanceAccount()?.version else {
+                throw CurriculumTargetError.accountUnavailable
+            }
+            accountVersion = resolved
+        } else {
+            accountVersion = nil
+        }
+        guard let fileURL else { throw CurriculumTargetError.storage }
+        let value = CurriculumTarget(
+            cohort: cohort,
+            collegeId: collegeId,
+            majorId: majorId,
+            directionCode: directionCode,
+            accountVersion: accountVersion
+        )
+        do {
+            let dir = fileURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var dirURL = dir
+            var dirValues = URLResourceValues()
+            dirValues.isExcludedFromBackup = true
+            try? dirURL.setResourceValues(dirValues)
+
+            let encoded = try JSONEncoder().encode(value)
+            try encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var targetURL = fileURL
+            var fileValues = URLResourceValues()
+            fileValues.isExcludedFromBackup = true
+            try? targetURL.setResourceValues(fileValues)
+
+            pendingClear = false
+            storageIssue = nil
+            target = value
+        } catch {
+            throw CurriculumTargetError.storage
+        }
+    }
+
+    func clear() throws {
+        target = nil
+        storageIssue = nil
+        guard let fileURL else { return }
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            do {
+                try FileManager.default.removeItem(at: fileURL)
+            } catch {
+                if FileManager.default.fileExists(atPath: fileURL.path) {
+                    throw CurriculumTargetError.storage
+                }
+            }
+        }
+        pendingClear = false
+    }
+
+    func clearForAccountChange() throws {
+        target = nil
+        pendingClear = true
+        do {
+            try clear()
+        } catch {
+            throw SchoolAccountError.cleanup
+        }
+    }
+}

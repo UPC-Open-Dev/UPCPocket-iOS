@@ -67,6 +67,7 @@ struct CurriculumCatalog {
         let sourceId: String
         let pdfPage: Int
         let detailRef: String?
+        let detailStatus: String?
     }
 
     struct CreditModule: Decodable {
@@ -84,11 +85,21 @@ struct CurriculumCatalog {
 
     struct SecondClassroom: Decodable { let ruleText: String }
 
-    struct Entry: Identifiable {
+    struct Entry: Identifiable, Hashable {
         var id: String { major.id }
         let cohort: String
         let college: College
         let major: Major
+
+        static func == (lhs: Entry, rhs: Entry) -> Bool {
+            lhs.cohort == rhs.cohort && lhs.college.id == rhs.college.id && lhs.major.majorId == rhs.major.majorId
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(cohort)
+            hasher.combine(college.id)
+            hasher.combine(major.majorId)
+        }
     }
 
     struct MajorShard: Decodable { let majors: [Major] }
@@ -106,16 +117,54 @@ struct CurriculumCatalog {
         let majorId: String
         let detailNotes: [String]
         let sections: [TextSection]
+        let directions: [Direction]
         let courseGroups: [CourseGroup]
         let conflicts: [Conflict]
+
+        init(
+            majorId: String,
+            detailNotes: [String] = [],
+            sections: [TextSection] = [],
+            directions: [Direction] = [],
+            courseGroups: [CourseGroup] = [],
+            conflicts: [Conflict] = []
+        ) {
+            self.majorId = majorId
+            self.detailNotes = detailNotes
+            self.sections = sections
+            self.directions = directions
+            self.courseGroups = courseGroups
+            self.conflicts = conflicts
+        }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
             majorId = try c.value(String.self, "id", "majorId")
             detailNotes = try c.optional([String].self, "dn", "detailNotes") ?? []
             sections = try c.optional([TextSection].self, "sec", "sections") ?? []
+            directions = try c.optional([Direction].self, "dir", "directions") ?? []
             courseGroups = try c.optional([CourseGroup].self, "cg", "courseGroups") ?? []
             conflicts = try c.optional([Conflict].self, "cf", "conflicts") ?? []
+        }
+    }
+
+    struct Direction: Decodable, Identifiable, Equatable {
+        var id: String { code }
+        let code: String
+        let name: String
+        let note: String?
+
+        init(code: String, name: String, note: String? = nil) {
+            self.code = code
+            self.name = name
+            self.note = note
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Field.self)
+            code = try c.value(String.self, "c", "code")
+            name = try c.value(String.self, "n", "name")
+            note = try c.optional(String.self, "no", "note")
         }
     }
 
@@ -135,9 +184,15 @@ struct CurriculumCatalog {
     }
 
     struct Conflict: Decodable {
+        let moduleName: String
         let description: String
+        init(moduleName: String = "", description: String) {
+            self.moduleName = moduleName
+            self.description = description
+        }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
+            moduleName = try c.optional(String.self, "mn", "moduleName") ?? ""
             description = try c.value(String.self, "ds", "description")
         }
     }
@@ -146,14 +201,36 @@ struct CurriculumCatalog {
         var id: String { groupId }
         let groupId: String
         let title: String
+        let scope: String
+        let category: String
         let minCredits: String?
         let selectionRule: String?
         let courses: [Course]
+
+        init(
+            groupId: String,
+            title: String,
+            scope: String = "major",
+            category: String = "",
+            minCredits: String? = nil,
+            selectionRule: String? = nil,
+            courses: [Course] = []
+        ) {
+            self.groupId = groupId
+            self.title = title
+            self.scope = scope
+            self.category = category
+            self.minCredits = minCredits
+            self.selectionRule = selectionRule
+            self.courses = courses
+        }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Field.self)
             groupId = try c.value(String.self, "i", "groupId")
             title = try c.value(String.self, "ti", "title")
+            scope = try c.optional(String.self, "sc", "scope") ?? "major"
+            category = try c.optional(String.self, "cat", "category") ?? ""
             minCredits = try c.optional(String.self, "mc", "minCredits")
             selectionRule = try c.optional(String.self, "sr", "selectionRule")
             courses = try c.optional([Course].self, "c", "courses") ?? []
@@ -172,10 +249,51 @@ struct CurriculumCatalog {
         let required: Bool?
         let isPractice: Bool?
         let isCore: Bool?
+        let stage: String?
+        let directionCodes: [String]
         let totalHours: String?
         let weeksText: String?
         let note: String?
         let pdfPage: Int
+        let needsReview: Bool
+
+        init(
+            offeringId: String,
+            courseCode: String? = nil,
+            nameOverride: String? = nil,
+            englishNameOverride: String? = nil,
+            credits: String? = nil,
+            semesterRaw: String? = nil,
+            semesters: [String] = [],
+            required: Bool? = true,
+            isPractice: Bool? = false,
+            isCore: Bool? = false,
+            stage: String? = nil,
+            directionCodes: [String] = [],
+            totalHours: String? = nil,
+            weeksText: String? = nil,
+            note: String? = nil,
+            pdfPage: Int = 1,
+            needsReview: Bool = false
+        ) {
+            self.offeringId = offeringId
+            self.courseCode = courseCode
+            self.nameOverride = nameOverride
+            self.englishNameOverride = englishNameOverride
+            self.credits = credits
+            self.semesterRaw = semesterRaw
+            self.semesters = semesters
+            self.required = required
+            self.isPractice = isPractice
+            self.isCore = isCore
+            self.stage = stage
+            self.directionCodes = directionCodes
+            self.totalHours = totalHours
+            self.weeksText = weeksText
+            self.note = note
+            self.pdfPage = pdfPage
+            self.needsReview = needsReview
+        }
 
         static func semesterLabel(_ semester: String) -> String {
             semester.hasPrefix("S") ? "夏季学期 \(semester)" : "第 \(semester) 学期"
@@ -202,10 +320,13 @@ struct CurriculumCatalog {
             required = try c.optional(Bool.self, "r", "required") ?? true
             isPractice = try c.optional(Bool.self, "p", "isPractice") ?? false
             isCore = try c.optional(Bool.self, "co", "isCore") ?? false
+            stage = try c.optional(String.self, "st", "stage")
+            directionCodes = try c.optional([String].self, "d", "directionCodes") ?? []
             totalHours = try c.optional(String.self, "th", "totalHours")
             weeksText = try c.optional(String.self, "w", "weeksText")
             note = try c.optional(String.self, "n", "note")
             pdfPage = try c.optional(Int.self, "pg", "pdfPage") ?? 1
+            needsReview = try c.optional(Bool.self, "nr", "needsReview") ?? false
         }
     }
 
@@ -265,6 +386,11 @@ struct CurriculumCatalog {
     func electives(for cohort: String) throws -> Electives? {
         guard let path = index.generalElectiveFiles[cohort] else { return nil }
         return try Self.read(path, root: root)
+    }
+
+    func resolveMajor(cohort: String, collegeId: String, majorId: String) -> Entry? {
+        entries.first { $0.cohort == cohort && $0.college.id == collegeId && $0.major.majorId == majorId }
+            ?? entries.first { $0.cohort == cohort && $0.major.majorId == majorId }
     }
 
     func search(_ query: String, cohort: String? = nil, college: String? = nil) -> [Entry] {
