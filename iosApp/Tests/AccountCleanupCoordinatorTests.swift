@@ -11,11 +11,12 @@ final class AccountCleanupCoordinatorTests: XCTestCase {
             clearGrades: { events.append("grades") },
             clearCurriculumTarget: { events.append("curriculum") },
             clearWidgetBridge: { events.append("widget") },
+            clearCardBalanceWidget: { events.append("cardWidget") },
             clearDiagnostics: { events.append("diagnostics") }
         )
 
         try await coordinator.run()
-        XCTAssertEqual(events, ["chaoxing", "cardBalance", "grades", "curriculum", "widget", "diagnostics"])
+        XCTAssertEqual(events, ["chaoxing", "cardBalance", "grades", "curriculum", "widget", "cardWidget", "diagnostics"])
     }
 
     func testCoordinatorPropagatesFailureAndStopsRemainingSteps() async {
@@ -26,6 +27,7 @@ final class AccountCleanupCoordinatorTests: XCTestCase {
             clearGrades: { throw SchoolAccountError.cleanup },
             clearCurriculumTarget: { events.append("curriculum") },
             clearWidgetBridge: { events.append("widget") },
+            clearCardBalanceWidget: { events.append("cardWidget") },
             clearDiagnostics: { events.append("diagnostics") }
         )
 
@@ -53,6 +55,31 @@ final class AccountCleanupCoordinatorTests: XCTestCase {
         XCTAssertEqual(
             CampusDeepLink.parse(URL(string: "UPCPOCKET://ACCOUNT")!, now: fixedNow),
             .account
+        )
+        XCTAssertEqual(
+            CampusDeepLink.parse(URL(string: "upcpocket://card")!, now: fixedNow),
+            .cardBalance
+        )
+        XCTAssertEqual(
+            CampusDeepLink.parse(URL(string: "upcpocket://power")!, now: fixedNow),
+            .power
+        )
+        XCTAssertEqual(
+            CampusDeepLink.parse(URL(string: "upcpocket://todo")!, now: fixedNow),
+            .todo(.list)
+        )
+        XCTAssertEqual(
+            CampusDeepLink.parse(URL(string: "upcpocket://todo?action=create")!, now: fixedNow),
+            .todo(.create)
+        )
+        let sampleTaskID = UUID()
+        XCTAssertEqual(
+            CampusDeepLink.parse(URL(string: "upcpocket://todo?id=\(sampleTaskID.uuidString)")!, now: fixedNow),
+            .todo(.item(sampleTaskID))
+        )
+        XCTAssertEqual(
+            CampusDeepLink.parse(URL(string: "upcpocket://todo?id=not-a-uuid")!, now: fixedNow),
+            .todo(.list)
         )
         XCTAssertNil(CampusDeepLink.parse(URL(string: "https://upc.edu.cn/timetable")!, now: fixedNow))
         XCTAssertNil(CampusDeepLink.parse(URL(string: "upcpocket://unknown")!, now: fixedNow))

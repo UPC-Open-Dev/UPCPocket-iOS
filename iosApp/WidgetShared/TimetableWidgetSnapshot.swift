@@ -84,7 +84,7 @@ struct TimetableWidgetDay: Codable, Equatable, Identifiable, Sendable {
     let courses: [TimetableWidgetCourse]
 }
 
-struct TimetableWidgetPayload: Codable, Equatable, Sendable {
+struct TimetableWidgetPayload: VersionedWidgetPayload {
     static let currentSchemaVersion = 1
 
     let schemaVersion: Int
@@ -181,6 +181,35 @@ enum WidgetCampusClock {
     static func clockLabel(_ date: Date) -> String {
         let minute = minuteOfDay(date)
         return String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    static func shortUpdatedLabel(from date: Date, relativeTo now: Date) -> String {
+        let targetParts = calendar.dateComponents([.year, .month, .day], from: date)
+        let currentParts = calendar.dateComponents([.year, .month, .day], from: now)
+        let time = clockLabel(date)
+        if targetParts.year == currentParts.year,
+           targetParts.month == currentParts.month,
+           targetParts.day == currentParts.day {
+            return time
+        }
+        if targetParts.year == currentParts.year {
+            return String(format: "%02d-%02d %@", targetParts.month ?? 0, targetParts.day ?? 0, time)
+        }
+        return String(format: "%04d-%02d-%02d %@", targetParts.year ?? 0, targetParts.month ?? 0, targetParts.day ?? 0, time)
+    }
+
+    static func monthDayClock(_ date: Date) -> String {
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 \(clockLabel(date))"
+    }
+
+    static func nextMidnight(after date: Date) -> Date {
+        let today = day(date)
+        if let tomorrow = addingDays(1, to: today),
+           let midnight = self.date(on: tomorrow, minute: 0) {
+            return midnight
+        }
+        return date.addingTimeInterval(3600)
     }
 }
 
