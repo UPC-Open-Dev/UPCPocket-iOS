@@ -52,33 +52,27 @@ internal suspend fun JwxtVerifiedReader.academicRead(
             val (major, fields) = JwxtAcademicProtocol.completionForm(get(JwxtRead.PLAN_COMPLETION_INDEX))
             JwxtAcademicRead(JwxtAcademicProtocol.completion(post(JwxtRead.PLAN_COMPLETION, fields), major))
         }
-        JwxtAcademicPageKind.TIMETABLE, JwxtAcademicPageKind.CALENDAR -> {
-            val timetable = kind == JwxtAcademicPageKind.TIMETABLE
-            val endpoint = if (timetable) JwxtRead.TIMETABLE else JwxtRead.CALENDAR
+        JwxtAcademicPageKind.TIMETABLE -> {
             val html = if (term == null && secondary == null) {
-                get(endpoint)
+                get(JwxtRead.TIMETABLE)
             } else {
                 val options = knownOptions ?: fail(PocketError.INVALID_INPUT)
                 val selectedTerm = select(options.terms, term, options.defaultTerm)
-                val form = if (timetable) {
-                    val week = select(options.secondary, secondary, options.defaultSecondary)
-                    form("cj0701id" to "", "zc" to week, "demo" to "", "xnxq01id" to selectedTerm,
-                        "sfFD" to "1", "wkbkc" to "", "kbjcmsid" to "")
-                } else {
-                    if (secondary != null) fail(PocketError.INVALID_INPUT)
-                    form("xnxq01id" to selectedTerm, "xqt" to selectedTerm)
-                }
-                post(endpoint, form)
+                val week = select(options.secondary, secondary, options.defaultSecondary)
+                post(JwxtRead.TIMETABLE, form(
+                    "cj0701id" to "", "zc" to week, "demo" to "", "xnxq01id" to selectedTerm,
+                    "sfFD" to "1", "wkbkc" to "", "kbjcmsid" to "",
+                ))
             }
-            val page = if (timetable) JwxtAcademicProtocol.timetable(html) else JwxtAcademicProtocol.calendar(html)
+            val page = JwxtAcademicProtocol.timetable(html)
             val options = checkNotNull(page.options)
             val filters = JwxtAcademicOptions(
                 options.terms.ifEmpty { knownOptions?.terms.orEmpty() },
                 options.secondary.ifEmpty { knownOptions?.secondary.orEmpty() },
             )
             val activeTerm = options.terms.firstOrNull { it.selected }?.value ?: term ?: filters.defaultTerm
-            val activeSecond = options.secondary.firstOrNull { it.selected }?.value ?: secondary ?: filters.defaultSecondary
-            JwxtAcademicRead(page.withFilters(filters, activeTerm, activeSecond))
+            val activeWeek = options.secondary.firstOrNull { it.selected }?.value ?: secondary ?: filters.defaultSecondary
+            JwxtAcademicRead(page.withFilters(filters, activeTerm, activeWeek))
         }
         JwxtAcademicPageKind.SELECTIONS, JwxtAcademicPageKind.PRE_SELECTIONS, JwxtAcademicPageKind.TEACHING_PROGRESS -> {
             val (optionsEndpoint, listEndpoint) = when (kind) {

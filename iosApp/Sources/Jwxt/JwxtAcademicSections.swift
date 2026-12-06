@@ -18,7 +18,7 @@ enum JwxtArea: String, CaseIterable, Identifiable {
         case .exams: []
         case .grades: [.grades]
         case .plan: [.completion, .executionPlan]
-        case .schedule: [.timetable, .calendar]
+        case .schedule: [.timetable]
         case .selection: [.selections, .preSelections, .teachingProgress]
         case .classrooms: []
         case .profile: [.profile, .graduation, .warnings, .statusChanges]
@@ -32,7 +32,6 @@ enum AcademicSection: String, Identifiable {
     case completion = "学业完成情况"
     case executionPlan = "执行计划"
     case timetable = "教务课表"
-    case calendar = "教学周历"
     case selections = "选课结果"
     case preSelections = "预选结果"
     case teachingProgress = "教学进度"
@@ -52,7 +51,6 @@ enum AcademicSection: String, Identifiable {
         case .completion: .completion
         case .executionPlan: .executionPlan
         case .timetable: .timetable
-        case .calendar: .calendar
         case .selections: .selections
         case .preSelections: .preSelections
         case .teachingProgress: .teachingProgress

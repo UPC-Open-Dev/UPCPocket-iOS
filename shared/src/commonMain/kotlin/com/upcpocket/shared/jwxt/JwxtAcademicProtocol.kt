@@ -215,7 +215,13 @@ internal object JwxtAcademicProtocol {
             val matched = matchedTable(list, course) ?: fail(PocketError.PROTOCOL)
             if (matched.rows.isNotEmpty()) groups += JwxtAcademicGroup(title, matched.rows.map { matched.row(it, course) })
         }
-        return JwxtAcademicPage(groups, options = scheduleOptions(html, timetable = true))
+        return JwxtAcademicPage(
+            groups,
+            options = JwxtAcademicOptions(
+                JwxtHtmlLite.extractSelectOptions(html, "xnxq01id").filter { it.value.isNotBlank() },
+                JwxtHtmlLite.extractSelectOptions(html, "zc"),
+            ),
+        )
     }
 
     fun classroomGrid(html: String): JwxtAcademicPage {
@@ -265,29 +271,6 @@ internal object JwxtAcademicProtocol {
     private fun font(raw: String, vararg names: String): String = names.firstNotNullOfOrNull { name ->
         JwxtHtmlLite.findElementsWithAttr(raw, "font", "title", name).firstOrNull()?.let(JwxtHtmlLite::inlineText)
     }.orEmpty()
-
-    fun calendar(html: String): JwxtAcademicPage {
-        requirePage(html)
-        val table = JwxtHtmlLite.findTableById(html, "kbtable") ?: fail(PocketError.PROTOCOL)
-        val header = table.rows.firstOrNull()?.cells ?: fail(PocketError.PROTOCOL)
-        if (header.size < 8) fail(PocketError.PROTOCOL)
-        val fallback = listOf("星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六")
-        val days = header.drop(1).take(7).mapIndexed { i, cell -> cell.text.ifBlank { fallback[i] } }
-        val rows = table.rows.drop(1).filterNot { it.isHeaderRow }.mapNotNull { row ->
-            if (row.cells.isEmpty() || row.cells.any { JwxtHtmlLite.isExplicitEmptyMessage(it.text) }) return@mapNotNull null
-            val week = row.cells.first().text
-            if (week.isBlank() || row.cells.size < 8) fail(PocketError.PROTOCOL)
-            val title = if (week.all(Char::isDigit)) "第${week}周" else week
-            val dates = days.mapIndexed { i, day -> JwxtAcademicField(day, row.cells[i + 1].text) }.filter { it.value.isNotBlank() }
-            JwxtAcademicRow(title, dates + fields("备注" to row.cells.getOrNull(8)?.text.orEmpty()))
-        }
-        return JwxtAcademicPage(listOf(JwxtAcademicGroup("", rows)), options = scheduleOptions(html, timetable = false))
-    }
-
-    private fun scheduleOptions(html: String, timetable: Boolean) = JwxtAcademicOptions(
-        JwxtHtmlLite.extractSelectOptions(html, "xnxq01id").filter { it.value.isNotBlank() },
-        if (timetable) JwxtHtmlLite.extractSelectOptions(html, "zc") else emptyList(),
-    )
 
     private fun findTable(
         html: String, id: String, vararg required: Set<String>, allowUnmarkedTable: Boolean = false,

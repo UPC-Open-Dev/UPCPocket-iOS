@@ -198,13 +198,6 @@ class JwxtExamsRepositoryTest {
                             <table id="timetable"><tr><th>节次</th><th>日</th><th>一</th><th>二</th><th>三</th><th>四</th><th>五</th><th>六</th></tr>
                             <tr><td>第一大节</td><td></td><td><div class="kbcontent1">合成课程<br><font title="教师">合成教师</font></div></td><td></td><td></td><td></td><td></td><td></td></tr></table>""")
                     }
-                    "/jsxsd/jxzl/jxzl_query" -> {
-                        if (request.method == HttpMethod.Post) {
-                            assertEquals("t2", body()["xnxq01id"])
-                            assertEquals("t2", body()["xqt"])
-                        }
-                        respond("""$scheduleTerms<table id="kbtable"><tr><th>周次</th><th>日</th><th>一</th><th>二</th><th>三</th><th>四</th><th>五</th><th>六</th></tr><tr><td>1</td><td>6日</td><td>7日</td><td>8日</td><td>9日</td><td>10日</td><td>11日</td><td>12日</td></tr></table>""")
-                    }
                     "/jsxsd/kbcx/kbxx_classroom" -> respond("""
                         <select name="xnxqh"><option value="t2">学期二</option></select>
                         <select name="kbjcmsid"><option value="p1">默认</option></select>
@@ -248,7 +241,7 @@ class JwxtExamsRepositoryTest {
 
         val pages = listOf(
             JwxtAcademicPageKind.COMPLETION, JwxtAcademicPageKind.EXECUTION_PLAN, JwxtAcademicPageKind.TIMETABLE,
-            JwxtAcademicPageKind.CALENDAR, JwxtAcademicPageKind.SELECTIONS, JwxtAcademicPageKind.PRE_SELECTIONS,
+            JwxtAcademicPageKind.SELECTIONS, JwxtAcademicPageKind.PRE_SELECTIONS,
             JwxtAcademicPageKind.TEACHING_PROGRESS,
         )
         for (kind in pages) {
@@ -271,7 +264,6 @@ class JwxtExamsRepositoryTest {
         assertEquals(count, paths.size)
         assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.TIMETABLE, "t2", "2", 1).value)
         assertEquals("/jsxsd/xskb/xskb_list.do", paths.last())
-        assertNotNull(repo.queryAcademic(login, JwxtAcademicPageKind.CALENDAR, "t2", null, 1).value)
         val firstCampus = assertNotNull(repo.loadClassroomOptions(login, null, null, null).value)
         assertEquals("a1", firstCampus.buildings.single().value)
         val secondCampus = assertNotNull(repo.loadClassroomOptions(login, "b", null, null).value)

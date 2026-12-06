@@ -134,7 +134,6 @@ internal enum class JwxtRead(
     PLAN_COMPLETION_INDEX("/jsxsd/xxwcqk/xxwcqk_idxOnkcz_10425.do"),
     PLAN_COMPLETION("/jsxsd/xxwcqk/xxwcqkOnkcz_10425.do", setOf("ndzydm", "jx0301zxjhid"), setOf("nj", "yxdm")),
     TIMETABLE("/jsxsd/xskb/xskb_list.do", setOf("cj0701id", "zc", "demo", "xnxq01id", "sfFD", "wkbkc", "kbjcmsid"), allowsGet = true),
-    CALENDAR("/jsxsd/jxzl/jxzl_query", setOf("xnxq01id", "xqt"), allowsGet = true),
     SELECTION_OPTIONS("/jsxsd/xkgl/xsxkjgcx"),
     SELECTION_LIST("/jsxsd/xkgl/loadXsxkjgList", setOf("xnxqid")),
     PRE_SELECTION_OPTIONS("/jsxsd/xkgl/xsyxcx"),
@@ -170,7 +169,6 @@ internal fun campusReadAllowed(service: CasService, path: String, parameters: Pa
             JwxtRead.DEFERRED -> blank("kch", "iswfmes")
             JwxtRead.GRADE_LIST -> form["sfxsbcxq1"] == "1" && blank("kcxz", "kcsx", "kcmc", "sfxsbcxq", "mold")
             JwxtRead.TIMETABLE -> form["sfFD"] == "1" && blank("cj0701id", "demo", "wkbkc", "kbjcmsid")
-            JwxtRead.CALENDAR -> form["xnxq01id"] == form["xqt"]
             JwxtRead.TEACHING_LIST -> blank("kkyx", "kcmc", "skjs")
             JwxtRead.CLASSROOM_GRID -> blank("skyx", "jxlvalue", "skjsid", "skjs", "jsid")
             JwxtRead.ANNOUNCEMENTS, JwxtRead.MESSAGES, JwxtRead.LEAVES -> form["pageIndex"]?.toIntOrNull() in 2..1000
