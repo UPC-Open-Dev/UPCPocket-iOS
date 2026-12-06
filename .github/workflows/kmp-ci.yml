@@ -75,7 +75,9 @@ jobs:
             --tests com.upcpocket.shared.directory.CampusDirectoryTest \
             --tests com.upcpocket.shared.estation.EStationRepositoryTest \
             --tests com.upcpocket.shared.estation.EStationPersonalTest \
-            --tests com.upcpocket.shared.library.TangdaowanLoginTest \
+            --tests 'com.upcpocket.shared.library.*' \
+            --tests 'com.upcpocket.shared.power.*' \
+            --tests 'com.upcpocket.shared.cardbalance.*' \
             --tests 'com.upcpocket.shared.jwxt.*' \
             --tests 'com.upcpocket.shared.shiguang.*' \
             --tests 'com.upcpocket.shared.cardhistory.*' \
@@ -97,6 +99,8 @@ jobs:
           let timetable: TimetableRepository = UpcPocket.shared.timetable
           let classrooms: FreeClassroomRepository = UpcPocket.shared.classrooms
           let power: PowerRepository = UpcPocket.shared.power
+          let cardBalance: CardBalanceRepository = UpcPocket.shared.cardBalance
+          let chaoxing: ChaoxingLoginRepository = UpcPocket.shared.createChaoxingLoginRepository()
           let eStation: EStationRepository = UpcPocket.shared.eStation
           let directory: CampusDirectory? = CampusDirectory.companion.parse(raw: "")
           let map: PocketResult<CampusMap> = CampusMap.companion.parse(raw: "")
@@ -146,7 +150,12 @@ jobs:
               info = plistlib.load(f)
           assert info["MinimumOSVersion"] == "17.0", info.get("MinimumOSVersion")
           assert sorted(info["UIDeviceFamily"]) == [1, 2], info.get("UIDeviceFamily")
-          ats = {"NSExceptionDomains": {"dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True}}}
+          ats = {
+              "NSExceptionDomains": {
+                  "dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True},
+                  "jhzf.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True},
+              }
+          }
           assert info.get("NSAppTransportSecurity") == ats, info.get("NSAppTransportSecurity")
           assert info.get("NSLocationWhenInUseUsageDescription"), "Missing foreground location description"
           assert "NSLocationAlwaysAndWhenInUseUsageDescription" not in info

@@ -5,21 +5,36 @@ import UPCPocketKit
 @MainActor
 struct UPCPocketApp: App {
     @State private var timetable = TimetableModel(service: SchoolKitService())
-    @State private var schoolAccount = SchoolAccountModel()
+    @State private var schoolAccount: SchoolAccountModel
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner()
     @State private var imported = ImportedTimetableStore()
 
-    init() { TaskReminders.installPresenter() }
     @State private var power = PowerModel()
     @State private var library = LibraryModel()
+    @State private var chaoxing: ChaoxingModel
+    @State private var cardBalance: CardBalanceModel
     @State private var appearance = AppearanceModel()
+
+    init() {
+        TaskReminders.installPresenter()
+        let account = SchoolAccountModel()
+        let balance = CardBalanceModel()
+        let seat = ChaoxingModel()
+        account.onAccountCleanup = {
+            seat.signOut()
+            try await balance.clearForAccountChange()
+        }
+        _schoolAccount = State(initialValue: account)
+        _cardBalance = State(initialValue: balance)
+        _chaoxing = State(initialValue: seat)
+    }
 
     var body: some Scene {
         WindowGroup {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
-                           power: power, library: library, imported: imported)
+                           power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance, imported: imported)
                 .environment(\.appearance, appearance)
                 .environment(schoolAccount)
                 .preferredColorScheme(appearance.mode.colorScheme)
@@ -62,9 +77,9 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 
 private enum CampusPage: Hashable {
     case settings, schoolAccount, classrooms, directory, campusMap, floorPlan, curriculum
-    case sportsVenue(SportsVenue), library, power(URL), learningPlatforms
+    case sportsVenue(SportsVenue), library, power(URL, CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
-    case cardHistory(URL)
+    case cardBalance(URL)
 }
 
 struct CampusRootView: View {
@@ -76,6 +91,8 @@ struct CampusRootView: View {
     let planner: LocalPlanner
     let power: PowerModel
     let library: LibraryModel
+    let chaoxing: ChaoxingModel
+    let cardBalance: CardBalanceModel
     let imported: ImportedTimetableStore
 
     @Environment(\.scenePhase) private var scenePhase
@@ -101,7 +118,11 @@ struct CampusRootView: View {
         }
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.accent.color)
-        .task { schoolAccount.restore(); await timetable.restore() }
+        .task {
+            schoolAccount.restore()
+            await cardBalance.restore(account: schoolAccount)
+            await timetable.restore()
+        }
         .task {
             imported.restore()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
@@ -119,7 +140,14 @@ struct CampusRootView: View {
             schoolAccount.restore()
             planner.reconcile()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            Task { await timetable.loadToday(on: CampusClock.day(.now)) }
+            Task {
+                await cardBalance.restore(account: schoolAccount)
+                await timetable.loadToday(on: CampusClock.day(.now))
+            }
+        }
+        .onChange(of: schoolAccount.revision) { _, revision in
+            chaoxing.handleAccountRevisionChange(revision)
+            Task { await cardBalance.restore(account: schoolAccount) }
         }
         .onChange(of: timetable.allowsWeekActions) { _, available in
             guard available, let jump = pendingCampusJump else { return }
@@ -169,17 +197,17 @@ struct CampusRootView: View {
         case .sportsVenue(let venue):
             SportsVenueView(venue: venue)
         case .library:
-            LibraryBranchesView(model: library) { browser.open($0) }
-        case .power(let portal):
-            PowerView(model: power, officialURL: portal) { browser.open(portal) }
+            LibraryBranchesView(model: library, chaoxing: chaoxing) { browser.open($0) }
+        case .power(let portal, let campus):
+            PowerView(model: power, officialURL: portal, initialCampus: campus) { browser.open(portal) }
         case .eStation:
             EStationView { url in browser.open(url) }
         case .jwxtExams:
             JwxtExamsView { browser.open(URL(string: CampusGuideBridge.shared.academicSystem)!) }
         case .shiguang:
             ShiguangView { browser.open(URL(string: "https://dekt.upc.edu.cn/")!) }
-        case .cardHistory(let portal):
-            CampusCardHistoryView { browser.open(portal) }
+        case .cardBalance(let portal):
+            CardBalanceView(model: cardBalance, openAccount: { path.append(.schoolAccount) }) { browser.open(portal) }
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }
@@ -196,7 +224,7 @@ struct CampusRootView: View {
         switch item {
         case .home:
             HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
-                     navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
+                     cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
                      openService: openService, openOfficial: { browser.open($0) })
         case .timetable:
             TimetableView(model: timetable, planner: planner, imported: imported,
@@ -259,16 +287,16 @@ struct CampusRootView: View {
             path.append(.sportsVenue(venue))
         case .library:
             path.append(.library)
-        case .power(let portal):
-            path.append(.power(portal))
+        case .power(let portal, let campus):
+            path.append(.power(portal, campus))
         case .eStation:
             path.append(.eStation)
         case .jwxtExams:
             path.append(.jwxtExams)
         case .shiguang:
             path.append(.shiguang)
-        case .cardHistory(let portal):
-            path.append(.cardHistory(portal))
+        case .cardBalance(let portal):
+            path.append(.cardBalance(portal))
         case .learningPlatforms:
             path.append(.learningPlatforms)
         case .web(let url):

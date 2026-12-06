@@ -16,7 +16,8 @@ internal enum class CasService(val loginUrl: String, val host: String, val callb
     CARD("https://$CAS_HOST/cas/login?service=http%3A%2F%2Fmb-xyk.upc.edu.cn%2Fberserker-auth%2Fcas%2Flogin%2Fwislearn%3FtargetUrl%3Dhttps%253A%252F%252Fmb-xyk.upc.edu.cn%252Fplat%252F%253Fname%253DloginTransit", CARD_HOST, CARD_CALLBACK, "/plat/", listOf("/berserker-auth/oauth/token")),
     JWXT("https://$CAS_HOST/cas/login?service=http%3A%2F%2Fjwxt.upc.edu.cn%2Fsso.jsp", "jwxt.upc.edu.cn", "/sso.jsp", "/jsxsd/framework/xsMainV.htmlx", JwxtRead.entries.map { it.path } + "/jsxsd/xk/LoginToXk"),
     SHIGUANG("https://$CAS_HOST/cas/login?service=http%3A%2F%2Fdekt.upc.edu.cn%2Fcaslogin.jsp", "dekt.upc.edu.cn", "/caslogin.jsp", "/", listOf("/web/index.html", "/index.jsp", "/sysmng/login!loginByUserNoForCas.action", "/actvMng/actvMngFront!jumpActvCampListPageForWeb.action", "/actvMng/actvMngFront!jumpActvCampViewPageForWeb.action", "/actvMng/actvMngFront!jumpSocialPracticeViewPageForWeb.action")),
-    TANGDAOWAN("https://$CAS_HOST/cas/login?service=https%3A%2F%2Flibspace.upc.edu.cn%2Fremote%2Fstatic%2FcasAuth%2FgetServiceByVerifyTicket%2FcasLogin", "libspace.upc.edu.cn", "/remote/static/casAuth/getServiceByVerifyTicket/casLogin", "/libseat/", listOf("/remote/static/sso/login", "/libseat"));
+    TANGDAOWAN("https://$CAS_HOST/cas/login?service=https%3A%2F%2Flibspace.upc.edu.cn%2Fremote%2Fstatic%2FcasAuth%2FgetServiceByVerifyTicket%2FcasLogin", "libspace.upc.edu.cn", "/remote/static/casAuth/getServiceByVerifyTicket/casLogin", "/libseat/", listOf("/remote/static/sso/login", "/libseat")),
+    CHAOXING("https://$CAS_HOST/cas/login?service=https%3A%2F%2Ftyrzfw.chaoxing.com%2Fauth3%2Fupc%2Fcas%2Findex", "tyrzfw.chaoxing.com", "/auth3/upc/cas/index", "/front/third/apps/seat/index", listOf("/auth3/upc/cas/init", "/auth3/upc/cas/index"));
 
     fun isLogin(url: Url): Boolean {
         if (this == TIMETABLE) return url.isTimetableCasLogin()
@@ -40,7 +41,7 @@ internal enum class CasService(val loginUrl: String, val host: String, val callb
         if (this == CARD) return cardCallback(url) || cardResult(url) != null
         if (parseLoginUrl(url.toString()) == null || url.fragment.isNotEmpty() || !url.host.equals(host, true) || url.encodedPath != callback) return false
         val p = url.parameters
-        if (this in setOf(TANGDAOWAN, JWXT, SHIGUANG)) {
+        if (this in setOf(TANGDAOWAN, JWXT, SHIGUANG, CHAOXING)) {
             val ticket = p["ticket"] ?: return false
             return p.names() == setOf("ticket") && p.getAll("ticket")?.size == 1 &&
                 ticket.startsWith("ST-") && ticket.length in 8..4096 && ticket.all { it in '!'..'~' }

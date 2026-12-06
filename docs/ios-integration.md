@@ -154,7 +154,16 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 从「图书馆座位预约 → 唐岛湾图书馆」点「同步图书馆」。`TangdaowanLoginRepository` 使用已保存的学校账号，经校方 CAS 回跳取得应用令牌。校方要求交互时，由非持久网页继续。Swift 交换座位系统令牌，并在查询前核对服务器返回的登录名。离页、切换账号或业务会话失效时清空本次结果，丢弃迟到响应。 [Android 唐岛湾认证](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcLibraryAuthenticator.kt) · [iOS 会话与预约](../iosApp/Sources/Library/LibraryModel.swift)
 
-按馆舍、日期和房间选择座位，可按座号搜索或按座位图浏览。预约和取消均需确认。预约提交前重新读取座位、时段和验证码要求，提交后通过当前预约与历史核对结果。网络中断或结果不明确时，请在「我的预约」核对，未确认的相同预约会阻止重复提交。需要校方预约验证码时，可通过「打开官方预约网页」继续。古镇口东区和求是馆使用各自的超星预约页。 [Android 唐岛湾座位协议](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/library/src/main/kotlin/com/upcpocket/app/data/library) · [Android 超星座位协议](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/library/src/main/kotlin/com/upcpocket/app/data/chaoxing)
+按馆舍、日期和房间选择座位，可按座号搜索或按座位图浏览。预约和取消均需确认。预约提交前重新读取座位、时段和验证码要求，提交后通过当前预约与历史核对结果。网络中断或结果不明确时，请在「我的预约」核对，未确认的相同预约会阻止重复提交。需要校方预约验证码时，可通过「打开官方预约网页」继续。 [Android 唐岛湾座位协议](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/library/src/main/kotlin/com/upcpocket/app/data/library) · [Android 超星座位协议](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866/feature/library/src/main/kotlin/com/upcpocket/app/data/chaoxing)
+
+### 古镇口东区与求是馆超星座位
+
+从「图书馆座位预约 → 古镇口东区图书馆 / 求是馆」可直接使用应用内原生超星选座，同时保留各自官方网页入口：
+
+- `UpcPocket.shared.createChaoxingLoginRepository()` 提供 `ChaoxingLoginRepository`：使用已保存学校账号走 `office → tyrzfw/auth3/upc/cas/init → cas.upc.edu.cn → tyrzfw/cas/index → passport2-api/casreceive → office` SSO 链路（请求附带移动端 `User-Agent` 与 `Accept-Language: zh-CN,zh;q=0.9`），合并/拆分 `Set-Cookie` 后签发单次可用的 `ChaoxingSessionToken`。需要验证码或校方交互时回退到 [非持久 WebKit 登录页](../iosApp/Sources/Library/ChaoxingLoginView.swift)，仅在同时取得 `oa_uid` 与 `oa_deptid` 后采纳内存 Cookie。
+- [ChaoxingModel](../iosApp/Sources/Library/ChaoxingModel.swift) 在激活会话前读取座位入口页 `userLoginInfo.userInfo.sno` 并核对与本机保存账号一致（不在界面展示）；换号或退出登录时立即清空内存会话并拒绝迟到回调。
+- [ChaoxingRepository](../iosApp/Sources/Library/ChaoxingRepository.swift) 与 [ChaoxingSeatView](../iosApp/Sources/Library/ChaoxingSeatView.swift) 支持古镇口东区（`seat`）与求是馆（`seatengine`）：今明两日区域列表与余座统计、房间开放规则与时长约束、「按座位选」（支持浮点坐标+旋转角的缩放平移 `Canvas` 座位图与列表切换）及「按时段找」、选中座位 `getusedtimes` 占用时段展示。
+- 预约提交先拉取官方选座页取得 `submit_enc`、`wfwEngineEnc` 与 `riskCheckOpen` 标记，再按 `submitVerify` 规则计算小写 MD5 `enc`，经过二次状态与时间 rules 复核后单次 `POST submit`；`riskCheckOpen=true` 或返回验证码要求时引导用户到官方页完成；网络异常或非严格布尔响应标记为「提交结果未知」并锁定重复提交。
 
 ## 本科教务考试安排
 
@@ -183,15 +192,26 @@ XcodeGen 将 `DirectoryData.json` 加入 App bundle。SwiftUI 从 bundle 加载�
 
 ## 校园卡流水
 
-从「服务 → 校园卡」点「同步流水」后，`CardHistoryRepository` 使用已保存的学校账号，接续校园卡网关并核对服务端的完整本人学号，再读取全部日期的第一页流水。校方要求验证时，临时网页登录接回同一次同步。离页或账号变化时清除当次结果。余额和充值从「打开校园卡官网」进入，首页的余额和本月支出仍直接打开官网。 [Android 校园卡本人流水](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/card/src/main/kotlin/com/upcpocket/app/data/cardhistory/CardHistoryClient.kt)
+> 现有校园卡流水网关已失效；仓库保留 `CardHistoryRepository` 与 `CardHistoryTests` 以维持兼容性，但普通版「服务 → 校园卡」已切换至下方直连余额页。
+
+原流水链路中，`CardHistoryRepository` 使用已保存的学校账号接续校园卡网关并核对学号读取第一页流水。 [Android 校园卡本人流水](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/feature/card/src/main/kotlin/com/upcpocket/app/data/cardhistory/CardHistoryClient.kt)
+
+### 校园卡直连余额与趋势
+
+从「服务 → 校园卡」或首页「校园账户 → 校园卡余额」打开 [CardBalanceView](../iosApp/Sources/CardBalance/CardBalanceView.swift)：
+
+- KMP 公开 `UpcPocket.shared.cardBalance`（[CardBalanceRepository](../shared/src/commonMain/kotlin/com/upcpocket/shared/cardbalance/CardBalanceRepository.kt)），通过 `http://jhzf.upc.edu.cn:20081/wechat/callinterface/getCardInfo.html` `POST`（携带 `Accept: */*`、`X-Requested-With: XMLHttpRequest`、不附带 Cookie）按本人学号直连查询主余额、过渡余额与总余额（整数分）。响应必须严格校验返回学号与当前保存账号一致。
+- [CardBalanceStore](../shared/src/commonMain/kotlin/com/upcpocket/shared/cardbalance/CardBalanceStore.kt) 使用独立磁盘文件原子保存最新快照及最多 500 条真实历史采样（30 分钟内同账号合并去重），按账号版本隔离；清除操作失败会保留清除标记，在下次清理成功前阻止读取旧缓存。
+- [SchoolAccountModel](../iosApp/Sources/SchoolAccountModel.swift) 通过 `onAccountCleanup` 在更换、删除或清理损坏账号提交钥匙串前清除 `cardBalance` 缓存，清理失败返回 `.cleanup` 并中止钥匙串变更。首页「校园账户」展示已同步余额与「校园卡官网」官方流水入口，余额页提供主/过渡余额比例条和基于 `Charts` 框架的 7 天 / 30 天 / 90 天 / 全部真实快照曲线。
 
 教务 HTML 读取、石光活动解析与校园卡流水沿用固定版 Android 的约定，并保留其 MIT 声明。随包的 MIT 许可正文与该版 Android 和 UPC-MCP 的 MIT 许可相同。 [随包许可](../iosApp/Sources/AndroidBannerLicense.txt) · [固定版 Android 许可](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/LICENSE)
 
 ## 宿舍电量
 
-唐岛湾使用校方原始入口。本人按网页提示在微信完成授权，房间选择和读数查询由校方页面处理。可通过系统分享菜单将校方链接发到微信打开。KMP 的 `PowerRepository` 在 `Library/Application Support/UPCPocketKit` 保存最新一条手工记录，读数为非负十进制字符串，最多三位小数。保存时校验楼号和房号，读写失败返回 `STORAGE`。估算只使用本人输入的金额和单价。古镇口入口继续由独立校方页面处理。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 仓库](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt)
+- **唐岛湾校区**：[PowerRepository](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/PowerRepository.kt) 的 `fetchBuildings()` 与 `queryTangdaowan(building:room:)` 经 `http://dfcz.upc.edu.cn/ShiYou/Default.aspx` Web Forms 拉取楼栋列表并提交精确房间查询；存在多条模糊候选时返回 `ElectricityCandidate` 列表供用户点选，绝不把错房读数写入本机。精确匹配结果以 `source = "query"`（`isManual = false`）保存在 `Library/Application Support/UPCPocketKit`；同时保留原有手工记录保存、充值金额/单价估算和官方网页/微信分享工具栏。
+- **古镇口校区（西区本科生）**：`PowerRepository.guzhenkouUrl(studentId:)` 在本机按 [StudentIdFormat](../shared/src/commonMain/kotlin/com/upcpocket/shared/network/StudentIdFormat.kt) 校验学号并构造 `http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=...`；[PowerView](../iosApp/Sources/PowerView.swift) 明确提示 HTTP 明文传输风险、不持久化该临时输入并在离页时清空，随后调用系统 Safari 打开。 [SwiftUI 电量页](../iosApp/Sources/PowerView.swift) · [KMP 电量协议](../shared/src/commonMain/kotlin/com/upcpocket/shared/power/ElectricityProtocol.kt)
 
-XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 HTTP 例外仅限 `dfcz.upc.edu.cn`，其他域名使用系统默认策略。CI 检查 IPA 中实际生成的 `NSExceptionDomains`。 [App 工程配置](../iosApp/project.yml) · [Apple ATS 域名例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains)
+XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 `NSExceptionDomains` 例外严格限定为 `dfcz.upc.edu.cn` 与 `jhzf.upc.edu.cn`，不包含古镇口域名或通配例外；CI 检查 Release IPA 中实际生成的 `NSExceptionDomains`。 [App 工程配置](../iosApp/project.yml) · [Apple ATS 域名例外](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsexceptiondomains)
 
 ## 校园地图
 

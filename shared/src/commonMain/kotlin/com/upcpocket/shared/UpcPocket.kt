@@ -1,8 +1,11 @@
 package com.upcpocket.shared
 
+import com.upcpocket.shared.library.ChaoxingLoginRepository
 import com.upcpocket.shared.library.TangdaowanLoginRepository
 import com.upcpocket.shared.grades.GradesHttp
 import com.upcpocket.shared.grades.GradesRepository
+import com.upcpocket.shared.cardbalance.CardBalanceRepository
+import com.upcpocket.shared.cardbalance.platformCardBalanceRepository
 import com.upcpocket.shared.classroom.FreeClassroomRepository
 import com.upcpocket.shared.cardhistory.CardHistoryRepository
 import com.upcpocket.shared.estation.EStationPersonalRepository
@@ -33,6 +36,8 @@ object UpcPocket {
 
     fun createTangdaowanLoginRepository(): TangdaowanLoginRepository = TangdaowanLoginRepository(http, Clock.System)
 
+    fun createChaoxingLoginRepository(): ChaoxingLoginRepository = ChaoxingLoginRepository(http, Clock.System)
+
     fun createJwxtExamsRepository(): JwxtExamsRepository = JwxtExamsRepository(http, Clock.System)
 
     fun createShiguangActivitiesRepository(): ShiguangActivitiesRepository = ShiguangActivitiesRepository(http, Clock.System)
@@ -40,6 +45,8 @@ object UpcPocket {
     fun createCardHistoryRepository(): CardHistoryRepository = CardHistoryRepository(http, Clock.System)
 
     val power: PowerRepository by lazy { platformPowerRepository() }
+
+    val cardBalance: CardBalanceRepository by lazy { platformCardBalanceRepository() }
 
     private val eStationPersonalClient by lazy { platformHttpClient() }
     fun createEStationPersonalRepository(): EStationPersonalRepository =

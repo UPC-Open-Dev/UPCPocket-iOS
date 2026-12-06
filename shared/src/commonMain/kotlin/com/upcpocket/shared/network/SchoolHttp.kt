@@ -112,6 +112,10 @@ internal class SchoolHttp(private val client: HttpClient) {
             method = if (form == null) HttpMethod.Get else HttpMethod.Post
             header(HttpHeaders.Accept, "text/html, application/xhtml+xml")
             header(HttpHeaders.CacheControl, "no-store")
+            if (service == CasService.CHAOXING) {
+                header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9")
+                header(HttpHeaders.UserAgent, CHAOXING_MOBILE_USER_AGENT)
+            }
             if (cookie != null) header(HttpHeaders.Cookie, cookie)
             if (form != null) {
                 header(HttpHeaders.Origin, "https://$CAS_HOST")
@@ -140,6 +144,28 @@ internal class SchoolHttp(private val client: HttpClient) {
         }.execute { response ->
             TimetableLoginResponse(response.status.value, response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
                 response.headers.getAll(HttpHeaders.SetCookie).orEmpty(), "")
+        }
+    }
+
+    /** A fixed Chaoxing seat SSO hop GET; redirects are never automatically followed. */
+    suspend fun requestChaoxingHop(url: Url, cookie: String?): TimetableLoginResponse = schoolTransport {
+        if (!com.upcpocket.shared.library.isAllowedChaoxingHopUrl(url)) fail(PocketError.PROTOCOL)
+        client.prepareRequest(url) {
+            method = HttpMethod.Get
+            header(HttpHeaders.Accept, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            header(HttpHeaders.AcceptLanguage, "zh-CN,zh;q=0.9")
+            header(HttpHeaders.UserAgent, CHAOXING_MOBILE_USER_AGENT)
+            header(HttpHeaders.CacheControl, "no-store")
+            if (cookie != null) header(HttpHeaders.Cookie, cookie)
+        }.execute { response ->
+            val status = response.status.value
+            val body = if (status == 200) response.readDocument() else ""
+            TimetableLoginResponse(
+                status,
+                response.headers.getAll(HttpHeaders.Location)?.singleOrNull(),
+                response.headers.getAll(HttpHeaders.SetCookie).orEmpty(),
+                body,
+            )
         }
     }
 
@@ -296,6 +322,8 @@ internal class SchoolHttp(private val client: HttpClient) {
     private companion object {
         const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
         const val MAX_ASSET_BYTES = 512L * 1024
+        const val CHAOXING_MOBILE_USER_AGENT =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
         val passwordField = Regex("<input\\b[^>]*type\\s*=\\s*['\"]password['\"]", RegexOption.IGNORE_CASE)
     }
 }

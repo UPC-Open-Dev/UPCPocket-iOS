@@ -64,21 +64,22 @@ final class ServiceDirectoryTests: XCTestCase {
         guard let campusMap = map.first, case .campusMap = campusMap.route else {
             return XCTFail("地图应使用原生路由")
         }
-        let power = directory.filtered(category: .life, query: "唐岛湾电量")
+        let power = directory.filtered(category: .life, query: "宿舍电量")
         XCTAssertEqual(power.map(\.id), ["power"])
-        guard let tangdaowan = power.first, case .power(let portal) = tangdaowan.route else {
-            return XCTFail("唐岛湾电量应先打开记录页面")
+        guard let tangdaowan = power.first, case .power(let portal, let campus) = tangdaowan.route else {
+            return XCTFail("宿舍电量应打开唐岛湾电费页")
         }
         XCTAssertEqual(portal.absoluteString, "http://dfcz.upc.edu.cn/ShiYou/Default.aspx")
+        XCTAssertEqual(campus, .tangdaowan)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { ["power", "campusmap"].contains($0.id) })
         guard let guzhenkou = directory.services.first(where: { $0.id == "gzkpower" }),
-              case .web(let powerURL) = guzhenkou.route else {
-            return XCTFail("古镇口电费应打开官网")
+              case .power(_, let gzkCampus) = guzhenkou.route else {
+            return XCTFail("古镇口电费应打开原生古镇口页")
         }
-        XCTAssertEqual(powerURL.absoluteString, "https://gzkdf.upc.edu.cn/acmswx/index.aspx")
+        XCTAssertEqual(gzkCampus, .guzhenkou)
         guard let campusCard = directory.services.first(where: { $0.id == "campuscard" }),
-              case .cardHistory(let cardURL) = campusCard.route else {
-            return XCTFail("校园卡应打开本人流水页")
+              case .cardBalance(let cardURL) = campusCard.route else {
+            return XCTFail("校园卡应打开原生余额页")
         }
         XCTAssertEqual(cardURL.absoluteString, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")
     }
@@ -91,7 +92,6 @@ final class ServiceDirectoryTests: XCTestCase {
             ("digital", "https://i.upc.edu.cn/"),
             ("jwc", "https://jwc.upc.edu.cn/"),
             ("schools", "https://www.upc.edu.cn/jxkydw.htm"),
-            ("gzkpower", "https://gzkdf.upc.edu.cn/acmswx/index.aspx"),
             ("timetableweb", "https://app.upc.edu.cn/site/weekschedule/index"),
             ("classroomweb", "https://app.upc.edu.cn/freeclass/wap/default/all"),
             ("zhidao", "https://passport.zhihuishu.com/login"),

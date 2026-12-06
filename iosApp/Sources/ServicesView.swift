@@ -4,9 +4,9 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL), web(URL)
+    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL, CampusChoice), web(URL)
     case grades, eStation, learningPlatforms, jwxtExams, shiguang
-    case cardHistory(URL)
+    case cardBalance(URL)
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -93,17 +93,18 @@ final class ServiceDirectory {
         CampusService(id: "academic", title: "教务系统", subtitle: "考试、成绩、培养方案与教务查询", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
         CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .campus),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
-        CampusService(id: "power", title: "唐岛湾电量", subtitle: "宿舍电量 · 校方查询与本机记录", icon: "bolt.fill", tint: .orange,
-                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!), category: .life),
-        CampusService(id: "campuscard", title: "校园卡", subtitle: "本人流水 · 校园卡官网", icon: "creditcard", tint: .blue,
-                      route: .cardHistory(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life),
+        CampusService(id: "power", title: "宿舍电量", subtitle: "唐岛湾电量实时查询与本机记录", icon: "bolt.fill", tint: .orange,
+                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!, .tangdaowan), category: .life),
+        CampusService(id: "campuscard", title: "校园卡", subtitle: "实时余额 · 历史趋势", icon: "creditcard", tint: .blue,
+                      route: .cardBalance(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
         web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
         CampusService(id: "estation", title: "e站通", subtitle: "公开办事事项与指南", icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
-        web("gzkpower", "古镇口电费", "官方查询页 · 可能存在证书问题", "bolt", .life, CampusGuideBridge.shared.guzhenkouPower),
+        CampusService(id: "gzkpower", title: "古镇口电费", subtitle: "西区本科生 · 学号直达校方页", icon: "bolt", tint: .orange,
+                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!, .guzhenkou), category: .life),
         web("timetableweb", "课表网页", "官方周课表", "calendar", .study, CampusGuideBridge.shared.weeklyTimetable),
         web("classroomweb", "空闲教室网页", "官方查询页", "door.left.hand.open", .study, CampusGuideBridge.shared.freeClassrooms),
         web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, CampusGuideBridge.shared.zhidao),

@@ -169,6 +169,11 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
 }
 
 @MainActor @Observable final class SchoolAccountModel {
+    struct BalanceAccount: Equatable {
+        let version: String
+        let studentId: String
+    }
+
     enum Status { case loading, missing, saved, corrupted, unavailable }
     private enum Identity: Equatable { case unknown, missing, saved(String), untrusted }
     private(set) var status: Status = .loading
@@ -180,6 +185,7 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
     private(set) var revision = 0
     @ObservationIgnored private var identity: Identity = .unknown
     @ObservationIgnored private var authorization = SchoolAccountAuthorizationToken()
+    @ObservationIgnored var onAccountCleanup: (@MainActor () async throws -> Void)?
     private let vault: any SchoolAccountVault
 
     init(vault: (any SchoolAccountVault)? = nil) { self.vault = vault ?? KeychainSchoolAccountVault() }
@@ -239,6 +245,20 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
             guard let record else { return nil }
             guard previous == identity else { throw SchoolAccountError.busy }
             return record.credential
+        } catch SchoolAccountError.busy { throw SchoolAccountError.busy }
+        catch { reject(error); throw error }
+    }
+
+    func balanceAccount() throws -> BalanceAccount? {
+        guard !isChanging else { throw SchoolAccountError.busy }
+        guard status != .unavailable, status != .corrupted, status != .loading else { throw SchoolAccountError.unavailable }
+        do {
+            let previous = identity
+            let record = try vault.read()
+            accept(record)
+            guard let record else { return nil }
+            guard previous == identity else { throw SchoolAccountError.busy }
+            return BalanceAccount(version: record.version, studentId: record.credential.username)
         } catch SchoolAccountError.busy { throw SchoolAccountError.busy }
         catch { reject(error); throw error }
     }
@@ -310,6 +330,7 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         isChanging = true
         defer { isChanging = false }
         do {
+            try await onAccountCleanup?()
             try await timetable.clearSessionAndCache {
                 if verifyIdentity || expectedRevision != nil {
                     let current = try self.vault.read()
@@ -324,6 +345,7 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         catch TimetableModel.AccountChangeError.busy { throw SchoolAccountError.busy }
         catch TimetableModel.AccountChangeError.cleanup { throw SchoolAccountError.cleanup }
         catch SchoolAccountError.busy { throw SchoolAccountError.busy }
+        catch SchoolAccountError.cleanup { throw SchoolAccountError.cleanup }
         catch SchoolAccountError.accountChanged { throw SchoolAccountError.accountChanged }
         catch {
             let operationError = error

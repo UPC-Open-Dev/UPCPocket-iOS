@@ -28,27 +28,32 @@ enum LibraryBranch: CaseIterable, Identifiable {
 
 struct LibraryBranchesView: View {
     let model: LibraryModel
+    let chaoxing: ChaoxingModel
     let open: (URL) -> Void
 
     var body: some View {
         PageScroll(maxWidth: 600) {
             VStack(spacing: 12) {
                 ForEach(LibraryBranch.allCases) { branch in
-                    if branch == .tangdaowan {
+                    switch branch {
+                    case .tangdaowan:
                         NavigationLink {
                             LibraryView(model: model, openOfficial: { open(branch.reservationURL) })
                         } label: {
                             branchCard(branch, icon: "chevron.right")
                         }
                         .buttonStyle(.plain)
-                    } else {
-                        Button {
-                            open(branch.reservationURL)
+                    case .guzhenkouEast, .qiushi:
+                        NavigationLink {
+                            ChaoxingSeatView(
+                                model: chaoxing,
+                                initialKind: branch == .guzhenkouEast ? .seat : .seatengine,
+                                openOfficial: open
+                            )
                         } label: {
-                            branchCard(branch, icon: "arrow.up.right")
+                            branchCard(branch, icon: "chevron.right")
                         }
                         .buttonStyle(.plain)
-                        .accessibilityHint("打开该馆的官方预约网页")
                     }
                 }
             }

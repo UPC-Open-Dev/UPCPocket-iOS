@@ -11,6 +11,7 @@ struct HomeView: View {
     let planner: LocalPlanner
     let services: ServiceDirectory
     let power: PowerModel
+    let cardBalance: CardBalanceModel
     let navigate: (CampusDestination) -> Void
     let openTimetable: (String) -> Void
     let openSettings: () -> Void
@@ -348,18 +349,32 @@ struct HomeView: View {
                 }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                if let card, case .cardHistory(let portal) = card.route {
-                    accountTile("校园卡余额", value: "--", detail: "前往官网查询", icon: "creditcard", color: card.tint) { openOfficial(portal) }
+                if let card {
+                    let snap = cardBalance.snapshot
+                    let masked = overviewMasked && snap != nil
+                    accountTile("校园卡余额",
+                                value: masked ? "••••" : (snap.map { "¥\($0.totalBalanceText)" } ?? "--"),
+                                detail: masked ? "已隐藏" : (snap != nil ? "最近同步快照" : (cardBalance.gate == .missing ? "设置账号后查询" : "点按查询余额")),
+                                icon: "creditcard", color: card.tint) { openService(card) }
                 }
                 if let powerService {
                     let reading = powerID == "power" ? power.entry : nil
                     let masked = overviewMasked && reading != nil
+                    let powerDetail: String = {
+                        if masked { return "已隐藏" }
+                        if powerID == "power" {
+                            if let issue = power.issue { return issue }
+                            guard let reading else { return "尚无本机记录" }
+                            return reading.isQueried ? "校方实时查询" : "本机手工记录"
+                        }
+                        return "古镇口西区查询"
+                    }()
                     accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",
-                                detail: masked ? "已隐藏" : (powerID == "power" ? (power.issue ?? (reading == nil ? "尚无本机记录" : "本机手工记录")) : "古镇口官网查询"),
+                                detail: powerDetail,
                                 icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
                 }
-                if let card, case .cardHistory(let portal) = card.route {
-                    accountTile("本月支出", value: "--", detail: "前往官网查询", icon: "chart.bar", color: card.tint) { openOfficial(portal) }
+                if let card, case .cardBalance(let portal) = card.route {
+                    accountTile("校园卡官网", value: "官方入口", detail: "查看学校流水页", icon: "safari", color: card.tint) { openOfficial(portal) }
                 }
                 let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
                 accountTile("待办事项", value: planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",

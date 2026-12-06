@@ -31,6 +31,8 @@ targets:
           NSExceptionDomains:
             dfcz.upc.edu.cn:
               NSExceptionAllowsInsecureHTTPLoads: true
+            jhzf.upc.edu.cn:
+              NSExceptionAllowsInsecureHTTPLoads: true
         NSLocationWhenInUseUsageDescription: 在校园地图上显示你的当前位置，帮助选择路线起点。
     settings:
       base:
