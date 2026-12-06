@@ -51,7 +51,7 @@ KMP CI 在 Ubuntu 和 Windows 上编译 common metadata 并运行 JVM 测试。`
 
 ## 许可
 
-- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。遵守该许可条款即可商用。
+- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。
 - **商业授权**　如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
 
 随项目使用的第三方内容保留各自的版权和许可：[头图 MIT 许可](iosApp/Sources/AndroidBannerLicense.txt)、[通讯录 MIT 许可](iosApp/Sources/DirectoryLicense.txt)、[地图来源及 MIT、ODbL 许可](iosApp/Sources/CampusMapResources/)、[Core MIT 许可](iosApp/Sources/UPCPocketCore-MIT.txt)。
