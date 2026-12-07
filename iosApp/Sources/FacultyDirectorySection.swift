@@ -1,18 +1,52 @@
 import SwiftUI
 import UPCPocketKit
 
+private enum FacultyDirectoryStore {
+    private struct SendableBox: @unchecked Sendable {
+        let value: FacultyDirectory?
+    }
+
+    private final class DirectoryCache: @unchecked Sendable {
+        let lock = NSLock()
+        var value: FacultyDirectory?
+    }
+
+    private static let cache = DirectoryCache()
+
+    static func cached() -> FacultyDirectory? {
+        cache.lock.withLock { cache.value }
+    }
+
+    private static func loadSynchronously() -> FacultyDirectory? {
+        if let cached = cached() { return cached }
+        guard let url = Bundle.main.url(forResource: "FacultyData", withExtension: "json"),
+              let raw = try? String(contentsOf: url, encoding: .utf8),
+              let parsed = FacultyDirectory.companion.parse(raw: raw) else { return nil }
+        cache.lock.withLock {
+            if cache.value == nil { cache.value = parsed }
+        }
+        return cached()
+    }
+
+    static func loadAsync() async -> FacultyDirectory? {
+        if let cached = cached() { return cached }
+        let boxed = await Task.detached(priority: .userInitiated) {
+            SendableBox(value: Self.loadSynchronously())
+        }.value
+        return boxed.value
+    }
+}
+
 struct FacultyDirectorySection: View {
     @State private var collegeID = ""
     @State private var keyword = ""
-
-    private static let directory: FacultyDirectory? = {
-        guard let url = Bundle.main.url(forResource: "FacultyData", withExtension: "json"),
-              let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return FacultyDirectory.companion.parse(raw: raw)
-    }()
+    @State private var directory: FacultyDirectory? = FacultyDirectoryStore.cached()
+    @State private var loadFailed = false
+    @State private var filteredMatches: [FacultyMatch] = []
 
     var body: some View {
-        if let directory = Self.directory {
+        Group {
+            if let directory {
             PocketCard {
                 VStack(alignment: .leading, spacing: 12) {
                     Picker("学院", selection: $collegeID) {
@@ -48,14 +82,34 @@ struct FacultyDirectorySection: View {
             } else {
                 StatePanel(title: "查找教师", detail: "输入姓名或拼音，或选择学院浏览公开名录。", icon: "person.text.rectangle")
             }
-        } else {
+        } else if loadFailed {
             StatePanel(title: "教师名录无法读取", detail: "随应用提供的离线资料不可用。", icon: "exclamationmark.circle")
+        } else {
+            BusyPanel(title: "正在读取教师名录")
         }
+        }
+        .task {
+            guard directory == nil else {
+                refreshMatches()
+                return
+            }
+            let loaded = await FacultyDirectoryStore.loadAsync()
+            guard !Task.isCancelled else { return }
+            if let loaded {
+                directory = loaded
+                loadFailed = false
+                refreshMatches()
+            } else {
+                loadFailed = true
+            }
+        }
+        .onChange(of: collegeID) { _, _ in refreshMatches() }
+        .onChange(of: keyword) { _, _ in refreshMatches() }
     }
 
     @ViewBuilder
     private func matches(in directory: FacultyDirectory) -> some View {
-        let matches = directory.search(collegeId: collegeID.isEmpty ? nil : collegeID, keyword: keyword)
+        let matches = filteredMatches
         if matches.isEmpty {
             StatePanel(title: "未找到教师", detail: "试试其他关键词或学院。", icon: "magnifyingglass")
         } else {
@@ -78,5 +132,17 @@ struct FacultyDirectorySection: View {
                 }
             }
         }
+    }
+
+    private func refreshMatches() {
+        guard let directory else {
+            filteredMatches = []
+            return
+        }
+        guard !collegeID.isEmpty || !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            filteredMatches = []
+            return
+        }
+        filteredMatches = directory.search(collegeId: collegeID.isEmpty ? nil : collegeID, keyword: keyword)
     }
 }

@@ -216,18 +216,21 @@ XcodeGen 从 `project.yml` 生成 `Info.plist`。ATS 的 `NSExceptionDomains` �
 
 ## 校园地图
 
-XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图和路线，并在用户点按后请求一次系统前台位置。地点检索和路线规划均在 KMP 本机完成。地点检索键及距离计算使用 Core；楼层图在 Swift 规范化文本后通过共享桥接取得 UTF-16 偏移，并以 Swift 字符边界校验。 [SwiftUI 地图页](../iosApp/Sources/CampusMapView.swift) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
+XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `campus_map.json`，绘制底图、步骑路线、实时定位蓝点与罗盘朝向，并在用户发起预览/定位/导航时请求严格限定前台的 `WhenInUse` 系统位置与罗盘更新（退后台或离开页面立即停止更新，绝不声明后台定位权限）。从首页/课表的课程详情点按「在校园地图查看」或从通讯录点击已核实的 `mapTarget` 可携带目标直接进入地图；导航中支持楼内出口衔接、3 次 / 4 秒迟滞偏航重算与双次确认到达。地点解析、检索和路线规划均在 KMP 本机完成，地点检索键及距离计算使用 Core。 [SwiftUI 地图与导航](../iosApp/Sources/CampusMap/) · [KMP 地图](../shared/src/commonMain/kotlin/com/upcpocket/shared/campusmap/CampusMap.kt) · [定位用途配置](../iosApp/project.yml)
 
 | 方法 | 行为 |
 | --- | --- |
 | `CampusMap.companion.parse(raw:)` | 校验两校区的地图资源。无效 JSON 或无效路网返回 `PROTOCOL`。 |
-| `map.search(campus:query:)` | 校区为 `tdw` 或 `gzk`。按名称、别名、类别和片区检索带坐标地点，空关键词返回空列表。 |
+| `map.search(campus:query:)` | 校区为 `tdw` 或 `gzk`。按名称、别名、类别和片区排序检索非入口地点，空关键词返回空列表。 |
+| `map.resolvePlace(campus:placeId:)` | 按校区和地点 ID 精确解析可导航的非入口地点（供通讯录 `DirectoryOffice.mapTarget` 跳转使用）。 |
+| `map.resolveTimetablePlace(raw:)` | 兼容全角数字/括号与尾部备注，在两校区间解析课表地点缩写或楼栋+房号并返回唯一匹配，校区/地点冲突则返回 `nil`。 |
 | `map.routePlaces(campus:startPlaceId:startPoint:endPlaceId:bike:)` | 起点传地点 ID 或 `MapPoint(lon:lat:)`，二选一。终点传地点 ID。坐标使用经纬度，路线优先采用可接路的已核对入口。 |
+| `map.routePlacesWithPreference(...preferredEntranceId:)` | 在 `routePlaces` 基础上支持偏航重算优先沿用原终点入口，以及唐岛湾楼内出发自动匹配就近楼门（标记 `startFromEntrance`）。 |
 | `map.route(campus:start:end:bike:)` | 起点与终点均传经纬度，返回有向路网中的步行或骑行路线。 |
 
-`MapRoute` 提供路径坐标、距离（米）、预计耗时（秒）和可用的终点入口名称。骑行路线可沿已有步道走到可骑路段，`bikeFromIndex` 标记上车位置，`walkFromIndex` 标记下车转步行的位置。索引从零开始，`-1` 表示该段不存在。路由参数无效返回 `INVALID_INPUT`，地点缺少接路或路网不连通返回 `CACHE_MISSING`，骑行失败时界面提供步行选项。
+`MapRoute` 提供路径坐标、距离（米）、预计耗时（秒）、可用终点入口名称与 ID（`destinationEntranceId`）以及是否从楼内出口衔接（`startFromEntrance`）。骑行路线可沿已有步道走到可骑路段，`bikeFromIndex` 标记上车位置，`walkFromIndex` 标记下车转步行的位置。索引从零开始，`-1` 表示该段不存在。路由参数无效返回 `INVALID_INPUT`，地点缺少接路或路网不连通返回 `CACHE_MISSING`，骑行失败时界面提供步行选项。
 
-地图数据以 ODbL 1.0 分发。随包数据、来源记录和完整许可在同一目录，地图页显示 OpenStreetMap 署名。唐岛湾楼门实际开放情况和古镇口西区路网覆盖仍按现场情况判断。 [地图数据与许可](../iosApp/Sources/CampusMapResources/) · [OpenStreetMap 许可](https://www.openstreetmap.org/copyright)
+地图数据以 ODbL 1.0 分发。随包数据、来源记录和完整许可在同一目录，地图页显示 OpenStreetMap 署名。唐岛湾楼门实际开放情况、偏航/转向实地体感与古镇口西区路网覆盖仍按现场情况判断。 [地图数据与许可](../iosApp/Sources/CampusMapResources/) · [OpenStreetMap 许可](https://www.openstreetmap.org/copyright)
 
 ## 持久化与验收
 

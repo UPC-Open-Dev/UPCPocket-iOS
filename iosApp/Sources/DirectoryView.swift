@@ -2,6 +2,42 @@ import SwiftUI
 import UIKit
 import UPCPocketKit
 
+private enum CampusDirectoryStore {
+    private struct SendableBox: @unchecked Sendable {
+        let value: CampusDirectory?
+    }
+
+    private final class DirectoryCache: @unchecked Sendable {
+        let lock = NSLock()
+        var value: CampusDirectory?
+    }
+
+    private static let cache = DirectoryCache()
+
+    static func cached() -> CampusDirectory? {
+        cache.lock.withLock { cache.value }
+    }
+
+    private static func loadSynchronously() -> CampusDirectory? {
+        if let cached = cached() { return cached }
+        guard let url = Bundle.main.url(forResource: "DirectoryData", withExtension: "json"),
+              let raw = try? String(contentsOf: url, encoding: .utf8),
+              let parsed = CampusDirectory.companion.parse(raw: raw) else { return nil }
+        cache.lock.withLock {
+            if cache.value == nil { cache.value = parsed }
+        }
+        return cached()
+    }
+
+    static func loadAsync() async -> CampusDirectory? {
+        if let cached = cached() { return cached }
+        let boxed = await Task.detached(priority: .userInitiated) {
+            SendableBox(value: Self.loadSynchronously())
+        }.value
+        return boxed.value
+    }
+}
+
 struct DirectoryView: View {
     private enum Section: String, CaseIterable {
         case offices = "办公单位"
@@ -11,14 +47,18 @@ struct DirectoryView: View {
     @State private var campus: CampusChoice
     @State private var keyword = ""
     @State private var section = Section.offices
-    private static let directory: CampusDirectory? = {
-        guard let url = Bundle.main.url(forResource: "DirectoryData", withExtension: "json"),
-              let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        return CampusDirectory.companion.parse(raw: raw)
-    }()
+    @State private var directory: CampusDirectory?
+    @State private var loadFailed = false
+    @State private var filteredOffices: [DirectoryOffice] = []
+    private let openMapTarget: ((CampusChoice, String, String) -> Void)?
 
-    init(preferredCampus: CampusChoice) {
+    init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
         _campus = State(initialValue: preferredCampus)
+        let cached = CampusDirectoryStore.cached()
+        _directory = State(initialValue: cached)
+        let campusCode = preferredCampus == .tangdaowan ? "tdw" : "gzk"
+        _filteredOffices = State(initialValue: cached?.search(campus: campusCode, keyword: "") ?? [])
+        self.openMapTarget = openMapTarget
     }
 
     var body: some View {
@@ -36,6 +76,23 @@ struct DirectoryView: View {
             }
         }
         .navigationTitle("校园通讯录")
+        .task {
+            guard directory == nil else {
+                refreshOffices()
+                return
+            }
+            let loaded = await CampusDirectoryStore.loadAsync()
+            guard !Task.isCancelled else { return }
+            if let loaded {
+                directory = loaded
+                loadFailed = false
+                refreshOffices()
+            } else {
+                loadFailed = true
+            }
+        }
+        .onChange(of: campus) { _, _ in refreshOffices() }
+        .onChange(of: keyword) { _, _ in refreshOffices() }
     }
 
     @ViewBuilder
@@ -51,20 +108,30 @@ struct DirectoryView: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        if let directory = Self.directory {
-            let offices = directory.search(campus: campus == .tangdaowan ? "tdw" : "gzk", keyword: keyword)
-            if offices.isEmpty {
+        if directory != nil {
+            if filteredOffices.isEmpty {
                 StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
             } else {
-                ForEach(offices, id: \.id) { office in
+                ForEach(filteredOffices, id: \.id) { office in
                     officeCard(office)
                 }
             }
-        } else {
+        } else if loadFailed {
             StatePanel(title: "通讯录无法读取", detail: "随应用提供的离线数据不可用，请更新或重新安装应用。", icon: "exclamationmark.circle")
+        } else {
+            BusyPanel(title: "正在读取通讯录")
         }
         Text("数据整理自 UPCPocket Android 校园通讯录（MIT），来源为各单位官网。")
             .font(.footnote).foregroundStyle(.secondary)
+    }
+
+    private func refreshOffices() {
+        guard let directory else {
+            filteredOffices = []
+            return
+        }
+        let campusCode = campus == .tangdaowan ? "tdw" : "gzk"
+        filteredOffices = directory.search(campus: campusCode, keyword: keyword)
     }
 
     private func officeCard(_ office: DirectoryOffice) -> some View {
@@ -92,6 +159,15 @@ struct DirectoryView: View {
                         .foregroundStyle(.secondary)
                 }
                 if !office.address.isEmpty { Label(office.address, systemImage: "mappin") }
+                if let target = office.mapTarget, let openMapTarget {
+                    Button {
+                        let choice: CampusChoice = target.campus == "gzk" ? .guzhenkou : .tangdaowan
+                        openMapTarget(choice, target.placeId, target.name)
+                    } label: {
+                        Label("在校园地图查看（\(target.name)）", systemImage: "map")
+                    }
+                    .pocketSecondaryButton()
+                }
                 if office.phones.isEmpty {
                     Text("暂未公开办公电话，请参考地址、职责或官网来源")
                         .font(.footnote)

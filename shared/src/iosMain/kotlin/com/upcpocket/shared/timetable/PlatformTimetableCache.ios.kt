@@ -10,5 +10,5 @@ import platform.Foundation.NSUserDomainMask
 internal actual fun platformTimetableCache(): TimetableCache {
     val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true)
         .firstOrNull() as? String
-    return FileTimetableCache(caches?.let { Path(it, "UPCPocketKit") })
+    return CachingTimetableCache(FileTimetableCache(caches?.let { Path(it, "UPCPocketKit") }))
 }

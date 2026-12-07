@@ -87,4 +87,39 @@ final class CustomAppearanceTests: XCTestCase {
         let stillExists = await store.exists(for: .global)
         XCTAssertFalse(stillExists)
     }
+
+    @MainActor
+    func testLoadDecodedImageRespectsMaxEdgeAndMatchesRestoredDimensions() async throws {
+        let suite = "upcpocket.test.decoded.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = CustomBackgroundStore(directoryURL: tempDir)
+        let model = AppearanceModel(defaults: defaults, backgroundStore: store)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 120))
+        let image = renderer.image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 240, height: 120))
+        }
+        let pngData = try XCTUnwrap(image.pngData())
+        await model.importBackground(data: pngData, slot: .global)
+
+        let url = await store.fileURL(for: .global)
+        let decoded = CustomBackgroundStore.loadDecodedImage(
+            from: url,
+            maxEdgePixels: CustomBackgroundSlot.global.maxEdgePixels
+        )
+        let decodedCG = try XCTUnwrap(decoded?.cgImage)
+        XCTAssertEqual(decodedCG.width, model.customBackgroundImage?.cgImage?.width)
+        XCTAssertEqual(decodedCG.height, model.customBackgroundImage?.cgImage?.height)
+
+        model.accent = .custom
+        let previousHex = AppearanceAccentHelper.hexString(from: model.resolvedAccentColor)
+        model.customAccentHex = "#E8710A"
+        XCTAssertEqual(model.customAccentHex, "#E8710A")
+        XCTAssertNotEqual(AppearanceAccentHelper.hexString(from: model.resolvedAccentColor), previousHex)
+    }
 }

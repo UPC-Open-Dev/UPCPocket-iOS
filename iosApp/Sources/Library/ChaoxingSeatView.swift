@@ -691,9 +691,22 @@ private struct ChaoxingSeatCanvas: View {
 
     @State private var gestureZoom: CGFloat = 1
     @State private var gesturePan: CGSize = .zero
+    @State private var cachedBounds: CGRect? = nil
+
+    private var placesFingerprint: String {
+        "\(places.count)|\(places.first?.x ?? 0)|\(places.first?.y ?? 0)|\(places.last?.seatNum ?? "")"
+    }
 
     var body: some View {
-        if let bounds = ChaoxingSeatMapGeometry.bounds(for: places) {
+        canvasContent
+            .task(id: placesFingerprint) {
+                cachedBounds = ChaoxingSeatMapGeometry.bounds(for: places)
+            }
+    }
+
+    @ViewBuilder
+    private var canvasContent: some View {
+        if let bounds = cachedBounds ?? ChaoxingSeatMapGeometry.bounds(for: places) {
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Text("双指缩放、拖动平移，轻点座位选择")
@@ -727,6 +740,9 @@ private struct ChaoxingSeatCanvas: View {
                             let cy = center.y + CGFloat(place.y + place.height / 2 - Double(bounds.midY)) * totalScale
                             let w = max(2, CGFloat(place.width) * totalScale - 2)
                             let h = max(2, CGFloat(place.height) * totalScale - 2)
+                            let margin = max(w, h)
+                            guard cx >= -margin, cx <= size.width + margin,
+                                  cy >= -margin, cy <= size.height + margin else { continue }
 
                             let isDisabled = disabledSeats.contains(place.seatNum)
                             let isUsed = usedSeats.contains(place.seatNum)

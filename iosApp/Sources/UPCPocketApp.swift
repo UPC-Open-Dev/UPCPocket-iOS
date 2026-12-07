@@ -126,7 +126,8 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, homeSettings, schoolAccount, classrooms, directory, campusMap, floorPlan, curriculum
+    case settings, homeSettings, schoolAccount, classrooms, directory, floorPlan, curriculum
+    case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(URL, CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
     case cardBalance(URL)
@@ -212,21 +213,25 @@ struct CampusRootView: View {
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.resolvedAccentColor)
         .task {
-            await appearance.restoreCustomBackgrounds()
-            await diagnostics.restore()
             schoolAccount.restore()
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
-            await cardBalance.restore(account: schoolAccount)
+            async let restoreTimetable: Void = timetable.restore()
+            async let restoreBalance: Void = cardBalance.restore(account: schoolAccount)
+            _ = await (restoreTimetable, restoreBalance)
             syncCardWidget()
-            await timetable.restore()
-            await syncWidgets()
         }
         .task {
-            imported.restore()
+            await appearance.restoreCustomBackgrounds()
+        }
+        .task {
+            async let restoreDiagnostics: Void = diagnostics.restore()
+            async let restorePower: Void = power.restore()
+            async let restoreImported: Void = imported.restoreAsync()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             syncTodoWidget()
-            await syncWidgets()
+            _ = await (restoreDiagnostics, restorePower, restoreImported)
+            syncPowerWidget()
         }
         .task(id: widgetSyncTrigger) {
             await syncWidgets()
@@ -239,10 +244,6 @@ struct CampusRootView: View {
         }
         .task(id: todoWidgetSyncTrigger) {
             syncTodoWidget()
-        }
-        .task {
-            await power.restore()
-            syncPowerWidget()
         }
         .task(id: planner.timer?.deadline) {
             guard let deadline = planner.timer?.deadline else { return }
@@ -336,9 +337,11 @@ struct CampusRootView: View {
         case .classrooms:
             ClassroomView(model: classrooms)
         case .directory:
-            DirectoryView(preferredCampus: classrooms.preferredCampus)
-        case .campusMap:
-            CampusMapView(preferredCampus: classrooms.preferredCampus)
+            DirectoryView(preferredCampus: classrooms.preferredCampus) { campus, placeID, name in
+                openCampusMap(.exact(campus: campus, placeId: placeID, label: name))
+            }
+        case .campusMap(let request):
+            CampusMapView(preferredCampus: classrooms.preferredCampus, initialRequest: request)
         case .floorPlan:
             FloorPlanView()
         case .curriculum:
@@ -378,10 +381,12 @@ struct CampusRootView: View {
         case .home:
             HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
                      cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
-                     openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) })
+                     openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
+                     openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .timetable:
             TimetableView(model: timetable, planner: planner, imported: imported,
-                          openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay)
+                          openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay,
+                          openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .services:
             ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
         case .focus:
@@ -507,6 +512,10 @@ struct CampusRootView: View {
         }
     }
 
+    private func openCampusMap(_ request: CampusMapRequest) {
+        path.append(.campusMap(request))
+    }
+
     private func openService(_ service: CampusService) {
         switch service.route {
         case .grades:
@@ -516,7 +525,7 @@ struct CampusRootView: View {
         case .directory:
             path.append(.directory)
         case .campusMap:
-            path.append(.campusMap)
+            path.append(.campusMap(nil))
         case .floorPlan:
             path.append(.floorPlan)
         case .curriculum:

@@ -36,27 +36,40 @@ class FacultyDirectory private constructor(
     val checkedOn: String,
     val colleges: List<FacultyCollege>,
 ) {
-    fun search(collegeId: String?, keyword: String): List<FacultyMatch> {
-        val terms = keyword.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        return colleges.asSequence()
-            .filter { collegeId == null || it.collegeId == collegeId }
-            .flatMap { college -> college.faculty.asSequence().map { FacultyMatch(college, it) } }
-            .filter { match -> terms.isEmpty() || matches(match, terms) }
-            .toList()
+    private class IndexedFaculty(val match: FacultyMatch, val collegeId: String, val searchable: String)
+
+    private val entries: List<IndexedFaculty> = colleges.flatMap { college ->
+        college.faculty.map { person ->
+            val searchable = buildString {
+                append(person.name).append(' ')
+                append(person.pinyin).append(' ')
+                append(person.initials).append(' ')
+                append(person.department).append(' ')
+                append(person.title).append(' ')
+                append(college.collegeName).append(' ')
+                append(college.shortName)
+            }.lowercase()
+            IndexedFaculty(FacultyMatch(college, person), college.collegeId, searchable)
+        }
     }
 
-    private fun matches(match: FacultyMatch, terms: List<String>): Boolean {
-        val (college, person) = match
-        val searchable = listOf(
-            person.name, person.pinyin, person.initials, person.department, person.title,
-            college.collegeName, college.shortName,
-        ).joinToString(" ").lowercase()
-        return terms.all { it in searchable }
+    fun search(collegeId: String?, keyword: String): List<FacultyMatch> {
+        val terms = keyword.trim().lowercase().split(whitespace).filter { it.isNotEmpty() }
+        return entries.mapNotNull { entry ->
+            if ((collegeId == null || entry.collegeId == collegeId) &&
+                (terms.isEmpty() || terms.all { it in entry.searchable })
+            ) {
+                entry.match
+            } else {
+                null
+            }
+        }
     }
 
     companion object {
         private val officialUrl = Regex("https://(?:[a-zA-Z0-9-]+\\.)+upc\\.edu\\.cn(?:/[^\\s]*)?")
         private val date = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+        private val whitespace = Regex("\\s+")
 
         fun parse(raw: String): FacultyDirectory? = try {
             val catalog = Json.decodeFromString<FacultyCatalog>(raw)

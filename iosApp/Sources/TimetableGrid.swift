@@ -141,14 +141,18 @@ struct TimetableGrid: View {
             .accessibilityHint("查看这一天的个人日程")
             .accessibilityIdentifier("timetable.day.\(day)")
 
-            VStack(spacing: 0) {
-                ForEach(WeekLayout.periods, id: \.self) { period in
-                    Rectangle()
-                        .fill(period.isMultiple(of: 2) ? appearance.accent.color.opacity(0.025) : Color.clear)
-                        .frame(height: rowHeight)
-                        .overlay(alignment: .top) { separator }
+            Canvas { context, size in
+                let stripeColor = appearance.accent.color.opacity(0.025)
+                let lineColor = Color.primary.opacity(0.07)
+                for (index, period) in WeekLayout.periods.enumerated() {
+                    let y = CGFloat(index) * rowHeight
+                    if period.isMultiple(of: 2) {
+                        context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rowHeight)), with: .color(stripeColor))
+                    }
+                    context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(lineColor))
                 }
             }
+            .frame(width: width, height: CGFloat(WeekLayout.periods.count) * rowHeight)
             .accessibilityHidden(true)
             .overlay(alignment: .topLeading) {
                 ForEach(blocks) { block in

@@ -76,18 +76,49 @@ struct FloorPlanCatalog: Sendable {
     let shared: FloorPlanLinework
     private let roomsByNumber: [String: [FloorPlanRoomMatch]]
 
+    private final class MainCache: @unchecked Sendable {
+        let lock = NSLock()
+        var value: FloorPlanCatalog?
+    }
+
+    private static let mainCache = MainCache()
+
+    static func cachedMain() -> FloorPlanCatalog? {
+        mainCache.lock.withLock { mainCache.value }
+    }
+
+    static func loadSharedAsync() async throws -> FloorPlanCatalog {
+        if let cached = cachedMain() {
+            return cached
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.load(bundle: .main)
+        }.value
+    }
+
     static func load(bundle: Bundle = .main) throws -> FloorPlanCatalog {
+        if bundle === Bundle.main, let cached = cachedMain() {
+            return cached
+        }
         let decoder = JSONDecoder()
 
         func resource<T: Decodable>(_ name: String, as type: T.Type) throws -> T {
             guard let url = bundle.url(forResource: name, withExtension: "json") else { throw DataError.invalidLayout }
-            return try decoder.decode(type, from: Data(contentsOf: url))
+            return try decoder.decode(type, from: Data(contentsOf: url, options: .mappedIfSafe))
         }
 
         let buildingA = try resource("ZhuoyueFloorA", as: [FloorPlanSheet].self)
         let buildingB = try resource("ZhuoyueFloorB", as: [FloorPlanSheet].self)
         let shared = try resource("ZhuoyueFloorPage5", as: FloorPlanLinework.self)
-        return try FloorPlanCatalog(a: buildingA, b: buildingB, shared: shared)
+        let catalog = try FloorPlanCatalog(a: buildingA, b: buildingB, shared: shared)
+        if bundle === Bundle.main {
+            mainCache.lock.withLock {
+                if mainCache.value == nil {
+                    mainCache.value = catalog
+                }
+            }
+        }
+        return catalog
     }
 
     private init(a: [FloorPlanSheet], b: [FloorPlanSheet], shared: FloorPlanLinework) throws {

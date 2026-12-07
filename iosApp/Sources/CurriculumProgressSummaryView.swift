@@ -19,6 +19,7 @@ struct CurriculumProgressSummaryView: View {
     @State private var detailFailed = false
     @State private var resolvedTargetKey: String?
     @State private var showReviewList = false
+    @State private var progressMemo = ProgressMemo()
 
     private var activeCatalog: CurriculumCatalog? { preloadedCatalog ?? loadedCatalog }
 
@@ -162,8 +163,8 @@ struct CurriculumProgressSummaryView: View {
                 .foregroundStyle(.secondary)
         }
         if let report = gradesModel.presentedReport {
-            let extracted = curriculumGrades(from: report)
-            let incomplete = extracted.incomplete || gradesModel.hasRetainedTerms
+            let memoized = resolveProgress(entry: entry, detail: detail, target: target, report: report)
+            let incomplete = memoized.incomplete
             if gradesModel.cacheStatus == .unreadable {
                 Text("本机成绩缓存读取失败，以下进度使用上次已加载的成绩。")
                     .font(.footnote)
@@ -174,14 +175,7 @@ struct CurriculumProgressSummaryView: View {
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
-            let progress = calculateCurriculumProgress(
-                major: entry.major,
-                detail: detail,
-                catalog: names,
-                generalElectives: electives,
-                directionCode: target.directionCode,
-                grades: extracted.courses
-            )
+            let progress = memoized.progress
             if progress.categories.isEmpty && !entry.major.additiveModules.isEmpty {
                 Text("无法可靠分类方案学分要求，请核对官方原文。")
                     .font(.footnote)
@@ -253,12 +247,12 @@ struct CurriculumProgressSummaryView: View {
             currentCatalog = active
         } else {
             do {
-                let loaded = try CurriculumCatalog.load()
+                let loaded = try await CurriculumCatalog.loadAsync()
                 loadedCatalog = loaded
                 catalogLoadFailed = false
                 currentCatalog = loaded
             } catch {
-                catalogLoadFailed = true
+                if !Task.isCancelled { catalogLoadFailed = true }
                 return
             }
         }
@@ -272,17 +266,48 @@ struct CurriculumProgressSummaryView: View {
             return
         }
         do {
-            if let pair = try currentCatalog.detail(for: entry.major) {
+            if let pair = try await currentCatalog.detailAsync(for: entry.major) {
                 detail = pair.0
                 names = pair.1
-                electives = try? currentCatalog.electives(for: target.cohort)
+                electives = try? await currentCatalog.electivesAsync(for: target.cohort)
                 resolvedTargetKey = targetKey
             } else {
                 detail = nil
                 resolvedTargetKey = targetKey
             }
         } catch {
-            detailFailed = true
+            if !Task.isCancelled { detailFailed = true }
         }
+    }
+
+    private func resolveProgress(
+        entry: CurriculumCatalog.Entry,
+        detail: CurriculumCatalog.Detail,
+        target: CurriculumTarget,
+        report: GradesReport
+    ) -> (incomplete: Bool, progress: CurriculumCreditProgress) {
+        let key = "\(target.cohort)|\(target.collegeId)|\(target.majorId)|\(target.directionCode ?? "")|\(detail.majorId)|\(names != nil)|\(electives != nil)|\(ObjectIdentifier(report).debugDescription)|\(gradesModel.hasRetainedTerms)"
+        if let cached = progressMemo.value, progressMemo.key == key {
+            return cached
+        }
+        let extracted = curriculumGrades(from: report)
+        let incomplete = extracted.incomplete || gradesModel.hasRetainedTerms
+        let progress = calculateCurriculumProgress(
+            major: entry.major,
+            detail: detail,
+            catalog: names,
+            generalElectives: electives,
+            directionCode: target.directionCode,
+            grades: extracted.courses
+        )
+        let computed = (incomplete: incomplete, progress: progress)
+        progressMemo.key = key
+        progressMemo.value = computed
+        return computed
+    }
+
+    private final class ProgressMemo {
+        var key: String?
+        var value: (incomplete: Bool, progress: CurriculumCreditProgress)?
     }
 }

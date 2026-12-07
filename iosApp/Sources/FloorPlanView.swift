@@ -2,10 +2,13 @@ import SwiftUI
 
 struct FloorPlanView: View {
     @Environment(\.horizontalSizeClass) private var widthClass
-    @State private var catalog: FloorPlanCatalog?
+    @State private var catalog: FloorPlanCatalog? = FloorPlanCatalog.cachedMain()
     @State private var failed = false
     @State private var selection = "a-1"
     @State private var drawing: FloorPlanDrawing?
+    @State private var drawingsByKey: [String: FloorPlanDrawing] = [:]
+    @State private var drawingGeneration = 0
+    @State private var drawingTask: Task<Void, Never>?
     @State private var query = ""
     @State private var submittedQuery = ""
     @State private var results: [FloorPlanRoomMatch] = []
@@ -100,9 +103,14 @@ struct FloorPlanView: View {
     }
 
     private func loadCatalog() async {
-        guard catalog == nil else { return }
+        if let catalog {
+            if drawing == nil, let first = catalog.sheets.first {
+                select(first, in: catalog)
+            }
+            return
+        }
         do {
-            let loaded = try await Task.detached(priority: .userInitiated) { try FloorPlanCatalog.load() }.value
+            let loaded = try await FloorPlanCatalog.loadSharedAsync()
             guard !Task.isCancelled, let first = loaded.sheets.first else { return }
             catalog = loaded
             select(first, in: loaded)
@@ -120,10 +128,28 @@ struct FloorPlanView: View {
         highlighted = highlight
         let shared = catalog.shared.sheetIds.contains(sheet.id)
         let key = shared ? "page-5" : sheet.id
-        if drawing?.id != key {
-            let sheets = shared ? catalog.sheets.filter { catalog.shared.sheetIds.contains($0.id) } : [sheet]
-            drawing = FloorPlanDrawing(id: key, size: sheet.size, sheets: sheets,
-                                       contours: shared ? catalog.shared.contours : (sheet.contours ?? []))
+        if drawing?.id == key {
+            drawingTask?.cancel()
+            return
+        }
+        if let cached = drawingsByKey[key] {
+            drawingTask?.cancel()
+            drawing = cached
+            return
+        }
+        drawingTask?.cancel()
+        drawingGeneration += 1
+        let expectedGeneration = drawingGeneration
+        let sheets = shared ? catalog.sheets.filter { catalog.shared.sheetIds.contains($0.id) } : [sheet]
+        let size = sheet.size
+        let contours = shared ? catalog.shared.contours : (sheet.contours ?? [])
+        drawingTask = Task {
+            let built = await Task.detached(priority: .userInitiated) {
+                FloorPlanDrawing(id: key, size: size, sheets: sheets, contours: contours)
+            }.value
+            guard !Task.isCancelled, drawingGeneration == expectedGeneration else { return }
+            drawingsByKey[key] = built
+            drawing = built
         }
     }
 
@@ -142,11 +168,19 @@ struct FloorPlanView: View {
     }
 }
 
-private struct FloorPlanDrawing {
-    struct Marker {
+private struct FloorPlanDrawing: Sendable {
+    struct Marker: Sendable {
         let id: String
         let label: String
         let path: Path
+        let bounds: CGRect
+
+        init(id: String, label: String, path: Path) {
+            self.id = id
+            self.label = label
+            self.path = path
+            self.bounds = path.boundingRect
+        }
     }
 
     let id: String
@@ -155,6 +189,7 @@ private struct FloorPlanDrawing {
     let linework: Path
     let rooms: [Marker]
     let fixtures: [Marker]
+    let allMarkers: [Marker]
 
     init(id: String, size: CGSize, sheets: [FloorPlanSheet], contours: [[FloorPlanPoint]]) {
         self.id = id
@@ -162,15 +197,18 @@ private struct FloorPlanDrawing {
         let areas = sheets.flatMap(\.areas)
         floors = Self.path(areas.filter { $0.kind == .floor }.map(\.points))
         linework = Self.path(contours)
-        rooms = sheets.flatMap { sheet in
+        let builtRooms = sheets.flatMap { sheet in
             sheet.rooms.enumerated().map { index, room in
                 Marker(id: "\(sheet.id)#\(index)", label: room.label, path: Self.path([room.points]))
             }
         }
-        fixtures = areas.enumerated().compactMap { index, area in
+        let builtFixtures = areas.enumerated().compactMap { index, area -> Marker? in
             guard area.kind != .floor else { return nil }
             return Marker(id: "fixture-\(index)", label: area.kind == .stairs ? "楼梯" : "电梯", path: Self.path([area.points]))
         }
+        rooms = builtRooms
+        fixtures = builtFixtures
+        allMarkers = builtRooms + builtFixtures
     }
 
     private static func path(_ polygons: [[FloorPlanPoint]]) -> Path {
@@ -271,16 +309,18 @@ private struct FloorPlanCanvas: View {
         }
         map.fill(drawing.linework, with: .color(.primary.opacity(0.72)), style: FillStyle(eoFill: true))
 
-        for marker in drawing.rooms + drawing.fixtures {
-            let bounds = marker.path.boundingRect
+        let viewportRect = CGRect(origin: .zero, size: viewport)
+        for marker in drawing.allMarkers {
+            let bounds = marker.bounds
             let selected = marker.id == highlighted?.id
             guard selected || (bounds.width * scale >= 34 && bounds.height * scale >= 15) else { continue }
             let location = CGPoint(x: bounds.midX * scale + offset.x, y: bounds.midY * scale + offset.y)
-            guard CGRect(origin: .zero, size: viewport).contains(location) else { continue }
+            guard viewportRect.contains(location) else { continue }
             let label = Text(marker.label).font(.system(size: 10, weight: selected ? .bold : .medium))
                 .foregroundColor(selected ? appearance.accent.color : .primary)
-            if context.resolve(label).measure(in: viewport).width <= bounds.width * scale || selected {
-                context.draw(label, at: location)
+            let resolved = context.resolve(label)
+            if resolved.measure(in: viewport).width <= bounds.width * scale || selected {
+                context.draw(resolved, at: location)
             }
         }
     }

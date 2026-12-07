@@ -184,7 +184,7 @@ final class GradesModel {
             return
         }
         guard let snapshotStore else { return }
-        if report != nil && snapshotAccountVersion == version && !busy {
+        if snapshotAccountVersion == version && !busy && (report != nil || cacheStatus == .missing) {
             return
         }
         switch snapshotStore.load() {

@@ -20,6 +20,7 @@ final class CurriculumTargetStore {
     private(set) var target: CurriculumTarget?
     private(set) var storageIssue: String?
     @ObservationIgnored private var pendingClear = false
+    @ObservationIgnored private var restoredAccountKey: String?
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -31,11 +32,13 @@ final class CurriculumTargetStore {
     func restore(account: SchoolAccountModel) {
         if account.isChanging || pendingClear {
             target = nil
+            restoredAccountKey = nil
             return
         }
         switch account.status {
         case .loading, .unavailable, .corrupted:
             target = nil
+            restoredAccountKey = nil
             return
         case .missing, .saved:
             break
@@ -45,11 +48,17 @@ final class CurriculumTargetStore {
         if account.hasSavedAccount {
             guard let resolved = try? account.balanceAccount()?.version else {
                 target = nil
+                restoredAccountKey = nil
                 return
             }
             currentVersion = resolved
         } else {
             currentVersion = nil
+        }
+
+        let accountKey = "\(account.revision)|\(currentVersion ?? "")"
+        if restoredAccountKey == accountKey {
+            return
         }
 
         guard let fileURL else {
@@ -60,6 +69,7 @@ final class CurriculumTargetStore {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             target = nil
             storageIssue = nil
+            restoredAccountKey = accountKey
             return
         }
         do {
@@ -71,9 +81,11 @@ final class CurriculumTargetStore {
             } else {
                 target = saved
             }
+            restoredAccountKey = accountKey
         } catch {
             target = nil
             storageIssue = "已保存的培养方案目标无法读取，可重新选择。"
+            restoredAccountKey = nil
         }
     }
 
@@ -123,6 +135,7 @@ final class CurriculumTargetStore {
             pendingClear = false
             storageIssue = nil
             target = value
+            restoredAccountKey = "\(account.revision)|\(accountVersion ?? "")"
         } catch {
             throw CurriculumTargetError.storage
         }
@@ -131,6 +144,7 @@ final class CurriculumTargetStore {
     func clear() throws {
         target = nil
         storageIssue = nil
+        restoredAccountKey = nil
         guard let fileURL else { return }
         if FileManager.default.fileExists(atPath: fileURL.path) {
             do {

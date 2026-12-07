@@ -29,7 +29,7 @@ struct FocusView: View {
                     CampusIconButton(icon: "slider.horizontal.3", label: "设置") { showSettings = true }
                 }
                 if let issue = model.storageIssue { Text(issue).foregroundStyle(.red) }
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                TimelineView(.animation(minimumInterval: 1.0, paused: model.timer?.deadline == nil)) { context in
                     VStack(spacing: 16) {
                         let timer = model.timer
                         let activePhase = timer?.phase ?? phase

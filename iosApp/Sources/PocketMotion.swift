@@ -22,29 +22,29 @@ enum PocketMotion {
 
 @MainActor
 enum PocketHaptics {
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let lightImpactGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let softImpactGenerator = UIImpactFeedbackGenerator(style: .soft)
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+
     static func selection() {
-        let generator = UISelectionFeedbackGenerator()
-        generator.selectionChanged()
+        selectionGenerator.selectionChanged()
     }
 
     static func impactLight() {
-        let generator = UIImpactFeedbackGenerator(style: .light)
-        generator.impactOccurred()
+        lightImpactGenerator.impactOccurred()
     }
 
     static func impactSoft() {
-        let generator = UIImpactFeedbackGenerator(style: .soft)
-        generator.impactOccurred()
+        softImpactGenerator.impactOccurred()
     }
 
     static func success() {
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.success)
+        notificationGenerator.notificationOccurred(.success)
     }
 
     static func warning() {
-        let generator = UINotificationFeedbackGenerator()
-        generator.notificationOccurred(.warning)
+        notificationGenerator.notificationOccurred(.warning)
     }
 }
 

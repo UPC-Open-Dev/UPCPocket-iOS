@@ -120,4 +120,23 @@ final class CurriculumCatalogTests: XCTestCase {
         let service = try XCTUnwrap(directory.filtered(category: .study, query: "培养方案").first)
         guard case .curriculum = service.route else { return XCTFail("培养方案应打开原生页面") }
     }
+
+    func testAsyncCatalogDetailAndElectivesMatchSynchronousAndUseCache() async throws {
+        let syncCatalog = try CurriculumCatalog.load()
+        let asyncCatalog = try await CurriculumCatalog.loadAsync()
+        XCTAssertEqual(asyncCatalog.entries.count, syncCatalog.entries.count)
+        XCTAssertEqual(asyncCatalog.index.cohorts.map(\.id), syncCatalog.index.cohorts.map(\.id))
+
+        let entryWithDetail = try XCTUnwrap(syncCatalog.entries.first { $0.major.detailRef != nil })
+        let syncDetail = try syncCatalog.detail(for: entryWithDetail.major)
+        let asyncDetail = try await asyncCatalog.detailAsync(for: entryWithDetail.major)
+        XCTAssertEqual(asyncDetail?.0.majorId, syncDetail?.0.majorId)
+        XCTAssertEqual(asyncDetail?.1.courses.count, syncDetail?.1.courses.count)
+
+        if let cohort = syncCatalog.index.generalElectiveFiles.keys.sorted().first {
+            let syncElectives = try syncCatalog.electives(for: cohort)
+            let asyncElectives = try await asyncCatalog.electivesAsync(for: cohort)
+            XCTAssertEqual(asyncElectives?.modules.count, syncElectives?.modules.count)
+        }
+    }
 }
