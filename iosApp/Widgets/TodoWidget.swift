@@ -78,6 +78,7 @@ private struct TodoWidgetView: View {
     var body: some View {
         let model = TodoWidgetPresentation.build(from: entry.payload, now: entry.date)
         content(model)
+            .privacySensitive()
             .widgetURL(model.deepLinkURL)
             .containerBackground(.fill.tertiary, for: .widget)
     }

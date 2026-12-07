@@ -101,11 +101,13 @@ final class GradesModel {
     private var accountToken: SchoolAccountAuthorizationToken?
     private var attemptToken: SchoolAccountAuthorizationToken?
     private var activeAttempt: GradesAttempt?
-    private var verified: (id: UUID, generation: Int)?
+    private var verified: (id: UUID, generation: Int, accountVersion: String?)?
     private var snapshotAccountVersion: String?
     private var pendingClear = false
     private(set) var attempt: GradesAttempt?
-    private(set) var report: GradesReport?
+    private var accountReport: GradesReport?
+    private var webReport: GradesReport?
+    var report: GradesReport? { webReport ?? accountReport }
     private(set) var issue: PocketIssue?
     private(set) var saveIssue: PocketIssue?
     private(set) var syncedAtEpochMillis: Int64?
@@ -123,6 +125,8 @@ final class GradesModel {
 
     var presentedAttempt: GradesAttempt? { accountAllowsPresentation ? attempt : nil }
     var presentedReport: GradesReport? { accountAllowsPresentation ? report : nil }
+    var presentedAccountReport: GradesReport? { accountAllowsPresentation ? accountReport : nil }
+    var presentsWebReport: Bool { accountAllowsPresentation && webReport != nil }
 
     init(
         service: (any GradesService)? = nil,
@@ -166,7 +170,7 @@ final class GradesModel {
             return
         }
         guard account.status != .loading, account.status != .unavailable, account.status != .corrupted else {
-            report = nil
+            accountReport = nil
             syncedAtEpochMillis = nil
             snapshotAccountVersion = nil
             hasRetainedTerms = false
@@ -175,7 +179,7 @@ final class GradesModel {
         }
         guard account.hasSavedAccount, let version = try? account.balanceAccount()?.version else {
             if snapshotAccountVersion != nil {
-                report = nil
+                accountReport = nil
                 syncedAtEpochMillis = nil
                 snapshotAccountVersion = nil
                 hasRetainedTerms = false
@@ -184,13 +188,13 @@ final class GradesModel {
             return
         }
         guard let snapshotStore else { return }
-        if snapshotAccountVersion == version && !busy && (report != nil || cacheStatus == .missing) {
+        if snapshotAccountVersion == version && !busy && (accountReport != nil || cacheStatus == .missing) {
             return
         }
         switch snapshotStore.load() {
         case .missing:
             if snapshotAccountVersion != version {
-                report = nil
+                accountReport = nil
                 syncedAtEpochMillis = nil
                 hasRetainedTerms = false
             }
@@ -198,7 +202,7 @@ final class GradesModel {
             cacheStatus = .missing
         case .unreadable:
             if snapshotAccountVersion != version {
-                report = nil
+                accountReport = nil
                 syncedAtEpochMillis = nil
                 hasRetainedTerms = false
             }
@@ -206,7 +210,7 @@ final class GradesModel {
             cacheStatus = .unreadable
         case .loaded(let snapshot):
             if snapshot.accountVersion == version {
-                report = snapshot.toGradesReport()
+                accountReport = snapshot.toGradesReport()
                 syncedAtEpochMillis = snapshot.savedAtEpochMillis
                 snapshotAccountVersion = version
                 hasRetainedTerms = snapshot.isIncomplete
@@ -217,7 +221,7 @@ final class GradesModel {
                 )
                 filterGeneration += 1
             } else {
-                report = nil
+                accountReport = nil
                 syncedAtEpochMillis = nil
                 snapshotAccountVersion = version
                 hasRetainedTerms = false
@@ -264,6 +268,8 @@ final class GradesModel {
             credential = nil
         }
         guard current == generation, accountIsCurrent(), token.isValid() else { clear(); return }
+        let credentialVersion = credential == nil ? nil : accountVersionProvider?()
+        guard current == generation, accountIsCurrent(), token.isValid() else { clear(); return }
         let result = await service.begin()
         guard current == generation, accountIsCurrent() else {
             if case .success(let stale) = result { stale.cancelRequests(); await stale.end() }
@@ -277,7 +283,7 @@ final class GradesModel {
                 guard current == generation, accountIsCurrent(), self.activeAttempt?.id == value.id, token.isValid() else { return }
                 switch outcome {
                 case .success:
-                    verified = (value.id, current)
+                    verified = (value.id, current, credentialVersion)
                     await sheetDismissed(id: value.id)
                 case .failure(.authRequired): busy = false; attempt = value
                 case .failure(let error):
@@ -300,7 +306,7 @@ final class GradesModel {
         guard current == generation, accountIsCurrent(), self.activeAttempt?.id == id else { return }
         switch result {
         case .success:
-            verified = (id, current)
+            verified = (id, current, nil)
             attempt = nil // the matching sheet disappearance starts sync
         case .failure(let error):
             issue = error
@@ -326,20 +332,27 @@ final class GradesModel {
         guard current == generation, accountIsCurrent() else { return }
         switch result {
         case .success(let value):
-            let activeVersion = accountVersionProvider?()
+            let activeVersion = verified.accountVersion
+            if let activeVersion {
+                guard activeVersion == accountVersionProvider?(), accountIsCurrent() else { return }
+            }
             let merged: (report: GradesReport, incomplete: Bool)
             if snapshotStore != nil, let activeVersion, snapshotAccountVersion == activeVersion {
-                merged = GradesSnapshot.mergeReport(latest: value, retainingLoadedFrom: report)
+                merged = GradesSnapshot.mergeReport(latest: value, retainingLoadedFrom: accountReport)
             } else {
                 merged = (value, value.terms.contains { $0.state.name != "LOADED" })
             }
-            report = merged.report
             issue = nil
             saveIssue = nil
             let timestamp = nowMillis()
-            syncedAtEpochMillis = timestamp
-            hasRetainedTerms = merged.incomplete
             filterGeneration += 1
+            if activeVersion != nil {
+                accountReport = merged.report
+                syncedAtEpochMillis = timestamp
+                hasRetainedTerms = merged.incomplete
+            } else {
+                webReport = merged.report
+            }
 
             if let snapshotStore, let activeVersion, !pendingClear {
                 let snapshot = GradesSnapshot.from(
@@ -386,12 +399,16 @@ final class GradesModel {
         attempt = nil
         verified = nil
         busy = false
+        if webReport != nil {
+            webReport = nil
+            filterGeneration += 1
+        }
         if let old { Task { await old.end() } }
     }
 
     func clear() {
         cancelActiveAttempt()
-        report = nil
+        accountReport = nil
         issue = nil
         saveIssue = nil
         syncedAtEpochMillis = nil

@@ -4,24 +4,12 @@ package com.upcpocket.shared.cardhistory
 
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.fail
+import com.upcpocket.shared.network.StudentIdFormat
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
 
 internal object CardHistoryProtocol {
     private val identityKeys = setOf("sno", "username", "userName", "studentId", "studentNo")
-
-    /** Fixed Android StudentIdFormat: all ASCII digits or the documented uppercase prefixes. */
-    private fun validStudentId(value: String): Boolean {
-        fun digits(start: Int) = (start until value.length).all { value[it] in '0'..'9' }
-        return when {
-            value.length in 8..16 && digits(0) -> true
-            value.length == 9 && value[0] in listOf('S', 'Z', 'M') -> digits(1)
-            value.length == 10 && value.startsWith("BZ") -> digits(2)
-            value.length == 11 && value.startsWith("TS") -> digits(2)
-            value.length == 12 && value.startsWith("BY") -> digits(2)
-            else -> false
-        }
-    }
 
     private fun data(body: String, requireUniqueKeys: Boolean = false): JsonObject {
         if (body.length > 2 * 1024 * 1024) fail(PocketError.RESPONSE_TOO_LARGE)
@@ -35,7 +23,7 @@ internal object CardHistoryProtocol {
     }
 
     fun requireIdentity(body: String, username: String) {
-        if (!validStudentId(username)) fail(PocketError.INVALID_INPUT)
+        if (!StudentIdFormat.isValid(username)) fail(PocketError.INVALID_INPUT)
         val root = data(body, requireUniqueKeys = true)
         val ids = mutableListOf<String>()
         fun visit(value: JsonElement, depth: Int) {
@@ -44,7 +32,7 @@ internal object CardHistoryProtocol {
                 is JsonObject -> for ((key, item) in value) {
                     if (key in identityKeys) {
                         val id = (item as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content ?: fail(PocketError.PROTOCOL)
-                        if (!validStudentId(id)) fail(PocketError.PROTOCOL)
+                        if (!StudentIdFormat.isValid(id)) fail(PocketError.PROTOCOL)
                         ids += id
                     } else if (item is JsonObject || item is JsonArray) visit(item, depth + 1)
                 }

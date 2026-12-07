@@ -84,13 +84,11 @@ final class TimetableWidgetBridge {
     @discardableResult
     func clearForAccountChange(
         showImported: Bool,
-        imported: ImportedTimetableStore,
-        timetable: TimetableModel,
         palette: AppearancePalette,
         now: Date = .now
     ) throws -> Bool {
         syncGeneration &+= 1
-        guard !showImported else { return true }
+        if showImported && store.load()?.source == .imported { return true }
         guard store.clear() else {
             cleanupPending = true
             lastSyncedContent = nil
@@ -107,7 +105,7 @@ final class TimetableWidgetBridge {
             paletteRawValue: palette.rawValue,
             days: []
         )
-        publish(emptyPayload)
+        if publish(emptyPayload) == .failed, store.isContainerAvailable { reloadWidgets() }
         return true
     }
 
@@ -281,7 +279,6 @@ final class TimetableWidgetBridge {
             id: course.id,
             name: course.name,
             location: course.location,
-            teacher: course.teacher,
             firstPeriod: course.firstPeriod,
             lastPeriod: course.lastPeriod,
             startsAt: time?.startsAt,

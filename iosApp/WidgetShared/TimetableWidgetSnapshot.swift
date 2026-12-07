@@ -39,7 +39,6 @@ struct TimetableWidgetCourse: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let name: String
     let location: String?
-    let teacher: String?
     let firstPeriod: Int
     let lastPeriod: Int
     let startsAt: String?
@@ -85,7 +84,7 @@ struct TimetableWidgetDay: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct TimetableWidgetPayload: VersionedWidgetPayload {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
 
     let schemaVersion: Int
     let source: TimetableWidgetSource

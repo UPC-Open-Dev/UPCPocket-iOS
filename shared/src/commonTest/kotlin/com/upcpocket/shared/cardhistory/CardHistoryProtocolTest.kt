@@ -25,6 +25,13 @@ class CardHistoryProtocolTest {
             """{"code":200,"data":{"sno":"S99999999","nested":[{"studentNo":"S99999998"}]}}""",
         )) assertFailsWith<PocketFailure> { CardHistoryProtocol.requireIdentity(body, "S99999999") }
         assertEquals(PocketError.INVALID_INPUT, assertFailsWith<PocketFailure> { CardHistoryProtocol.requireIdentity("{}", "S****") }.error)
+        CardHistoryProtocol.requireIdentity("""{"code":200,"data":{"user":{"sno":"B26999999","studentNo":"B26999999"}}}""", "B26999999")
+        for (invalid in listOf("b26999999", "B2699999")) {
+            assertEquals(
+                PocketError.INVALID_INPUT,
+                assertFailsWith<PocketFailure> { CardHistoryProtocol.requireIdentity("{}", invalid) }.error,
+            )
+        }
     }
 
     @Test fun duplicateIdentityKeysAndEscapedAliasesAreRejected() {
