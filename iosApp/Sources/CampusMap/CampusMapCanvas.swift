@@ -1,6 +1,98 @@
 import SwiftUI
 import UPCPocketKit
 
+private struct CampusMapPrebakedGeometry {
+    let centerLon: Double
+    let centerLat: Double
+    let longitudeScale: Double
+    let unitScale: Double
+    let areasPath: Path
+    let buildingsPath: Path
+    let roadsPath: Path
+
+    static func build(for campus: MapCampus) -> CampusMapPrebakedGeometry {
+        let centerLon = (campus.west + campus.east) / 2
+        let centerLat = (campus.south + campus.north) / 2
+        let longitudeScale = cos(centerLat * .pi / 180)
+        let span = max((campus.east - campus.west) * longitudeScale, campus.north - campus.south)
+        let unitScale = span > 0 ? 1000.0 / span : 1.0
+
+        var areas = Path()
+        var buildings = Path()
+        var roads = Path()
+
+        for shape in campus.geometry {
+            let points = shape.displayPoints
+            guard let first = points.first, points.count > 1 else { continue }
+            var sub = Path()
+            sub.move(to: CGPoint(
+                x: (first.lon - centerLon) * longitudeScale * unitScale,
+                y: -(first.lat - centerLat) * unitScale
+            ))
+            for pt in points.dropFirst() {
+                sub.addLine(to: CGPoint(
+                    x: (pt.lon - centerLon) * longitudeScale * unitScale,
+                    y: -(pt.lat - centerLat) * unitScale
+                ))
+            }
+            if shape.kind == "building" {
+                sub.closeSubpath()
+                buildings.addPath(sub)
+            } else if shape.kind == "area" || shape.kind == "water" {
+                sub.closeSubpath()
+                areas.addPath(sub)
+            } else {
+                roads.addPath(sub)
+            }
+        }
+
+        return CampusMapPrebakedGeometry(
+            centerLon: centerLon,
+            centerLat: centerLat,
+            longitudeScale: longitudeScale,
+            unitScale: unitScale,
+            areasPath: areas,
+            buildingsPath: buildings,
+            roadsPath: roads
+        )
+    }
+}
+
+private final class CampusMapGeometryCache: @unchecked Sendable {
+    static let shared = CampusMapGeometryCache()
+
+    private struct Key: Hashable {
+        let campusID: String
+        let campusIdentity: ObjectIdentifier
+    }
+
+    private let lock = NSLock()
+    private var entries: [Key: CampusMapPrebakedGeometry] = [:]
+
+    func geometry(for campus: MapCampus) -> CampusMapPrebakedGeometry {
+        let key = Key(campusID: campus.id, campusIdentity: ObjectIdentifier(campus))
+        lock.lock()
+        if let existing = entries[key] {
+            lock.unlock()
+            return existing
+        }
+        lock.unlock()
+
+        let built = CampusMapPrebakedGeometry.build(for: campus)
+        lock.lock()
+        if let existing = entries[key] {
+            lock.unlock()
+            return existing
+        }
+        if entries.count >= 8 {
+            entries.removeAll(keepingCapacity: true)
+        }
+        entries[key] = built
+        lock.unlock()
+        return built
+    }
+}
+
 struct CampusMapCanvas: View {
     let data: MapCampus
     let route: MapRoute?
@@ -13,15 +105,17 @@ struct CampusMapCanvas: View {
     let offset: CGSize
 
     var body: some View {
+        let prebaked = CampusMapGeometryCache.shared.geometry(for: data)
         ZStack(alignment: .topTrailing) {
             Canvas { context, size in
-                let centerLon = (data.west + data.east) / 2
-                let centerLat = (data.south + data.north) / 2
-                let longitudeScale = cos(centerLat * .pi / 180)
+                let centerLon = prebaked.centerLon
+                let centerLat = prebaked.centerLat
+                let longitudeScale = prebaked.longitudeScale
                 let fit = min(
                     size.width / ((data.east - data.west) * longitudeScale),
                     size.height / (data.north - data.south)
                 ) * 0.95 * scale
+                let drawScale = fit / prebaked.unitScale
 
                 func xy(_ point: MapPoint) -> CGPoint {
                     CGPoint(
@@ -31,19 +125,16 @@ struct CampusMapCanvas: View {
                 }
 
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color.green.opacity(0.08)))
-                for shape in data.geometry {
-                    let points = shape.displayPoints
-                    guard let first = points.first, points.count > 1 else { continue }
-                    var path = Path()
-                    path.move(to: xy(first))
-                    for point in points.dropFirst() { path.addLine(to: xy(point)) }
-                    if ["building", "area", "water"].contains(shape.kind) {
-                        path.closeSubpath()
-                        context.fill(path, with: .color(shape.kind == "building" ? .gray.opacity(0.35) : .green.opacity(0.12)))
-                    } else {
-                        context.stroke(path, with: .color(.gray.opacity(0.55)), lineWidth: 1)
-                    }
-                }
+                var mapContext = context
+                mapContext.translateBy(x: size.width / 2 + offset.width, y: size.height / 2 + offset.height)
+                mapContext.scaleBy(x: drawScale, y: drawScale)
+                mapContext.fill(prebaked.areasPath, with: .color(Color.green.opacity(0.12)))
+                mapContext.fill(prebaked.buildingsPath, with: .color(Color.gray.opacity(0.35)))
+                mapContext.stroke(
+                    prebaked.roadsPath,
+                    with: .color(Color.gray.opacity(0.55)),
+                    lineWidth: 1.0 / max(0.0001, drawScale)
+                )
 
                 if let route, route.points.count > 1 {
                     let points = route.points.map(xy)

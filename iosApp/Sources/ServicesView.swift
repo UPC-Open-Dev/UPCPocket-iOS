@@ -134,7 +134,7 @@ struct ServicesView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
-            PageScroll(maxWidth: 800) {
+            PageScroll(maxWidth: 800, showsBackdrop: false) {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ServiceFilterLayout(spacing: 8) {
                         ForEach(ServiceCategory.allCases) { item in
@@ -350,15 +350,18 @@ private struct CampusServiceRow: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(pinned ? accent : Color.secondary)
                         .frame(width: 44, height: 44)
-                        .modifier(PocketSurface(
-                            shape: Circle(),
-                            role: .control,
-                            tint: pinned
+                        .background(
+                            pinned
                                 ? accent.opacity(transparent ? 0.22 : 0.14)
-                                : (transparent ? nil : Color.primary.opacity(0.06)),
-                            interactive: true,
-                            usesGlass: true
-                        ))
+                                : Color.primary.opacity(scheme == .dark ? 0.08 : 0.06),
+                            in: Circle()
+                        )
+                        .overlay {
+                            Circle().strokeBorder(
+                                pinned ? accent.opacity(0.42) : Color.primary.opacity(scheme == .dark ? 0.16 : 0.10),
+                                lineWidth: 0.75
+                            )
+                        }
                         .contentShape(Circle())
                 }
                 .buttonStyle(PocketPressButtonStyle(pressedScale: 0.92))
@@ -367,12 +370,12 @@ private struct CampusServiceRow: View {
             }
         }
         .padding(.trailing, 8)
-        .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: true))
+        .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: false))
         .shadow(
-            color: .black.opacity(transparent ? (scheme == .dark ? 0.18 : 0.06) : (scheme == .dark ? 0.14 : 0.04)),
-            radius: transparent ? 10 : 4,
+            color: .black.opacity(scheme == .dark ? 0.14 : 0.04),
+            radius: 4,
             x: 0,
-            y: transparent ? 4 : 1
+            y: 1
         )
     }
 }

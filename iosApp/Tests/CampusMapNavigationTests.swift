@@ -243,4 +243,36 @@ final class CampusMapNavigationTests: XCTestCase {
         model.updatePosition(CampusFix(point: endPoint, accuracy: 5, uptimeMillis: clockMs, precise: true, bearing: nil))
         XCTAssertEqual(model.status, .arrived)
     }
+
+    @MainActor
+    func testAsyncLoadAndAsyncPreviewRoutingUpdatesRevision() async throws {
+        let model = CampusNavigationModel(preferredCampus: .tangdaowan, asyncRouting: true)
+        await model.loadAsync(initialRequest: nil)
+        guard let campus = model.campusData else {
+            return XCTFail("Expected bundled campus map to load asynchronously")
+        }
+        let firstPlace = try XCTUnwrap(campus.places.first)
+        model.query = firstPlace.name
+        XCTAssertTrue(model.searchResults.contains { $0.id == firstPlace.id })
+        XCTAssertEqual(model.previewRouteRevision, 0)
+
+        let routingModel = CampusNavigationModel(
+            preferredCampus: .tangdaowan,
+            engineLoader: { CampusMap.companion.parse(raw: Self.syntheticMapJSON).value },
+            asyncRouting: true
+        )
+        await routingModel.loadAsync(initialRequest: nil)
+        let syntheticCampus = try XCTUnwrap(routingModel.campusData)
+        let origin = try XCTUnwrap(syntheticCampus.places.first { $0.id == "south-building" })
+        let destination = try XCTUnwrap(syntheticCampus.places.first { $0.id == "library" })
+        routingModel.choosePlace(origin, asStart: true)
+        routingModel.choosePlace(destination, asStart: false)
+        routingModel.planPreview()
+        for _ in 0..<100 where routingModel.status == .planning {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(routingModel.status, .ready)
+        XCTAssertNotNil(routingModel.route)
+        XCTAssertEqual(routingModel.previewRouteRevision, 1)
+    }
 }

@@ -2,6 +2,14 @@ import CoreLocation
 import SwiftUI
 import UPCPocketKit
 
+private struct MapCameraCommand: Equatable {
+    let revision: Int
+    let targetLon: Double?
+    let targetLat: Double?
+    let zoom: CGFloat
+    let preserveHigherZoom: Bool
+}
+
 @MainActor
 struct CampusMapView: View {
     static var copyrightURL: URL { URL(string: CampusGuideBridge.shared.openStreetMapCopyright)! }
@@ -12,14 +20,17 @@ struct CampusMapView: View {
     @State private var model: CampusNavigationModel
     @State private var locationFeed = CampusLocationFeed()
     @State private var followLocation = false
-    @State private var scale: CGFloat = 1
-    @State private var mapOffset: CGSize = .zero
-    @GestureState private var dragOffset: CGSize = .zero
-    @GestureState private var magnification: CGFloat = 1
+    @State private var cameraCommand = MapCameraCommand(
+        revision: 0,
+        targetLon: nil,
+        targetLat: nil,
+        zoom: 1,
+        preserveHigherZoom: false
+    )
 
     init(preferredCampus: CampusChoice, initialRequest: CampusMapRequest? = nil) {
         self.initialRequest = initialRequest
-        _model = State(initialValue: CampusNavigationModel(preferredCampus: preferredCampus))
+        _model = State(initialValue: CampusNavigationModel(preferredCampus: preferredCampus, asyncRouting: true))
     }
 
     var body: some View {
@@ -28,7 +39,7 @@ struct CampusMapView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Picker("校区", selection: Binding(
                         get: { model.campus },
-                        set: { model.selectCampus($0); followLocation = false; locationFeed.stop(); setScale(1) }
+                        set: { model.selectCampus($0); followLocation = false; locationFeed.stop(); resetCamera() }
                     )) {
                         ForEach(CampusChoice.allCases) { Text($0.name).tag($0) }
                     }
@@ -64,9 +75,9 @@ struct CampusMapView: View {
             locationFeed.onFixUpdate = { fix in
                 model.updatePosition(fix)
             }
-            model.load(initialRequest: initialRequest)
-            if let data = model.campusData, let end = model.end?.displayPoint {
-                focus(on: end, in: data, size: CGSize(width: 340, height: 280), zoom: 2.2)
+            await model.loadAsync(initialRequest: initialRequest)
+            if model.campusData != nil, let end = model.end?.displayPoint {
+                focusCamera(on: end, zoom: 2.2)
             }
         }
         .onChange(of: model.requiresContinuousLocation) { _, active in
@@ -76,9 +87,12 @@ struct CampusMapView: View {
             }
         }
         .onChange(of: locationFeed.fix) { _, fix in
-            if followLocation, let fix, let data = model.campusData {
-                focus(on: fix.point, in: data, size: CGSize(width: 340, height: 280), zoom: max(scale, 2.4))
+            if followLocation, let fix, model.campusData != nil {
+                focusCamera(on: fix.point, zoom: 2.4, preserveHigherZoom: true)
             }
+        }
+        .onChange(of: model.previewRouteRevision) { _, _ in
+            resetCamera()
         }
         .onDisappear { locationFeed.stop() }
         .onChange(of: scenePhase) { _, phase in
@@ -160,75 +174,24 @@ struct CampusMapView: View {
     }
 
     private func mapCard(_ data: MapCampus, height: CGFloat) -> some View {
-        PocketCard {
-            GeometryReader { mapGeometry in
-                CampusMapCanvas(
-                    data: data,
-                    route: model.route,
-                    progressPosition: model.routeProgressPosition,
-                    start: model.start,
-                    end: model.end,
-                    userLocation: locationFeed.fix?.point ?? model.latestFix?.point,
-                    headingDegrees: locationFeed.headingDegrees,
-                    scale: min(8, max(1, scale * magnification)),
-                    offset: CGSize(
-                        width: mapOffset.width + dragOffset.width,
-                        height: mapOffset.height + dragOffset.height
-                    )
-                )
-                .gesture(DragGesture()
-                    .updating($dragOffset) { value, state, _ in state = value.translation }
-                    .onEnded { value in
-                        followLocation = false
-                        mapOffset.width += value.translation.width
-                        mapOffset.height += value.translation.height
-                    }, including: scale > 1 ? .gesture : .none)
-                .simultaneousGesture(MagnifyGesture()
-                    .updating($magnification) { value, state, _ in state = value.magnification }
-                    .onEnded { value in setScale(scale * value.magnification) })
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(alignment: .bottomTrailing) {
-                    Button {
-                        followLocation.toggle()
-                        if followLocation {
-                            if !model.requiresContinuousLocation {
-                                locationFeed.requestSingleFix()
-                            }
-                            if let pt = locationFeed.fix?.point {
-                                focus(on: pt, in: data, size: mapGeometry.size, zoom: max(scale, 2.4))
-                            }
-                        }
-                    } label: {
-                        Image(systemName: followLocation ? "location.fill" : "location")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(9)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    .padding(8)
-                    .accessibilityLabel(followLocation ? "取消跟随位置" : "定位并居中")
+        InteractiveCampusMapCard(
+            data: data,
+            height: height,
+            route: model.route,
+            progressPosition: model.routeProgressPosition,
+            start: model.start,
+            end: model.end,
+            userLocation: locationFeed.fix?.point ?? model.latestFix?.point,
+            headingDegrees: locationFeed.headingDegrees,
+            followLocation: $followLocation,
+            cameraCommand: cameraCommand,
+            onRequestLocationFix: {
+                if !model.requiresContinuousLocation {
+                    locationFeed.requestSingleFix()
                 }
+                return locationFeed.fix?.point
             }
-            .frame(height: height)
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Button("缩小") { followLocation = false; setScale(scale / 1.5) }.disabled(scale <= 1)
-                    Button("放大") { followLocation = false; setScale(scale * 1.5) }.disabled(scale >= 8)
-                    Button("重置地图") { followLocation = false; setScale(1) }.disabled(scale <= 1)
-                    if let endPoint = model.end?.displayPoint {
-                        Button("看终点") {
-                            followLocation = false
-                            focus(on: endPoint, in: data, size: CGSize(width: 340, height: height), zoom: 2.4)
-                        }
-                    }
-                }
-                .pocketSecondaryButton()
-                Text("© OpenStreetMap contributors · ODbL 1.0").font(.caption)
-                Link("地图数据来源与许可", destination: Self.copyrightURL).font(.caption)
-                Text("离线地图；道路、楼门及现场通行情况仍需核实。古镇口西区路网不足。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
+        )
     }
 
     private func searchCard(_ data: MapCampus) -> some View {
@@ -253,7 +216,7 @@ struct CampusMapView: View {
                         Button("终点") {
                             model.choosePlace(place, asStart: false)
                             if let pt = place.displayPoint {
-                                focus(on: pt, in: data, size: CGSize(width: 340, height: 280), zoom: 2.2)
+                                focusCamera(on: pt, zoom: 2.2)
                             }
                         }
                     }.font(.subheadline)
@@ -290,9 +253,9 @@ struct CampusMapView: View {
                 HStack(spacing: 10) {
                     Button("预览路线") {
                         model.planPreview()
-                        if model.route != nil { setScale(1) }
                     }
                     .pocketPrimaryButton()
+                    .disabled(model.status == .planning)
 
                     if model.status == .ready {
                         Button("开始导航") {
@@ -314,12 +277,138 @@ struct CampusMapView: View {
         }
     }
 
+    private func resetCamera() {
+        cameraCommand = MapCameraCommand(
+            revision: cameraCommand.revision + 1,
+            targetLon: nil,
+            targetLat: nil,
+            zoom: 1,
+            preserveHigherZoom: false
+        )
+    }
+
+    private func focusCamera(on target: MapPoint?, zoom: CGFloat, preserveHigherZoom: Bool = false) {
+        cameraCommand = MapCameraCommand(
+            revision: cameraCommand.revision + 1,
+            targetLon: target?.lon,
+            targetLat: target?.lat,
+            zoom: zoom,
+            preserveHigherZoom: preserveHigherZoom
+        )
+    }
+}
+
+private struct InteractiveCampusMapCard: View {
+    let data: MapCampus
+    let height: CGFloat
+    let route: MapRoute?
+    let progressPosition: CampusRoutePosition?
+    let start: MapPlace?
+    let end: MapPlace?
+    let userLocation: MapPoint?
+    let headingDegrees: Double?
+    @Binding var followLocation: Bool
+    let cameraCommand: MapCameraCommand
+    let onRequestLocationFix: () -> MapPoint?
+
+    @State private var scale: CGFloat = 1
+    @State private var mapOffset: CGSize = .zero
+    @State private var viewportSize = CGSize(width: 340, height: 280)
+    @GestureState private var dragOffset: CGSize = .zero
+    @GestureState private var magnification: CGFloat = 1
+
+    var body: some View {
+        PocketCard {
+            GeometryReader { mapGeometry in
+                CampusMapCanvas(
+                    data: data,
+                    route: route,
+                    progressPosition: progressPosition,
+                    start: start,
+                    end: end,
+                    userLocation: userLocation,
+                    headingDegrees: headingDegrees,
+                    scale: min(8, max(1, scale * magnification)),
+                    offset: CGSize(
+                        width: mapOffset.width + dragOffset.width,
+                        height: mapOffset.height + dragOffset.height
+                    )
+                )
+                .gesture(DragGesture()
+                    .updating($dragOffset) { value, state, _ in state = value.translation }
+                    .onEnded { value in
+                        followLocation = false
+                        mapOffset.width += value.translation.width
+                        mapOffset.height += value.translation.height
+                    }, including: scale > 1 ? .gesture : .none)
+                .simultaneousGesture(MagnifyGesture()
+                    .updating($magnification) { value, state, _ in state = value.magnification }
+                    .onEnded { value in setScale(scale * value.magnification) })
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(alignment: .bottomTrailing) {
+                    Button {
+                        followLocation.toggle()
+                        if followLocation, let pt = onRequestLocationFix() {
+                            focus(on: pt, size: mapGeometry.size, zoom: max(scale, 2.4))
+                        }
+                    } label: {
+                        Image(systemName: followLocation ? "location.fill" : "location")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(9)
+                            .background(.ultraThinMaterial, in: Circle())
+                    }
+                    .padding(8)
+                    .accessibilityLabel(followLocation ? "取消跟随位置" : "定位并居中")
+                }
+                .onAppear {
+                    if mapGeometry.size != .zero {
+                        viewportSize = mapGeometry.size
+                    }
+                }
+                .onChange(of: mapGeometry.size) { _, nextSize in
+                    if nextSize != .zero {
+                        viewportSize = nextSize
+                    }
+                }
+            }
+            .frame(height: height)
+            .onChange(of: cameraCommand) { _, command in
+                guard command.revision > 0 else { return }
+                let targetZoom = command.preserveHigherZoom ? max(scale, command.zoom) : command.zoom
+                if let lon = command.targetLon, let lat = command.targetLat {
+                    focus(on: MapPoint(lon: lon, lat: lat), size: viewportSize, zoom: targetZoom)
+                } else {
+                    setScale(targetZoom)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Button("缩小") { followLocation = false; setScale(scale / 1.5) }.disabled(scale <= 1)
+                    Button("放大") { followLocation = false; setScale(scale * 1.5) }.disabled(scale >= 8)
+                    Button("重置地图") { followLocation = false; setScale(1) }.disabled(scale <= 1)
+                    if let endPoint = end?.displayPoint {
+                        Button("看终点") {
+                            followLocation = false
+                            focus(on: endPoint, size: viewportSize, zoom: 2.4)
+                        }
+                    }
+                }
+                .pocketSecondaryButton()
+                Text("© OpenStreetMap contributors · ODbL 1.0").font(.caption)
+                Link("地图数据来源与许可", destination: CampusMapView.copyrightURL).font(.caption)
+                Text("离线地图；道路、楼门及现场通行情况仍需核实。古镇口西区路网不足。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private func setScale(_ next: CGFloat) {
         scale = min(8, max(1, next))
         if scale == 1 { mapOffset = .zero }
     }
 
-    private func focus(on target: MapPoint, in data: MapCampus, size: CGSize, zoom: CGFloat) {
+    private func focus(on target: MapPoint, size: CGSize, zoom: CGFloat) {
         let clampedZoom = min(8, max(1, zoom))
         scale = clampedZoom
         let centerLon = (data.west + data.east) / 2

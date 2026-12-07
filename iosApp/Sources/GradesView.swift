@@ -13,6 +13,7 @@ struct GradesView: View {
     @State private var includedOnly = false
     @State private var showEmptyTerms = false
     @State private var showDetails = false
+    @State private var derivedCache: GradesDerivedData?
 
     private let bands = [("90–100", "SCORE_90_100"), ("80–89", "SCORE_80_89"),
                          ("70–79", "SCORE_70_79"), ("60–69", "SCORE_60_69"),
@@ -33,7 +34,7 @@ struct GradesView: View {
 
     var body: some View {
         PageScroll {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 cacheHeaderNotice
                 HStack {
                     Button("教务同步") {
@@ -106,8 +107,43 @@ struct GradesView: View {
         }
         .onChange(of: model.filterGeneration) { _, _ in
             termKey = ""; nature = ""; bandKey = ""; includedOnly = false; showEmptyTerms = false; showDetails = false
+            refreshDerivedCache()
         }
-        .onChange(of: showDetails) { _, _ in nature = ""; bandKey = ""; includedOnly = false }
+        .onChange(of: termKey) { _, _ in refreshDerivedCache() }
+        .onChange(of: nature) { _, _ in refreshDerivedCache() }
+        .onChange(of: bandKey) { _, _ in refreshDerivedCache() }
+        .onChange(of: includedOnly) { _, _ in refreshDerivedCache() }
+        .onChange(of: showEmptyTerms) { _, _ in refreshDerivedCache() }
+        .onChange(of: showDetails) { _, _ in
+            nature = ""; bandKey = ""; includedOnly = false
+            refreshDerivedCache()
+        }
+        .onAppear { refreshDerivedCache() }
+    }
+
+    private var derivedFilterKey: String {
+        let reportToken = model.presentedReport.map { String(ObjectIdentifier($0).hashValue) } ?? "none"
+        return "\(reportToken)|\(model.filterGeneration)|\(termKey)|\(nature)|\(bandKey)|\(includedOnly)|\(showEmptyTerms)|\(showDetails)"
+    }
+
+    private func refreshDerivedCache() {
+        guard let report = model.presentedReport else {
+            derivedCache = nil
+            return
+        }
+        let key = derivedFilterKey
+        if derivedCache?.key == key { return }
+        derivedCache = GradesDerivedData.compute(
+            key: key,
+            report: report,
+            termKey: termKey,
+            nature: nature,
+            bandKey: bandKey,
+            includedOnly: includedOnly,
+            showEmptyTerms: showEmptyTerms,
+            showDetails: showDetails,
+            bands: bands
+        )
     }
 
     @ViewBuilder
@@ -140,15 +176,23 @@ struct GradesView: View {
     }()
 
     @ViewBuilder private func results(_ report: GradesReport) -> some View {
-        let selectedTerm = report.index.terms.first { "\($0.year)|\($0.term)" == termKey }
-        let selectedBand = GradesBand.entries.first { $0.name == bands.first { $0.0 == bandKey }?.1 }
-        let selection = report.select(year: selectedTerm?.year, term: selectedTerm?.term,
-                                      nature: nature.isEmpty ? nil : nature, band: selectedBand,
-                                      includedOnly: includedOnly)
-        let natures = Array(Set(report.terms.flatMap { $0.rows }.map { $0.nature?.isEmpty == false ? $0.nature! : "性质未知" })).sorted()
-        let visibleTerms = report.terms.filter { showEmptyTerms || !$0.rows.isEmpty }
-        let hasSuccessfulScope = report.terms.contains { $0.state.name == "LOADED" && (selectedTerm == nil || ($0.term.year == selectedTerm?.year && $0.term.term == selectedTerm?.term)) }
-        let incomplete = report.terms.contains { $0.state.name != "LOADED" }
+        let derived = (derivedCache?.key == derivedFilterKey ? derivedCache : nil)
+            ?? GradesDerivedData.compute(
+                key: derivedFilterKey,
+                report: report,
+                termKey: termKey,
+                nature: nature,
+                bandKey: bandKey,
+                includedOnly: includedOnly,
+                showEmptyTerms: showEmptyTerms,
+                showDetails: showDetails,
+                bands: bands
+            )
+        let selection = derived.selection
+        let natures = derived.natures
+        let visibleTerms = derived.visibleTerms
+        let hasSuccessfulScope = derived.hasSuccessfulScope
+        let incomplete = derived.incomplete
         if incomplete || model.hasRetainedTerms {
             Text("部分学期未完成同步，未计入统计或沿用此前本机缓存。请重新授权后重试。")
                 .foregroundStyle(.secondary)
@@ -194,9 +238,9 @@ struct GradesView: View {
             }
             Toggle("仅看计入统计的课程", isOn: $includedOnly)
             if hasSuccessfulScope && selection.rows.isEmpty { Text("当前范围没有课程记录").foregroundStyle(.secondary) }
-            ForEach(selection.rows.map { GradeRow(value: $0) }) { item in
+            ForEach(derived.gradeRows) { item in
                 let row = item.value
-                PocketCard {
+                PocketCard(usesGlass: false) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.name).font(.headline)
                         Text("\(row.term.year) · \(row.term.term) · \(row.nature ?? "性质未知")")
@@ -210,15 +254,11 @@ struct GradesView: View {
                 Text("成绩分布").font(.headline)
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(bands, id: \.0) { label, code in
-                            if let band = GradesBand.entries.first(where: { $0.name == code }) {
-                                let distribution = report.select(year: selectedTerm?.year, term: selectedTerm?.term,
-                                                                 nature: nil, band: band, includedOnly: true).summary
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack { Text(label); Spacer(); Text("\(distribution.includedCount) 门") }
-                                    ProgressView(value: summary.attemptedCredits > 0 ? distribution.attemptedCredits / summary.attemptedCredits : 0)
-                                    Text(String(format: "%.2f 学分", distribution.attemptedCredits)).font(.caption).foregroundStyle(.secondary)
-                                }
+                        ForEach(derived.bandSummaries) { item in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack { Text(item.label); Spacer(); Text("\(item.summary.includedCount) 门") }
+                                ProgressView(value: summary.attemptedCredits > 0 ? item.summary.attemptedCredits / summary.attemptedCredits : 0)
+                                Text(String(format: "%.2f 学分", item.summary.attemptedCredits)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -231,7 +271,7 @@ struct GradesView: View {
             ForEach(visibleTerms, id: \.self) { result in
                 let status = result.state.name == "LOADED" ? (result.rows.isEmpty ? "成功，无记录" : "已同步 \(result.rows.count) 门") : (result.state.name == "FAILED" ? "同步失败" : "未请求")
                 let reason = result.error.map { $0.name == "AUTH_REQUIRED" ? "授权已结束，请重新授权" : PocketIssue(sharedCode: $0.name).title }
-                PocketCard { Text("\(result.term.year) · \(result.term.term)：\(status)\(reason.map { " · \($0)" } ?? "")") }
+                PocketCard(usesGlass: false) { Text("\(result.term.year) · \(result.term.term)：\(status)\(reason.map { " · \($0)" } ?? "")") }
             }
         }
     }
@@ -284,6 +324,78 @@ private struct GradesLoginView: View {
 private struct GradeRow: Identifiable {
     let value: GradesCourse
     var id: String { "\(value.term.year)|\(value.term.term)|\(value.ordinal)" }
+}
+
+private struct GradesBandSummary: Identifiable {
+    let id: String
+    let label: String
+    let summary: GradesSummary
+}
+
+private struct GradesDerivedData {
+    let key: String
+    let selection: GradesSelection
+    let natures: [String]
+    let visibleTerms: [GradesTermResult]
+    let hasSuccessfulScope: Bool
+    let incomplete: Bool
+    let gradeRows: [GradeRow]
+    let bandSummaries: [GradesBandSummary]
+
+    static func compute(
+        key: String,
+        report: GradesReport,
+        termKey: String,
+        nature: String,
+        bandKey: String,
+        includedOnly: Bool,
+        showEmptyTerms: Bool,
+        showDetails: Bool,
+        bands: [(String, String)]
+    ) -> GradesDerivedData {
+        let selectedTerm = report.index.terms.first { "\($0.year)|\($0.term)" == termKey }
+        let selectedBand = GradesBand.entries.first { $0.name == bands.first { $0.0 == bandKey }?.1 }
+        let selection = report.select(
+            year: selectedTerm?.year,
+            term: selectedTerm?.term,
+            nature: nature.isEmpty ? nil : nature,
+            band: selectedBand,
+            includedOnly: includedOnly
+        )
+        let natures = showDetails
+            ? Array(Set(report.terms.flatMap { $0.rows }.map { $0.nature?.isEmpty == false ? $0.nature! : "性质未知" })).sorted()
+            : []
+        let visibleTerms = report.terms.filter { showEmptyTerms || !$0.rows.isEmpty }
+        let hasSuccessfulScope = report.terms.contains {
+            $0.state.name == "LOADED" &&
+                (selectedTerm == nil || ($0.term.year == selectedTerm?.year && $0.term.term == selectedTerm?.term))
+        }
+        let incomplete = report.terms.contains { $0.state.name != "LOADED" }
+        let gradeRows = showDetails ? selection.rows.map { GradeRow(value: $0) } : []
+        let bandSummaries: [GradesBandSummary] = (!showDetails && hasSuccessfulScope)
+            ? bands.compactMap { label, code in
+                guard let band = GradesBand.entries.first(where: { $0.name == code }) else { return nil }
+                let summary = report.select(
+                    year: selectedTerm?.year,
+                    term: selectedTerm?.term,
+                    nature: nil,
+                    band: band,
+                    includedOnly: true
+                ).summary
+                return GradesBandSummary(id: code, label: label, summary: summary)
+            }
+            : []
+        return GradesDerivedData(
+            key: key,
+            selection: selection,
+            natures: natures,
+            visibleTerms: visibleTerms,
+            hasSuccessfulScope: hasSuccessfulScope,
+            incomplete: incomplete,
+            gradeRows: gradeRows,
+            bandSummaries: bandSummaries
+        )
+    }
 }
 
 private func gradesIssueDetail(_ issue: PocketIssue) -> String {

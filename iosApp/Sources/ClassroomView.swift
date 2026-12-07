@@ -23,7 +23,7 @@ struct ClassroomView: View {
         let campusBuildings = model.buildings.isEmpty ? [ClassroomFilters.allBuildings] : model.buildings
 
         PageScroll(maxWidth: 960) {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 14) {
                 filterPanel
                 queryActionsCard(hasCurrentResult: matchingResult != nil)
 
@@ -547,7 +547,22 @@ struct ClassroomView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, minHeight: 74, alignment: .leading)
-            .modifier(PocketSurface(shape: shape, role: .card, tint: tint, interactive: true, usesGlass: true))
+            .background {
+                if transparent {
+                    shape.fill(PocketStyle.card.opacity(scheme == .dark ? 0.50 : 0.72))
+                        .overlay { shape.fill(tint) }
+                } else {
+                    shape.fill(tint)
+                }
+            }
+            .overlay {
+                shape.strokeBorder(
+                    room.available
+                        ? statusColor.opacity(transparent ? 0.35 : 0.25)
+                        : Color.primary.opacity(scheme == .dark ? 0.14 : 0.08),
+                    lineWidth: 0.75
+                )
+            }
             .contentShape(shape)
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.97))

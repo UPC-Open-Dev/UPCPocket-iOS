@@ -145,38 +145,70 @@ enum AppearanceAccent: String, CaseIterable, Identifiable {
         }
     }
 
+    private static let blueSelection = Color(uiColor: UIColor(red: 0.10, green: 0.36, blue: 0.58, alpha: 1))
+    private static let tealSelection = Color(uiColor: UIColor(red: 0, green: 0.38, blue: 0.35, alpha: 1))
+    private static let purpleSelection = Color(uiColor: UIColor(red: 0.37, green: 0.25, blue: 0.65, alpha: 1))
+    private static let roseSelection = Color(uiColor: UIColor(red: 0.61, green: 0.18, blue: 0.33, alpha: 1))
+    private static let greenSelection = Color(uiColor: UIColor(red: 0.16, green: 0.44, blue: 0.22, alpha: 1))
+    private static let amberSelection = Color(uiColor: UIColor(red: 0.63, green: 0.34, blue: 0.04, alpha: 1))
+    private static let graphiteSelection = Color(uiColor: UIColor(red: 0.29, green: 0.33, blue: 0.38, alpha: 1))
+    private static let customSelection = Color(uiColor: UIColor(red: 0.10, green: 0.45, blue: 0.91, alpha: 1))
+
+    private static let tealAdaptive = makeAdaptive(
+        light: UIColor(red: 0, green: 0.38, blue: 0.35, alpha: 1),
+        dark: UIColor(red: 0.44, green: 0.83, blue: 0.76, alpha: 1)
+    )
+    private static let purpleAdaptive = makeAdaptive(
+        light: UIColor(red: 0.37, green: 0.25, blue: 0.65, alpha: 1),
+        dark: UIColor(red: 0.78, green: 0.70, blue: 1, alpha: 1)
+    )
+    private static let roseAdaptive = makeAdaptive(
+        light: UIColor(red: 0.61, green: 0.18, blue: 0.33, alpha: 1),
+        dark: UIColor(red: 1, green: 0.69, blue: 0.76, alpha: 1)
+    )
+    private static let greenAdaptive = makeAdaptive(
+        light: UIColor(red: 0.16, green: 0.44, blue: 0.22, alpha: 1),
+        dark: UIColor(red: 0.56, green: 0.86, blue: 0.58, alpha: 1)
+    )
+    private static let amberAdaptive = makeAdaptive(
+        light: UIColor(red: 0.63, green: 0.34, blue: 0.04, alpha: 1),
+        dark: UIColor(red: 0.99, green: 0.76, blue: 0.38, alpha: 1)
+    )
+    private static let graphiteAdaptive = makeAdaptive(
+        light: UIColor(red: 0.29, green: 0.33, blue: 0.38, alpha: 1),
+        dark: UIColor(red: 0.76, green: 0.80, blue: 0.85, alpha: 1)
+    )
+    private static let customAdaptive = AppearanceAccentHelper.adaptiveAccentColor(hex: AppearanceAccentHelper.defaultCustomHex)
+
     var color: Color {
         switch self {
         case .blue: PocketStyle.accent
-        case .teal: adaptiveColor(dark: UIColor(red: 0.44, green: 0.83, blue: 0.76, alpha: 1))
-        case .purple: adaptiveColor(dark: UIColor(red: 0.78, green: 0.70, blue: 1, alpha: 1))
-        case .rose: adaptiveColor(dark: UIColor(red: 1, green: 0.69, blue: 0.76, alpha: 1))
-        case .green: adaptiveColor(dark: UIColor(red: 0.56, green: 0.86, blue: 0.58, alpha: 1))
-        case .amber: adaptiveColor(dark: UIColor(red: 0.99, green: 0.76, blue: 0.38, alpha: 1))
-        case .graphite: adaptiveColor(dark: UIColor(red: 0.76, green: 0.80, blue: 0.85, alpha: 1))
-        case .custom: AppearanceAccentHelper.adaptiveAccentColor(hex: AppearanceAccentHelper.defaultCustomHex)
+        case .teal: Self.tealAdaptive
+        case .purple: Self.purpleAdaptive
+        case .rose: Self.roseAdaptive
+        case .green: Self.greenAdaptive
+        case .amber: Self.amberAdaptive
+        case .graphite: Self.graphiteAdaptive
+        case .custom: Self.customAdaptive
         }
     }
 
     // White text on the selected navigation item remains legible in both schemes.
-    var selection: Color { Color(uiColor: selectionColor) }
-
-    private var selectionColor: UIColor {
+    var selection: Color {
         switch self {
-        case .blue: UIColor(red: 0.10, green: 0.36, blue: 0.58, alpha: 1)
-        case .teal: UIColor(red: 0, green: 0.38, blue: 0.35, alpha: 1)
-        case .purple: UIColor(red: 0.37, green: 0.25, blue: 0.65, alpha: 1)
-        case .rose: UIColor(red: 0.61, green: 0.18, blue: 0.33, alpha: 1)
-        case .green: UIColor(red: 0.16, green: 0.44, blue: 0.22, alpha: 1)
-        case .amber: UIColor(red: 0.63, green: 0.34, blue: 0.04, alpha: 1)
-        case .graphite: UIColor(red: 0.29, green: 0.33, blue: 0.38, alpha: 1)
-        case .custom: UIColor(red: 0.10, green: 0.45, blue: 0.91, alpha: 1)
+        case .blue: Self.blueSelection
+        case .teal: Self.tealSelection
+        case .purple: Self.purpleSelection
+        case .rose: Self.roseSelection
+        case .green: Self.greenSelection
+        case .amber: Self.amberSelection
+        case .graphite: Self.graphiteSelection
+        case .custom: Self.customSelection
         }
     }
 
-    private func adaptiveColor(dark: UIColor) -> Color {
-        let light = selectionColor
-        return Color(uiColor: UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light })
+    private static func makeAdaptive(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light })
     }
 }
 
@@ -213,6 +245,8 @@ final class AppearanceModel {
 
     private let defaults: UserDefaults
     @ObservationIgnored private let backgroundStore: CustomBackgroundStore?
+    @ObservationIgnored private var cachedCustomAccentColor: Color
+    @ObservationIgnored private var cachedCustomSelectionColor: Color
 
     var mode: AppearanceMode { didSet { defaults.set(mode.rawValue, forKey: "appearance.mode") } }
     var surface: AppearanceSurface { didSet { defaults.set(surface.rawValue, forKey: "appearance.surface") } }
@@ -227,6 +261,8 @@ final class AppearanceModel {
                 customAccentHex = normalized
                 return
             }
+            cachedCustomAccentColor = AppearanceAccentHelper.adaptiveAccentColor(hex: normalized)
+            cachedCustomSelectionColor = AppearanceAccentHelper.selectionFillColor(hex: normalized)
             defaults.set(normalized, forKey: Self.customAccentHexKey)
         }
     }
@@ -266,17 +302,11 @@ final class AppearanceModel {
     var hasCustomCardBackground: Bool { customCardBackgroundImage != nil }
 
     var resolvedAccentColor: Color {
-        if accent == .custom {
-            return AppearanceAccentHelper.adaptiveAccentColor(hex: customAccentHex)
-        }
-        return accent.color
+        accent == .custom ? cachedCustomAccentColor : accent.color
     }
 
     var resolvedSelectionColor: Color {
-        if accent == .custom {
-            return AppearanceAccentHelper.selectionFillColor(hex: customAccentHex)
-        }
-        return accent.selection
+        accent == .custom ? cachedCustomSelectionColor : accent.selection
     }
 
     var summaryText: String {
@@ -298,9 +328,12 @@ final class AppearanceModel {
         surface = AppearanceSurface(rawValue: defaults.string(forKey: "appearance.surface") ?? "") ?? .glass
         accent = AppearanceAccent(rawValue: defaults.string(forKey: "appearance.accent") ?? "") ?? .blue
         palette = AppearancePalette(rawValue: defaults.string(forKey: "appearance.palette") ?? "") ?? .classic
-        customAccentHex = AppearanceAccentHelper.normalizeHex(
+        let resolvedHex = AppearanceAccentHelper.normalizeHex(
             defaults.string(forKey: Self.customAccentHexKey) ?? ""
         ) ?? AppearanceAccentHelper.defaultCustomHex
+        customAccentHex = resolvedHex
+        cachedCustomAccentColor = AppearanceAccentHelper.adaptiveAccentColor(hex: resolvedHex)
+        cachedCustomSelectionColor = AppearanceAccentHelper.selectionFillColor(hex: resolvedHex)
 
         let storedGlobalOpacity = defaults.object(forKey: Self.globalOpacityKey) as? Double
         customBackgroundOpacity = Self.sanitizeOpacity(storedGlobalOpacity)
@@ -311,13 +344,29 @@ final class AppearanceModel {
     @MainActor
     func restoreCustomBackgrounds() async {
         guard let store = backgroundStore else { return }
-        async let globalImage = store.load(for: .global)
-        async let globalSeeds = store.extractSeedsFromSaved(for: .global, maxColors: 4)
-        async let cardImage = store.load(for: .campusCard)
+        let globalURL = await store.fileURL(for: .global)
+        let cardURL = await store.fileURL(for: .campusCard)
 
-        let resolvedGlobal = await globalImage
-        let resolvedSeeds = await globalSeeds
-        let resolvedCard = await cardImage
+        async let globalTask: (UIImage?, [String]) = Task.detached(priority: .userInitiated) {
+            guard let image = CustomBackgroundStore.loadDecodedImage(
+                from: globalURL,
+                maxEdgePixels: CustomBackgroundSlot.global.maxEdgePixels
+            ) else {
+                return (nil, [])
+            }
+            let seeds = CustomBackgroundStore.extractSeedHexes(from: image, maxColors: 4)
+            return (image, seeds)
+        }.value
+
+        async let cardTask: UIImage? = Task.detached(priority: .userInitiated) {
+            CustomBackgroundStore.loadDecodedImage(
+                from: cardURL,
+                maxEdgePixels: CustomBackgroundSlot.campusCard.maxEdgePixels
+            )
+        }.value
+
+        let (resolvedGlobal, resolvedSeeds) = await globalTask
+        let resolvedCard = await cardTask
 
         customBackgroundImage = resolvedGlobal
         extractedBackgroundHexes = resolvedGlobal != nil ? resolvedSeeds : []

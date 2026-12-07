@@ -171,24 +171,26 @@ struct CampusRootView: View {
         .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
         .tint(appearance.resolvedAccentColor)
         .task {
-            await appearance.restoreCustomBackgrounds()
-            await diagnostics.restore()
             schoolAccount.restore()
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
-            await cardBalance.restore(account: schoolAccount)
-            await timetable.restore()
-            await syncWidgets()
+            async let restoreTimetable: Void = timetable.restore()
+            async let restoreBalance: Void = cardBalance.restore(account: schoolAccount)
+            _ = await (restoreTimetable, restoreBalance)
         }
         .task {
-            imported.restore()
+            await appearance.restoreCustomBackgrounds()
+        }
+        .task {
+            async let restoreDiagnostics: Void = diagnostics.restore()
+            async let restorePower: Void = power.restore()
+            async let restoreImported: Void = imported.restoreAsync()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            await syncWidgets()
+            _ = await (restoreDiagnostics, restorePower, restoreImported)
         }
         .task(id: widgetSyncTrigger) {
             await syncWidgets()
         }
-        .task { await power.restore() }
         .task(id: planner.timer?.deadline) {
             guard let deadline = planner.timer?.deadline else { return }
             let delay = deadline.timeIntervalSinceNow

@@ -2,6 +2,43 @@ import Foundation
 import Observation
 import UPCPocketKit
 
+private final class BundledCampusMapCache: @unchecked Sendable {
+    static let shared = BundledCampusMapCache()
+    private let lock = NSLock()
+    private var cached: CampusMap?
+
+    func getIfLoaded() -> CampusMap? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cached
+    }
+
+    func getOrLoad(_ loader: () -> CampusMap?) -> CampusMap? {
+        lock.lock()
+        if let cached {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+        guard let loaded = loader() else { return nil }
+        lock.lock()
+        if cached == nil {
+            cached = loaded
+        }
+        let resolved = cached
+        lock.unlock()
+        return resolved
+    }
+}
+
+private struct UncheckedCampusMapBox: @unchecked Sendable {
+    let value: CampusMap?
+}
+
+private struct UncheckedRouteResultBox: @unchecked Sendable {
+    let value: PocketResult<MapRoute>
+}
+
 @MainActor
 @Observable
 final class CampusNavigationModel {
@@ -25,7 +62,14 @@ final class CampusNavigationModel {
     private(set) var engine: CampusMap?
     private(set) var didLoad = false
     private(set) var campus: CampusChoice
-    var query = ""
+    var query = "" {
+        didSet {
+            if query != oldValue {
+                refreshSearchResults()
+            }
+        }
+    }
+    private(set) var searchResults: [MapPlace] = []
     private(set) var start: MapPlace?
     private(set) var end: MapPlace?
     private(set) var useLocation = false
@@ -39,9 +83,12 @@ final class CampusNavigationModel {
     private(set) var offerWalking = false
     private(set) var unresolvedRequest: CampusMapRequest?
     private(set) var latestFix: CampusFix?
+    private(set) var previewRouteRevision = 0
 
     @ObservationIgnored private let nowMillis: () -> Int64
     @ObservationIgnored private let engineLoader: () -> CampusMap?
+    @ObservationIgnored private let usesBundledEngineLoader: Bool
+    @ObservationIgnored private let asyncRouting: Bool
     @ObservationIgnored private let customPlanner: ((String, String?, MapPoint?, String, Bool, String?) -> PocketResult<MapRoute>)?
 
     @ObservationIgnored private var plannedFrom: MapPoint?
@@ -53,27 +100,27 @@ final class CampusNavigationModel {
     @ObservationIgnored private var firstOffRouteMillis: Int64 = 0
     @ObservationIgnored private var lastRerouteMillis: Int64?
     @ObservationIgnored private var arrivalFixes = 0
+    @ObservationIgnored private var planGeneration: UInt64 = 0
+    @ObservationIgnored private var planTask: Task<Void, Never>?
 
     init(
         preferredCampus: CampusChoice,
         nowMillis: @escaping () -> Int64 = { Int64(ProcessInfo.processInfo.systemUptime * 1000.0) },
         engineLoader: (() -> CampusMap?)? = nil,
-        customPlanner: ((String, String?, MapPoint?, String, Bool, String?) -> PocketResult<MapRoute>)? = nil
+        customPlanner: ((String, String?, MapPoint?, String, Bool, String?) -> PocketResult<MapRoute>)? = nil,
+        asyncRouting: Bool = false
     ) {
         self.campus = preferredCampus
         self.nowMillis = nowMillis
+        self.usesBundledEngineLoader = (engineLoader == nil)
         self.engineLoader = engineLoader ?? { CampusNavigationModel.loadBundledMap() }
         self.customPlanner = customPlanner
+        self.asyncRouting = asyncRouting
     }
 
     var campusData: MapCampus? {
         let code = campus == .tangdaowan ? "tdw" : "gzk"
         return engine?.campuses.first { $0.id == code }
-    }
-
-    var searchResults: [MapPlace] {
-        guard let engine, let campusData else { return [] }
-        return Array(engine.search(campus: campusData.id, query: query).prefix(30))
     }
 
     var isActiveNavigation: Bool {
@@ -99,6 +146,32 @@ final class CampusNavigationModel {
         guard !didLoad else { return }
         defer { didLoad = true }
         engine = engineLoader()
+        applyInitialRequest(initialRequest)
+        refreshSearchResults()
+    }
+
+    func loadAsync(initialRequest: CampusMapRequest?) async {
+        guard !didLoad else { return }
+        let loaded: CampusMap?
+        if usesBundledEngineLoader {
+            if let cached = BundledCampusMapCache.shared.getIfLoaded() {
+                loaded = cached
+            } else {
+                loaded = await Task.detached(priority: .userInitiated) {
+                    UncheckedCampusMapBox(value: Self.loadBundledMap())
+                }.value.value
+            }
+        } else {
+            loaded = engineLoader()
+        }
+        guard !Task.isCancelled, !didLoad else { return }
+        didLoad = true
+        engine = loaded
+        applyInitialRequest(initialRequest)
+        refreshSearchResults()
+    }
+
+    private func applyInitialRequest(_ initialRequest: CampusMapRequest?) {
         guard let engine, let initialRequest else { return }
 
         switch initialRequest {
@@ -126,14 +199,29 @@ final class CampusNavigationModel {
         }
     }
 
+    private func refreshSearchResults() {
+        guard let engine, let campusData else {
+            searchResults = []
+            return
+        }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            searchResults = []
+            return
+        }
+        searchResults = Array(engine.search(campus: campusData.id, query: query).prefix(30))
+    }
+
     func selectCampus(_ next: CampusChoice) {
         guard campus != next else { return }
+        cancelPendingPlan()
         campus = next
         resetNavigationState()
         start = nil
         end = nil
         useLocation = false
         query = ""
+        searchResults = []
         route = nil
         tracker = nil
         status = .idle
@@ -220,7 +308,7 @@ final class CampusNavigationModel {
         if let currentFix {
             latestFix = currentFix
         }
-        guard status == .ready || startPending, let engine, let data = campusData, let end else { return }
+        guard status == .ready || startPending, let engine, let data = campusData, end != nil else { return }
         let now = nowMillis()
         guard let fix = latestFix, fix.canNavigate(nowMillis: now) else {
             startPending = true
@@ -424,26 +512,63 @@ final class CampusNavigationModel {
         startFromPlace: Bool,
         preferredEntranceID: String?
     ) {
+        cancelPendingPlan()
         plannedFrom = startPoint
         status = forNavigation ? .rerouting : .planning
-        if forNavigation {
-            notice = "正在从当前位置重新规划路线…"
-        }
+        notice = forNavigation ? "正在从当前位置重新规划路线…" : "正在规划路线…"
 
-        let result: PocketResult<MapRoute>
         if let customPlanner {
-            result = customPlanner(campusID, startPlaceID, startPoint, endPlaceID, bikeMode, preferredEntranceID)
-        } else {
-            result = engine.routePlacesWithPreference(
-                campus: campusID,
-                startPlaceId: startPlaceID,
-                startPoint: startPoint,
-                endPlaceId: endPlaceID,
-                bike: bikeMode,
-                preferredEntranceId: preferredEntranceID
-            )
+            let result = customPlanner(campusID, startPlaceID, startPoint, endPlaceID, bikeMode, preferredEntranceID)
+            applyPlanResult(result, bikeMode: bikeMode, forNavigation: forNavigation, startFromPlace: startFromPlace)
+            return
         }
 
+        if asyncRouting {
+            let generation = planGeneration
+            let campusBox = UncheckedCampusMapBox(value: engine)
+            let startPointBox = startPoint.map { MapPoint(lon: $0.lon, lat: $0.lat) }
+            let startLat = startPointBox?.lat
+            let startLon = startPointBox?.lon
+            planTask = Task { [weak self] in
+                let boxed = await Task.detached(priority: .userInitiated) {
+                    let pt: MapPoint? = if let startLon, let startLat { MapPoint(lon: startLon, lat: startLat) } else { nil }
+                    let res = campusBox.value!.routePlacesWithPreference(
+                        campus: campusID,
+                        startPlaceId: startPlaceID,
+                        startPoint: pt,
+                        endPlaceId: endPlaceID,
+                        bike: bikeMode,
+                        preferredEntranceId: preferredEntranceID
+                    )
+                    return UncheckedRouteResultBox(value: res)
+                }.value
+                guard let self, !Task.isCancelled, self.planGeneration == generation,
+                      self.campusData?.id == campusID, self.end?.id == endPlaceID else {
+                    return
+                }
+                self.planTask = nil
+                self.applyPlanResult(boxed.value, bikeMode: bikeMode, forNavigation: forNavigation, startFromPlace: startFromPlace)
+            }
+            return
+        }
+
+        let result = engine.routePlacesWithPreference(
+            campus: campusID,
+            startPlaceId: startPlaceID,
+            startPoint: startPoint,
+            endPlaceId: endPlaceID,
+            bike: bikeMode,
+            preferredEntranceId: preferredEntranceID
+        )
+        applyPlanResult(result, bikeMode: bikeMode, forNavigation: forNavigation, startFromPlace: startFromPlace)
+    }
+
+    private func applyPlanResult(
+        _ result: PocketResult<MapRoute>,
+        bikeMode: Bool,
+        forNavigation: Bool,
+        startFromPlace: Bool
+    ) {
         guard let planned = result.value else {
             following = nil
             tracker = nil
@@ -483,6 +608,7 @@ final class CampusNavigationModel {
         if planned.startFromEntrance { summary += " 路线从楼外道路出发，开始导航后将跟随当前位置。" }
         summary += " 路线从已有道路开始，现场请留意通行条件。"
         notice = summary
+        previewRouteRevision &+= 1
     }
 
     private func startFollowing(route: MapRoute, bikeRequested: Bool, existingTracker: CampusRouteTracker? = nil) {
@@ -500,6 +626,7 @@ final class CampusNavigationModel {
     }
 
     private func clearRouteState() {
+        cancelPendingPlan()
         route = nil
         tracker = nil
         guidance = nil
@@ -510,6 +637,7 @@ final class CampusNavigationModel {
     }
 
     private func resetNavigationState() {
+        cancelPendingPlan()
         plannedFrom = nil
         startPending = false
         following = nil
@@ -520,20 +648,28 @@ final class CampusNavigationModel {
         clearOffRoute()
     }
 
+    private func cancelPendingPlan() {
+        planGeneration &+= 1
+        planTask?.cancel()
+        planTask = nil
+    }
+
     private func clearOffRoute() {
         offRouteCount = 0
         firstOffRouteMillis = 0
     }
 
     nonisolated static func loadBundledMap() -> CampusMap? {
-        guard let url = Bundle.main.url(
-            forResource: "campus_map",
-            withExtension: "json",
-            subdirectory: "CampusMapResources"
-        ),
-              let raw = try? String(contentsOf: url, encoding: .utf8) else {
-            return nil
+        BundledCampusMapCache.shared.getOrLoad {
+            guard let url = Bundle.main.url(
+                forResource: "campus_map",
+                withExtension: "json",
+                subdirectory: "CampusMapResources"
+            ),
+                  let raw = try? String(contentsOf: url, encoding: .utf8) else {
+                return nil
+            }
+            return CampusMap.companion.parse(raw: raw).value
         }
-        return CampusMap.companion.parse(raw: raw).value
     }
 }

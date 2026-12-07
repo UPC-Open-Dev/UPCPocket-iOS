@@ -162,7 +162,7 @@ jobs:
           test ! -e "$appex/_CodeSignature"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           ditto "$app" "$RUNNER_TEMP/ipa/Payload/UPCPocket.app"
-          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/UPCPocket-unsigned.ipa" Payload)
+          (cd "$RUNNER_TEMP/ipa" && zip -9 -qry "$RUNNER_TEMP/UPCPocket-unsigned.ipa" Payload)
           APP_PATH="$app" IPA_PATH="$RUNNER_TEMP/UPCPocket-unsigned.ipa" \
           STAMP_PATH="iosApp/Frameworks/.upcpocketkit-stamp" \
           MANIFEST_PATH="$RUNNER_TEMP/build-manifest.json" \

@@ -57,10 +57,13 @@ actor CustomBackgroundStore {
     }
 
     func load(for slot: CustomBackgroundSlot) -> UIImage? {
-        let target = fileURL(for: slot)
+        Self.loadDecodedImage(from: fileURL(for: slot), maxEdgePixels: slot.maxEdgePixels)
+    }
+
+    nonisolated static func loadDecodedImage(from target: URL, maxEdgePixels: Int) -> UIImage? {
         guard FileManager.default.fileExists(atPath: target.path),
               let data = try? Data(contentsOf: target),
-              let cgImage = Self.decodeBoundedCGImage(from: data, maxEdgePixels: slot.maxEdgePixels) else {
+              let cgImage = decodeBoundedCGImage(from: data, maxEdgePixels: maxEdgePixels) else {
             return nil
         }
         return UIImage(cgImage: cgImage)

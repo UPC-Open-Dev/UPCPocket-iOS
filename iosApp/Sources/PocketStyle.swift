@@ -89,6 +89,7 @@ struct PageScroll<Content: View>: View {
     var maxWidth: CGFloat = 1120
     var horizontalPadding: CGFloat = 20
     var verticalPadding: CGFloat = 16
+    var showsBackdrop: Bool = true
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -99,7 +100,11 @@ struct PageScroll<Content: View>: View {
                 .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity)
         }
-        .background { PocketBackdrop() }
+        .background {
+            if showsBackdrop {
+                PocketBackdrop()
+            }
+        }
     }
 }
 
@@ -296,7 +301,7 @@ struct PocketSurface<Surface: InsettableShape>: ViewModifier {
     @ViewBuilder
     private func fallbackSurface(activeGlass: Bool) -> some View {
         if !activeGlass {
-            shape.fill(tint ?? PocketStyle.card)
+            shape.fill(resolvedSolidFill())
         } else {
             switch role {
             case .card:
@@ -323,6 +328,14 @@ struct PocketSurface<Surface: InsettableShape>: ViewModifier {
                     }
             }
         }
+    }
+
+    private func resolvedSolidFill() -> Color {
+        if let tint { return tint }
+        if !usesGlass && appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) && appearance.hasCustomBackground {
+            return PocketStyle.card.opacity(scheme == .dark ? 0.80 : 0.84)
+        }
+        return PocketStyle.card
     }
 
     @ViewBuilder
@@ -379,10 +392,10 @@ struct PocketCard<Content: View>: View {
             .padding(16)
             .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: usesGlass))
             .shadow(
-                color: .black.opacity(transparent ? (scheme == .dark ? 0.22 : 0.08) : (scheme == .dark ? 0.18 : 0.05)),
-                radius: transparent ? 14 : 6,
+                color: .black.opacity(transparent ? (scheme == .dark ? 0.22 : 0.08) : (scheme == .dark ? 0.14 : 0.04)),
+                radius: transparent ? 14 : 4,
                 x: 0,
-                y: transparent ? 6 : 2
+                y: transparent ? 6 : 1
             )
     }
 }

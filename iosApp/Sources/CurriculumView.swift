@@ -69,7 +69,7 @@ struct CurriculumView: View {
                                 openGrades: openGrades
                             )
                         } label: {
-                            PocketCard {
+                            PocketCard(usesGlass: false) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 5) {
                                         Text(entry.major.majorName).font(.headline)
@@ -107,8 +107,10 @@ struct CurriculumView: View {
             curriculumTarget.restore(account: account)
             grades.restore(account: account)
             guard catalog == nil else { return }
-            do { catalog = try CurriculumCatalog.load() }
-            catch { loadFailed = true }
+            do { catalog = try await CurriculumCatalog.loadAsync() }
+            catch {
+                if !Task.isCancelled { loadFailed = true }
+            }
         }
         .onChange(of: account.revision) { _, _ in
             curriculumTarget.restore(account: account)
@@ -163,6 +165,7 @@ private struct CurriculumMajorView: View {
     let curriculumTarget: CurriculumTargetStore
     let openGrades: () -> Void
     @State private var detail: CurriculumCatalog.Detail?
+    @State private var availableSemesters: [String] = []
     @State private var names: CurriculumCatalog.CourseNames?
     @State private var detailFailed = false
     @State private var query = ""
@@ -210,12 +213,17 @@ private struct CurriculumMajorView: View {
             syncDirectionFromTarget()
             guard detail == nil else { return }
             do {
-                if let result = try catalog.detail(for: major) {
+                if let result = try await catalog.detailAsync(for: major) {
+                    availableSemesters = Set(result.0.courseGroups.flatMap { $0.courses.flatMap(\.semesters) }).sorted {
+                        $0.localizedStandardCompare($1) == .orderedAscending
+                    }
                     detail = result.0
                     names = result.1
                     syncDirectionFromTarget()
                 }
-            } catch { detailFailed = true }
+            } catch {
+                if !Task.isCancelled { detailFailed = true }
+            }
         }
         .onChange(of: curriculumTarget.target) { _, _ in
             syncDirectionFromTarget()
@@ -343,11 +351,10 @@ private struct CurriculumMajorView: View {
     }
 
     private func courses(_ detail: CurriculumCatalog.Detail) -> some View {
-        let semesters = Set(detail.courseGroups.flatMap { $0.courses.flatMap(\.semesters) }).sorted {
-            $0.localizedStandardCompare($1) == .orderedAscending
-        }
-        let filtered = detail.courseGroups.map { ($0, $0.courses.filter(matches)) }
-        let hasFilter = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !semester.isEmpty || !kind.isEmpty
+        let semesters = availableSemesters
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filtered = detail.courseGroups.map { ($0, $0.courses.filter { matches($0, term: term) }) }
+        let hasFilter = !term.isEmpty || !semester.isEmpty || !kind.isEmpty
         return Group {
             PocketCard {
                 VStack(alignment: .leading, spacing: 8) {
@@ -377,7 +384,7 @@ private struct CurriculumMajorView: View {
             ForEach(filtered.indices, id: \.self) { index in
                 let (group, items) = filtered[index]
                 if !items.isEmpty || (!hasFilter && group.selectionRule != nil) {
-                    PocketCard {
+                    PocketCard(usesGlass: false) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(group.title).font(.headline)
                             if let credits = group.minCredits { Text("最低 \(credits) 学分").font(.footnote) }
@@ -412,6 +419,10 @@ private struct CurriculumMajorView: View {
     }
 
     private func matches(_ item: CurriculumCatalog.Course) -> Bool {
+        matches(item, term: query.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func matches(_ item: CurriculumCatalog.Course, term: String) -> Bool {
         if !semester.isEmpty && !item.semesters.contains(semester) { return false }
         switch kind {
         case "required" where !(item.required ?? true): return false
@@ -420,7 +431,6 @@ private struct CurriculumMajorView: View {
         case "core" where item.isCore != true: return false
         default: break
         }
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let english = item.englishNameOverride ?? names?.courses[item.courseCode ?? ""]?.dropFirst().first
         return term.isEmpty || [name(item), item.courseCode, english].compactMap { $0 }
             .contains { $0.localizedCaseInsensitiveContains(term) }
@@ -465,7 +475,7 @@ private struct CurriculumElectivesView: View {
                     }
                     ForEach(filtered.indices, id: \.self) { index in
                         let (module, courses) = filtered[index]
-                        PocketCard {
+                        PocketCard(usesGlass: false) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(module.moduleName).font(.headline)
                                 ForEach(Array(courses.enumerated()), id: \.offset) { _, course in
@@ -489,9 +499,11 @@ private struct CurriculumElectivesView: View {
         .task {
             guard result == nil else { return }
             do {
-                result = try catalog.electives(for: cohort)
-                failed = result == nil
-            } catch { failed = true }
+                result = try await catalog.electivesAsync(for: cohort)
+                if !Task.isCancelled { failed = result == nil }
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
         }
     }
 }

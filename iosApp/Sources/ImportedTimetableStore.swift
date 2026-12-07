@@ -72,6 +72,7 @@ enum V3TimetableFile {
     private(set) var loadIssue: String?
     private(set) var revision = 0
     private(set) var hasRestored = false
+    @ObservationIgnored private var storeGeneration = 0
 
     init(directory: URL? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -100,10 +101,13 @@ enum V3TimetableFile {
         self.selection = selection
     }
 
-    func restore(day: String = CampusClock.day(.now)) {
-        defer { hasRestored = true; revision += 1 }
-        var loadedTerms: [TermID: SchoolTerm] = [:]
-        var loadedWeeks: [TermID: [SchoolWeek]] = [:]
+    private struct LoadedImportedFiles: @unchecked Sendable {
+        let entries: [(date: Date, parsed: ImportedTimetable)]
+        let issue: String?
+    }
+
+    nonisolated private static func readImportedFiles(directory: URL?) -> LoadedImportedFiles {
+        var entries: [(date: Date, parsed: ImportedTimetable)] = []
         var issue: String?
         if let directory, FileManager.default.fileExists(atPath: directory.path) {
             do {
@@ -113,21 +117,46 @@ enum V3TimetableFile {
                         let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast
                         let raw = try String(contentsOf: file, encoding: .utf8)
                         let parsed = try V3TimetableFile.parse(raw, date: date)
-                        let term = parsed.term
-                        let id = TermID(year: term.year, term: term.term)
-                        loadedTerms[id] = SchoolTerm(id: id, label: term.label, startDate: term.startDate, totalWeeks: Int(term.totalWeeks))
-                        loadedWeeks[id] = parsed.weeks.map { SchoolKitService.makeWeek($0, isImported: true) }
+                        entries.append((date, parsed))
                     } catch { issue = "有一份本机课表无法读取，可用原文件重新导入。" }
                 }
             } catch { issue = "无法读取本机导入课表。" }
         } else if directory == nil {
             issue = "无法读取本机导入课表。"
         }
+        return LoadedImportedFiles(entries: entries, issue: issue)
+    }
+
+    private func applyLoaded(_ loaded: LoadedImportedFiles, day: String) {
+        defer { hasRestored = true; revision += 1 }
+        var loadedTerms: [TermID: SchoolTerm] = [:]
+        var loadedWeeks: [TermID: [SchoolWeek]] = [:]
+        for item in loaded.entries {
+            let term = item.parsed.term
+            let id = TermID(year: term.year, term: term.term)
+            loadedTerms[id] = SchoolTerm(id: id, label: term.label, startDate: term.startDate, totalWeeks: Int(term.totalWeeks))
+            loadedWeeks[id] = item.parsed.weeks.map { SchoolKitService.makeWeek($0, isImported: true) }
+        }
         terms = loadedTerms
         weeks = loadedWeeks
-        loadIssue = issue
+        loadIssue = loaded.issue
         if let selected = selection, index?.contains(selected) != true { selection = nil }
         if selection == nil { selection = week(on: day)?.selection ?? index?.suggestedWeek(on: day) }
+    }
+
+    func restore(day: String = CampusClock.day(.now)) {
+        storeGeneration += 1
+        applyLoaded(Self.readImportedFiles(directory: directory), day: day)
+    }
+
+    func restoreAsync(day: String = CampusClock.day(.now)) async {
+        let dir = directory
+        let expectedGeneration = storeGeneration
+        let loaded = await Task.detached(priority: .userInitiated) {
+            Self.readImportedFiles(directory: dir)
+        }.value
+        guard storeGeneration == expectedGeneration, !Task.isCancelled else { return }
+        applyLoaded(loaded, day: day)
     }
 
     func save(_ preview: V3TimetablePreview, day: String = CampusClock.day(.now)) throws {

@@ -6,6 +6,8 @@ import com.upcpocket.shared.storage.protectLocalStorageDirectory
 import com.upcpocket.shared.storage.protectLocalStorageFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.io.buffered
@@ -30,6 +32,36 @@ internal interface TimetableCache {
 }
 
 internal expect fun platformTimetableCache(): TimetableCache
+
+internal class CachingTimetableCache(private val delegate: TimetableCache) : TimetableCache {
+    private val lock = Mutex()
+    private var loaded = false
+    private var cached: TimetableSnapshot? = null
+
+    override suspend fun read(): TimetableSnapshot? = lock.withLock {
+        if (loaded) return@withLock cached
+        delegate.read().also {
+            cached = it
+            loaded = true
+        }
+    }
+
+    override suspend fun replace(snapshot: TimetableSnapshot, commit: (() -> Unit) -> Unit) = lock.withLock {
+        loaded = false
+        cached = null
+        delegate.replace(snapshot, commit)
+        cached = snapshot
+        loaded = true
+    }
+
+    override suspend fun clear() = lock.withLock {
+        loaded = false
+        cached = null
+        delegate.clear()
+        cached = null
+        loaded = true
+    }
+}
 
 internal class FileTimetableCache(private val directory: Path?) : TimetableCache {
     override suspend fun read(): TimetableSnapshot? = onDisk { folder ->

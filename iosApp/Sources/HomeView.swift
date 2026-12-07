@@ -414,11 +414,13 @@ struct HomeView: View {
         let items = planner.items(on: day)
         let rows = HomeAgendaRow.sorted(courses: courses, items: items, time: timetable.time(for:))
         let days = HomeDateWindow.days(containing: realToday)
+        let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
         let marked = Set(days.filter { date in
-            let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
             let dateWeek = useImported ? imported.week(on: date) : (week?.days.contains(date) == true ? week : todayWeek)
             return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true)
         })
+        let currentMinute = CampusClock.minuteOfDay(now)
+        let nextCourseID = (day == realToday) ? week?.nextCourse(at: now, time: timetable.time(for:))?.id : nil
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -487,9 +489,9 @@ struct HomeView: View {
                                     VStack(alignment: .leading, spacing: 5) {
                                         if day == realToday, let time = timetable.time(for: course),
                                            let start = time.startMinute, let end = time.endMinute,
-                                           CampusClock.minuteOfDay(now) >= start && CampusClock.minuteOfDay(now) < end {
+                                           currentMinute >= start && currentMinute < end {
                                             courseStatus("上课中", color: .green)
-                                        } else if day == realToday && course.id == week?.nextCourse(at: now, time: timetable.time(for:))?.id {
+                                        } else if day == realToday && course.id == nextCourseID {
                                             courseStatus("下一节课", color: appearance.resolvedAccentColor)
                                         }
                                         Text("课程").font(.caption).foregroundStyle(.secondary)

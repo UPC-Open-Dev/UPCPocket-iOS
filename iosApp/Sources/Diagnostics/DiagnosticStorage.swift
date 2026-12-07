@@ -43,6 +43,7 @@ actor DiagnosticStorage {
     private let gate: DiagnosticGate
     private let nowMillis: @Sendable () -> Int64
     private var lastCompactionMillis: Int64 = 0
+    private var cachedRecordCount: Int?
 
     init(
         rootDirectory: URL = DiagnosticStorage.defaultRootDirectory(),
@@ -78,19 +79,18 @@ actor DiagnosticStorage {
 
     func countRecentRecords() -> Int {
         let now = nowMillis()
-        compactLocked(now: now)
-        return readParsedLines().count
+        return compactLocked(now: now)
     }
 
     func append(_ event: DiagnosticEvent, expectedEpoch: UInt64) -> Int {
         let snap = gate.snapshot()
         guard snap.enabled, snap.epoch == expectedEpoch else {
-            return readParsedLines().count
+            return currentRecordCount()
         }
         guard let encodedData = try? JSONEncoder().encode(event),
               var encodedLine = String(data: encodedData, encoding: .utf8),
               encodedData.count + 1 <= maxEventBytes else {
-            return readParsedLines().count
+            return currentRecordCount()
         }
         encodedLine.append("\n")
         let lineBytes = Data(encodedLine.utf8)
@@ -108,13 +108,13 @@ actor DiagnosticStorage {
         }
         let finalSize = (try? FileManager.default.attributesOfItem(atPath: eventsFileURL.path)[.size] as? Int) ?? 0
         guard finalSize + lineBytes.count <= maxEventBytes else {
-            return readParsedLines().count
+            return currentRecordCount()
         }
 
         // Re-check epoch immediately before disk append so account changes never leak across epochs.
         let latest = gate.snapshot()
         guard latest.enabled, latest.epoch == expectedEpoch else {
-            return readParsedLines().count
+            return currentRecordCount()
         }
 
         do {
@@ -128,10 +128,15 @@ actor DiagnosticStorage {
                 try lineBytes.write(to: eventsFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 Self.protectAndExclude(eventsFileURL)
             }
+            if let existing = cachedRecordCount {
+                cachedRecordCount = existing + 1
+            } else {
+                cachedRecordCount = readParsedLines().count
+            }
         } catch {
             // Diagnostics must never surface or interfere with user workflows.
         }
-        return readParsedLines().count
+        return currentRecordCount()
     }
 
     func clearAll() -> Bool {
@@ -160,6 +165,7 @@ actor DiagnosticStorage {
                 ok = false
             }
         }
+        cachedRecordCount = ok ? 0 : nil
         return ok
     }
 
@@ -270,7 +276,15 @@ actor DiagnosticStorage {
         }
     }
 
-    private func compactLocked(now: Int64, maxKeepBytes: Int? = nil) {
+    private func currentRecordCount() -> Int {
+        if let cachedRecordCount { return cachedRecordCount }
+        let count = readParsedLines().count
+        cachedRecordCount = count
+        return count
+    }
+
+    @discardableResult
+    private func compactLocked(now: Int64, maxKeepBytes: Int? = nil) -> Int {
         let limit = maxKeepBytes ?? maxEventBytes
         let cutoff = now - maxAgeMillis
         let recent = readParsedLines().filter { $0.event.timestampEpochMillis >= cutoff }
@@ -284,6 +298,8 @@ actor DiagnosticStorage {
         kept.reverse()
         let payload = kept.map(\.normalizedJSON).joined(separator: "\n") + (kept.isEmpty ? "" : "\n")
         writeAtomic(payload)
+        cachedRecordCount = kept.count
+        return kept.count
     }
 
     private func writeAtomic(_ content: String) {

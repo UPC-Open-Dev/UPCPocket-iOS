@@ -48,14 +48,14 @@ data class MapRoute(
 )
 
 class CampusMap private constructor(val campuses: List<MapCampus>) {
+    private val indexedCampuses: List<IndexedCampus> = campuses.map(::IndexedCampus)
+
     fun search(campus: String, query: String): List<MapPlace> {
-        val data = campuses.firstOrNull { it.id == campus } ?: return emptyList()
+        val indexed = indexedCampus(campus) ?: return emptyList()
         val key = CampusPlaceNames.searchKey(query)
         if (key.isEmpty()) return emptyList()
-        return data.places.mapNotNull { place ->
-            if (place.point == null || place.isEntrance) return@mapNotNull null
-            val keys = (listOf(place.name, place.kind, place.region.orEmpty()) + place.aliases)
-                .map(CampusPlaceNames::searchKey)
+        return indexed.searchablePlaces.mapNotNull { entry ->
+            val keys = entry.keys
             val rank = when {
                 keys.first() == key -> 0
                 key in keys -> 1
@@ -63,7 +63,7 @@ class CampusMap private constructor(val campuses: List<MapCampus>) {
                 keys.any { it.contains(key) } -> 3
                 else -> return@mapNotNull null
             }
-            rank to place
+            rank to entry.place
         }.sortedBy { it.first }.map { it.second }
     }
 
@@ -139,8 +139,8 @@ class CampusMap private constructor(val campuses: List<MapCampus>) {
     }
 
     fun isInsideBuilding(campus: String, point: MapPoint): Boolean {
-        val data = campuses.firstOrNull { it.id == campus } ?: return false
-        return inBuilding(data, point)
+        val indexed = indexedCampus(campus) ?: return false
+        return inBuilding(indexed, point)
     }
 
     /** Place IDs are resolved here, including parent buildings and surveyed entrances. */
@@ -155,31 +155,32 @@ class CampusMap private constructor(val campuses: List<MapCampus>) {
         bike: Boolean,
         preferredEntranceId: String? = null,
     ): PocketResult<MapRoute> = pocketResult {
-        val data = campus(campus)
+        val indexed = requiredCampus(campus)
         if ((startPlaceId == null) == (startPoint == null)) fail(PocketError.INVALID_INPUT)
-        val starts = if (startPoint != null) listOf(Target(startPoint, snapLimit = 50.0)) else targets(data, startPlaceId!!)
-        val ends = targets(data, endPlaceId)
+        val starts = if (startPoint != null) listOf(Target(startPoint, snapLimit = 50.0)) else targets(indexed, startPlaceId!!)
+        val ends = targets(indexed, endPlaceId)
         val preferredEnds = preferredEntranceId?.let { id -> ends.filter { it.entranceId == id } }.orEmpty()
         if (preferredEnds.isNotEmpty() && preferredEnds.size < ends.size) {
             try {
-                plan(data, starts, preferredEnds, bike, indoorOrigin = startPoint)
+                plan(indexed, starts, preferredEnds, bike, indoorOrigin = startPoint)
             } catch (failure: PocketFailure) {
                 if (failure.error == PocketError.CACHE_MISSING) {
-                    plan(data, starts, ends, bike, indoorOrigin = startPoint)
+                    plan(indexed, starts, ends, bike, indoorOrigin = startPoint)
                 } else {
                     throw failure
                 }
             }
         } else {
-            plan(data, starts, ends, bike, indoorOrigin = startPoint)
+            plan(indexed, starts, ends, bike, indoorOrigin = startPoint)
         }
     }
 
     fun route(campus: String, start: MapPoint, end: MapPoint, bike: Boolean): PocketResult<MapRoute> = pocketResult {
-        plan(campus(campus), listOf(Target(start, snapLimit = 50.0)), listOf(Target(end)), bike, indoorOrigin = null)
+        plan(requiredCampus(campus), listOf(Target(start, snapLimit = 50.0)), listOf(Target(end)), bike, indoorOrigin = null)
     }
 
-    private fun campus(id: String) = campuses.firstOrNull { it.id == id } ?: fail(PocketError.INVALID_INPUT)
+    private fun indexedCampus(id: String): IndexedCampus? = indexedCampuses.firstOrNull { it.campus.id == id }
+    private fun requiredCampus(id: String): IndexedCampus = indexedCampus(id) ?: fail(PocketError.INVALID_INPUT)
 
     companion object {
         private val format = Json { ignoreUnknownKeys = true }
@@ -203,6 +204,103 @@ class CampusMap private constructor(val campuses: List<MapCampus>) {
     }
 }
 
+private const val BUILDING_AABB_MARGIN_DEG = 0.00002
+
+private class IndexedBuilding(val points: List<List<Double>>) {
+    val minLon: Double
+    val maxLon: Double
+    val minLat: Double
+    val maxLat: Double
+
+    init {
+        var loLon = Double.POSITIVE_INFINITY
+        var hiLon = Double.NEGATIVE_INFINITY
+        var loLat = Double.POSITIVE_INFINITY
+        var hiLat = Double.NEGATIVE_INFINITY
+        for (pt in points) {
+            val lon = pt[0]
+            val lat = pt[1]
+            if (lon < loLon) loLon = lon
+            if (lon > hiLon) hiLon = lon
+            if (lat < loLat) loLat = lat
+            if (lat > hiLat) hiLat = lat
+        }
+        minLon = loLon
+        maxLon = hiLon
+        minLat = loLat
+        maxLat = hiLat
+    }
+
+    fun containsPoint(p: MapPoint, edgeTolerance: Double): Boolean {
+        if (p.lon < minLon - BUILDING_AABB_MARGIN_DEG ||
+            p.lon > maxLon + BUILDING_AABB_MARGIN_DEG ||
+            p.lat < minLat - BUILDING_AABB_MARGIN_DEG ||
+            p.lat > maxLat + BUILDING_AABB_MARGIN_DEG
+        ) {
+            return false
+        }
+        return contains(points, p, edgeTolerance = edgeTolerance)
+    }
+}
+
+private class SearchablePlace(val place: MapPlace, val keys: List<String>)
+private class IndexedEdge(val from: Int, val to: Int, val walk: Boolean, val bike: Boolean)
+
+private class IndexedSegment(
+    val segment: Segment,
+    val a: MapPoint,
+    val b: MapPoint,
+) {
+    val cosScale: Double = cos((a.lat + b.lat) * PI / 360)
+    val dx: Double = (b.lon - a.lon) * cosScale
+    val dy: Double = b.lat - a.lat
+    val lenSq: Double = dx * dx + dy * dy
+    val minLon: Double = minOf(a.lon, b.lon)
+    val maxLon: Double = maxOf(a.lon, b.lon)
+    val minLat: Double = minOf(a.lat, b.lat)
+    val maxLat: Double = maxOf(a.lat, b.lat)
+}
+
+private class IndexedCampus(val campus: MapCampus) {
+    val buildings: List<IndexedBuilding> = campus.geometry.mapNotNull { shape ->
+        if (shape.kind == "building" && shape.points.size >= 3) IndexedBuilding(shape.points) else null
+    }
+    val searchablePlaces: List<SearchablePlace> = campus.places.mapNotNull { place ->
+        if (place.point == null || place.isEntrance) return@mapNotNull null
+        val keys = (listOf(place.name, place.kind, place.region.orEmpty()) + place.aliases)
+            .map(CampusPlaceNames::searchKey)
+        SearchablePlace(place, keys)
+    }
+    val nodePoints: List<MapPoint> = campus.network.nodes.map { point(it.point) }
+    val nodeIndexById: Map<String, Int> = campus.network.nodes.mapIndexed { index, node -> node.id to index }.toMap()
+    val indexedEdges: List<IndexedEdge> = campus.network.edges.map {
+        IndexedEdge(nodeIndexById.getValue(it.from), nodeIndexById.getValue(it.to), it.walk, it.bike)
+    }
+    val walkSegments: List<IndexedSegment>
+    val walkOrBikeSegments: List<IndexedSegment>
+
+    init {
+        val walkOnly = mutableListOf<IndexedSegment>()
+        val walkOrBike = mutableListOf<IndexedSegment>()
+        val seenWalk = HashSet<Segment>()
+        val seenAny = HashSet<Segment>()
+        for (edge in indexedEdges) {
+            if (!edge.walk && !edge.bike) continue
+            val seg = Segment(minOf(edge.from, edge.to), maxOf(edge.from, edge.to))
+            val indexedSeg = if (edge.walk && seenWalk.add(seg)) {
+                val created = IndexedSegment(seg, nodePoints[seg.a], nodePoints[seg.b])
+                walkOnly.add(created)
+                created
+            } else null
+            if (seenAny.add(seg)) {
+                walkOrBike.add(indexedSeg ?: IndexedSegment(seg, nodePoints[seg.a], nodePoints[seg.b]))
+            }
+        }
+        walkSegments = walkOnly
+        walkOrBikeSegments = walkOrBike
+    }
+}
+
 private data class Target(
     val point: MapPoint,
     val door: MapPoint? = null,
@@ -211,7 +309,8 @@ private data class Target(
     val snapLimit: Double = 65.0,
 )
 
-private fun connectedEntrances(campus: MapCampus, place: MapPlace): List<MapPlace> {
+private fun connectedEntrances(indexed: IndexedCampus, place: MapPlace): List<MapPlace> {
+    val campus = indexed.campus
     val host = place.parentId ?: place.id
     val candidates = if (place.isEntrance) listOf(place) else campus.places.filter { it.parentId == host }
     return candidates.filter { entry ->
@@ -219,28 +318,30 @@ private fun connectedEntrances(campus: MapCampus, place: MapPlace): List<MapPlac
         val access = entry.accessPoint?.let(::point) ?: return@filter false
         entry.isEntrance && entry.confidence == "surveyed" &&
             inside(campus, door) && inside(campus, access) &&
-            (campus.id != "tdw" || !inBuilding(campus, door))
+            (campus.id != "tdw" || !inBuilding(indexed, door))
     }
 }
 
-private fun originEntrances(campus: MapCampus, from: MapPoint): List<MapPlace> {
+private fun originEntrances(indexed: IndexedCampus, from: MapPoint): List<MapPlace> {
+    val campus = indexed.campus
     if (campus.id != "tdw") return emptyList()
-    val footprint = campus.geometry.singleOrNull { shape ->
-        shape.kind == "building" && shape.points.size >= 3 && contains(shape.points, from, edgeTolerance = 0.05)
+    val footprint = indexed.buildings.singleOrNull { building ->
+        building.containsPoint(from, edgeTolerance = 0.05)
     } ?: return emptyList()
     val host = campus.places.singleOrNull { place ->
         !place.isEntrance && place.parentId == null && place.hasMappedPosition &&
-            place.point?.let { contains(footprint.points, point(it), edgeTolerance = 0.05) } == true
+            place.point?.let { footprint.containsPoint(point(it), edgeTolerance = 0.05) } == true
     } ?: return emptyList()
-    return connectedEntrances(campus, host).filter { entrance ->
-        entrance.accessPoint?.let { !inBuilding(campus, point(it)) } == true
+    return connectedEntrances(indexed, host).filter { entrance ->
+        entrance.accessPoint?.let { !inBuilding(indexed, point(it)) } == true
     }
 }
 
-private fun targets(campus: MapCampus, id: String): List<Target> {
+private fun targets(indexed: IndexedCampus, id: String): List<Target> {
+    val campus = indexed.campus
     val place = campus.places.firstOrNull { it.id == id } ?: fail(PocketError.INVALID_INPUT)
     val host = place.parentId ?: place.id
-    val entrances = connectedEntrances(campus, place).mapNotNull { entry ->
+    val entrances = connectedEntrances(indexed, place).mapNotNull { entry ->
         val door = entry.point?.let(::point) ?: return@mapNotNull null
         val access = entry.accessPoint?.let(::point) ?: return@mapNotNull null
         Target(access, door, entry.name, entry.id, snapLimit = 1.0)
@@ -258,37 +359,105 @@ private data class VertexSnap(val vertex: Int, val snap: Snap, val target: Targe
 private data class Arc(val to: Int, val seconds: Double)
 private enum class TravelState { BEFORE_CYCLING, CYCLING, WALKING }
 
+private class MinHeap(initialCapacity: Int = 64) {
+    private var nodes = IntArray(initialCapacity)
+    private var dists = DoubleArray(initialCapacity)
+    var size = 0
+        private set
+
+    fun push(node: Int, dist: Double) {
+        if (size == nodes.size) {
+            val newCapacity = nodes.size * 2
+            nodes = nodes.copyOf(newCapacity)
+            dists = dists.copyOf(newCapacity)
+        }
+        var index = size++
+        while (index > 0) {
+            val parent = (index - 1) ushr 1
+            if (dists[parent] <= dist) break
+            nodes[index] = nodes[parent]
+            dists[index] = dists[parent]
+            index = parent
+        }
+        nodes[index] = node
+        dists[index] = dist
+    }
+
+    fun peekDist(): Double = dists[0]
+
+    fun popNode(): Int {
+        val top = nodes[0]
+        val lastIndex = --size
+        if (lastIndex > 0) {
+            val node = nodes[lastIndex]
+            val dist = dists[lastIndex]
+            var index = 0
+            val half = size ushr 1
+            while (index < half) {
+                var child = (index shl 1) + 1
+                var childDist = dists[child]
+                val right = child + 1
+                if (right < size && dists[right] < childDist) {
+                    child = right
+                    childDist = dists[right]
+                }
+                if (dist <= childDist) break
+                nodes[index] = nodes[child]
+                dists[index] = childDist
+                index = child
+            }
+            nodes[index] = node
+            dists[index] = dist
+        }
+        return top
+    }
+}
+
 private fun plan(
-    campus: MapCampus,
+    indexed: IndexedCampus,
     starts: List<Target>,
     ends: List<Target>,
     bike: Boolean,
     indoorOrigin: MapPoint? = null,
 ): MapRoute {
+    val campus = indexed.campus
     if (starts.isEmpty() || ends.isEmpty()) fail(PocketError.CACHE_MISSING)
     if (starts.none { inside(campus, it.point) } || ends.none { inside(campus, it.point) }) fail(PocketError.INVALID_INPUT)
-    val points = campus.network.nodes.map { point(it.point) }.toMutableList()
-    val indexes = campus.network.nodes.mapIndexed { index, node -> node.id to index }.toMap()
-    val indexed = campus.network.edges.map { Triple(indexes.getValue(it.from), indexes.getValue(it.to), it) }
+    val points = indexed.nodePoints.toMutableList()
     fun segment(a: Int, b: Int) = Segment(minOf(a, b), maxOf(a, b))
-    val segments = indexed.filter { it.third.walk || (bike && it.third.bike) }
-        .map { segment(it.first, it.second) }.distinct()
+    val segments = if (bike) indexed.walkOrBikeSegments else indexed.walkSegments
     fun snap(target: Target): Snap? {
         if (!inside(campus, target.point)) return null
-        return segments.mapNotNull { edge ->
-            val a = points[edge.a]; val b = points[edge.b]
-            val scale = cos((a.lat + b.lat) * PI / 360)
-            val dx = (b.lon - a.lon) * scale; val dy = b.lat - a.lat
-            val length = dx * dx + dy * dy
-            val t = if (length == 0.0) 0.0 else (((target.point.lon - a.lon) * scale * dx + (target.point.lat - a.lat) * dy) / length).coerceIn(0.0, 1.0)
+        val latMargin = target.snapLimit / 111_000.0 + 1e-5
+        val safeCos = cos((kotlin.math.abs(target.point.lat) + latMargin).coerceAtMost(89.0) * PI / 180.0).coerceAtLeast(0.01)
+        val lonMargin = target.snapLimit / (111_000.0 * safeCos) + 1e-5
+        val tLon = target.point.lon
+        val tLat = target.point.lat
+        var bestDist = Double.POSITIVE_INFINITY
+        var bestSnap: Snap? = null
+        for (i in segments.indices) {
+            val seg = segments[i]
+            if (tLon < seg.minLon - lonMargin || tLon > seg.maxLon + lonMargin ||
+                tLat < seg.minLat - latMargin || tLat > seg.maxLat + latMargin
+            ) {
+                continue
+            }
+            val a = seg.a
+            val b = seg.b
+            val length = seg.lenSq
+            val t = if (length == 0.0) 0.0 else (((tLon - a.lon) * seg.cosScale * seg.dx + (tLat - a.lat) * seg.dy) / length).coerceIn(0.0, 1.0)
             val projection = when (t) {
                 0.0 -> a
                 1.0 -> b
                 else -> MapPoint(a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t)
             }
             val d = distance(projection, target.point)
-            if (d > target.snapLimit || (campus.id == "tdw" && inBuilding(campus, projection))) null else d to Snap(edge, projection, t)
-        }.minByOrNull { it.first }?.second
+            if (d < bestDist && d <= target.snapLimit && (campus.id != "tdw" || !inBuilding(indexed, projection))) {
+                bestDist = d
+                bestSnap = Snap(seg.segment, projection, t)
+            }
+        }
+        return bestSnap
     }
     val snaps = mutableListOf<VertexSnap>()
     fun addTargets(targets: List<Target>): List<VertexSnap> = targets.mapNotNull { target ->
@@ -300,7 +469,7 @@ private fun plan(
     val directOrigins = addTargets(starts)
     var usedIndoorEntrance = false
     val origins = if (directOrigins.isEmpty() && indoorOrigin != null) {
-        val indoorTargets = originEntrances(campus, indoorOrigin).mapNotNull { entrance ->
+        val indoorTargets = originEntrances(indexed, indoorOrigin).mapNotNull { entrance ->
             val access = entrance.accessPoint?.let(::point) ?: return@mapNotNull null
             val snapped = snap(Target(access, entrance.point?.let(::point), entrance.name, entrance.id, snapLimit = 1.0))
                 ?: return@mapNotNull null
@@ -340,7 +509,9 @@ private fun plan(
     }
     // Insert projected points only on their original edge; crossing segments never become junctions.
     val snapsBySegment = snaps.groupBy { it.snap.segment }
-    indexed.forEach { (from, to, edge) ->
+    indexed.indexedEdges.forEach { edge ->
+        val from = edge.from
+        val to = edge.to
         val key = segment(from, to)
         val split = snapsBySegment[key].orEmpty().sortedBy { if (from == key.a) it.snap.fraction else 1 - it.snap.fraction }
         val vertices = listOf(from) + split.map { it.vertex } + to
@@ -367,16 +538,23 @@ private fun plan(
     }
     val costs = DoubleArray(graph.size) { Double.POSITIVE_INFINITY }
     val previous = IntArray(graph.size) { -1 }
-    val visited = BooleanArray(graph.size)
+    val heap = MinHeap(minOf(maxOf(graph.size / 4, 64), 4096))
     costs[source] = 0.0
-    for (iteration in graph.indices) {
-        var u = -1
-        for (candidate in graph.indices) if (!visited[candidate] && (u < 0 || costs[candidate] < costs[u])) u = candidate
-        if (u < 0 || !costs[u].isFinite() || u == sink) break
-        visited[u] = true
-        graph[u].forEach { edge ->
-            val next = costs[u] + edge.seconds
-            if (next < costs[edge.to]) { costs[edge.to] = next; previous[edge.to] = u }
+    heap.push(source, 0.0)
+    while (heap.size > 0) {
+        val d = heap.peekDist()
+        val u = heap.popNode()
+        if (d > costs[u]) continue
+        if (u == sink) break
+        val adj = graph[u]
+        for (i in adj.indices) {
+            val edge = adj[i]
+            val next = d + edge.seconds
+            if (next < costs[edge.to]) {
+                costs[edge.to] = next
+                previous[edge.to] = u
+                heap.push(edge.to, next)
+            }
         }
     }
     if (!costs[sink].isFinite()) fail(PocketError.CACHE_MISSING)
@@ -451,6 +629,6 @@ private fun contains(poly: List<List<Double>>, p: MapPoint, edgeTolerance: Doubl
     return result
 }
 private fun inside(campus: MapCampus, p: MapPoint) = campus.areas.any { contains(it, p, edgeTolerance = 0.7) }
-private fun inBuilding(campus: MapCampus, p: MapPoint) = campus.geometry.any {
-    it.kind == "building" && it.points.size >= 3 && contains(it.points, p, edgeTolerance = 0.05)
+private fun inBuilding(indexed: IndexedCampus, p: MapPoint) = indexed.buildings.any {
+    it.containsPoint(p, edgeTolerance = 0.05)
 }

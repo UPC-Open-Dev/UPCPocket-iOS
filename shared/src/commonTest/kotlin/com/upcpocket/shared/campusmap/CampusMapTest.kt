@@ -156,4 +156,37 @@ class CampusMapTest {
         assertEquals("dest-north", route.destinationEntranceId)
         assertEquals("图书馆北门", route.destinationEntrance)
     }
+
+    @Test fun binaryHeapPrefersFasterMultiHopOverSlowerDirectAndChecksBuildingBounds() {
+        val raw = """{"version":1,"campuses":[
+            {"id":"tdw","name":"唐岛湾","bounds":[0,0,1,1],"areas":[[[0,0],[1,0],[1,1],[0,1]]],"geometry":[
+                {"kind":"building","points":[[0.0005,0.0005],[0.0008,0.0005],[0.0008,0.0008],[0.0005,0.0008]]}
+             ],
+             "places":[],
+             "network":{
+                "nodes":[
+                    {"id":"n0","point":[0.001,0.001]},
+                    {"id":"n1","point":[0.0015,0.001]},
+                    {"id":"n2","point":[0.002,0.001]},
+                    {"id":"n3","point":[0.003,0.001]}
+                ],
+                "edges":[
+                    {"from":"n0","to":"n3","walk":true,"bike":false},
+                    {"from":"n0","to":"n1","walk":true,"bike":true},
+                    {"from":"n1","to":"n2","walk":true,"bike":true},
+                    {"from":"n2","to":"n3","walk":true,"bike":true}
+                ]
+             }},
+            {"id":"gzk","name":"古镇口","bounds":[0,0,1,1],"areas":[[[0,0],[1,0],[1,1],[0,1]]],"geometry":[],"places":[],"network":{"nodes":[],"edges":[]}}
+        ]}"""
+        val map = CampusMap.parse(raw).value!!
+        assertTrue(map.isInsideBuilding("tdw", MapPoint(0.0006, 0.0006)))
+        assertFalse(map.isInsideBuilding("tdw", MapPoint(0.001, 0.001)))
+        assertFalse(map.isInsideBuilding("tdw", MapPoint(0.0004, 0.0006)))
+
+        val route = assertNotNull(map.route("tdw", MapPoint(0.001, 0.001), MapPoint(0.003, 0.001), bike = true).value)
+        assertEquals(4, route.points.size)
+        assertEquals(0, route.bikeFromIndex)
+        assertEquals(3, route.walkFromIndex)
+    }
 }
