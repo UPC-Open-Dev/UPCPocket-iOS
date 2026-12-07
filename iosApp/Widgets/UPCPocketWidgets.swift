@@ -36,7 +36,6 @@ struct TimetableWidgetTimelineProvider: TimelineProvider {
                 id: "sample-1",
                 name: "高等数学（上）",
                 location: "讲堂群 101",
-                teacher: nil,
                 firstPeriod: 1,
                 lastPeriod: 2,
                 startsAt: "08:00",
@@ -49,7 +48,6 @@ struct TimetableWidgetTimelineProvider: TimelineProvider {
                 id: "sample-2",
                 name: "大学物理实验",
                 location: "基础实验楼 A204",
-                teacher: nil,
                 firstPeriod: 3,
                 lastPeriod: 4,
                 startsAt: "10:00",
@@ -64,7 +62,6 @@ struct TimetableWidgetTimelineProvider: TimelineProvider {
                 id: "sample-3",
                 name: "程序设计基础",
                 location: "东环 202",
-                teacher: nil,
                 firstPeriod: 3,
                 lastPeriod: 4,
                 startsAt: "10:00",
@@ -147,6 +144,7 @@ private struct TodayTimetableWidgetView: View {
     var body: some View {
         let model = TodayTimetablePresentation.build(from: entry.payload, now: entry.date)
         content(model)
+            .privacySensitive()
             .widgetURL(model.deepLinkURL)
             .containerBackground(.fill.tertiary, for: .widget)
     }
@@ -256,7 +254,7 @@ private struct TodayTimetableWidgetView: View {
         VStack(alignment: .leading, spacing: 6) {
             todayHeader(model, compact: true)
             Spacer(minLength: 2)
-            mainCourseBlock(model, showTeacher: false)
+            mainCourseBlock(model)
             Spacer(minLength: 2)
             todayFooter(model, compact: true)
         }
@@ -268,7 +266,7 @@ private struct TodayTimetableWidgetView: View {
             todayHeader(model, compact: false)
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    mainCourseBlock(model, showTeacher: true)
+                    mainCourseBlock(model)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -360,7 +358,7 @@ private struct TodayTimetableWidgetView: View {
     }
 
     @ViewBuilder
-    private func mainCourseBlock(_ model: TodayTimetablePresentation, showTeacher: Bool) -> some View {
+    private func mainCourseBlock(_ model: TodayTimetablePresentation) -> some View {
         switch model.mode {
         case .inProgress(let course, let remaining, let endDate):
             courseHeadline(course, paletteRawValue: model.paletteRawValue) {
@@ -383,11 +381,6 @@ private struct TodayTimetableWidgetView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                } else if showTeacher, let teacher = nonEmpty(course.teacher) {
-                    Text(teacher)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
                 }
             }
         case .upcoming(let course, _):
@@ -397,11 +390,6 @@ private struct TodayTimetableWidgetView: View {
                     .foregroundStyle(.secondary)
                 if let loc = nonEmpty(course.location) {
                     Text(loc)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else if showTeacher, let teacher = nonEmpty(course.teacher) {
-                    Text(teacher)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -493,6 +481,7 @@ private struct TodayTomorrowWidgetView: View {
     var body: some View {
         let model = TodayTomorrowPresentation.build(from: entry.payload, now: entry.date)
         content(model)
+            .privacySensitive()
             .widgetURL(model.deepLinkURL)
             .containerBackground(.fill.tertiary, for: .widget)
     }
@@ -592,6 +581,7 @@ private struct WeekTimetableWidgetView: View {
     var body: some View {
         let model = WeekTimetablePresentation.build(from: entry.payload, now: entry.date)
         content(model)
+            .privacySensitive()
             .widgetURL(model.deepLinkURL)
             .containerBackground(.fill.tertiary, for: .widget)
     }

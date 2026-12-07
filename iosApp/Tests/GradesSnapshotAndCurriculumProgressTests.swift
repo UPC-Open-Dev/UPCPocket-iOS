@@ -78,6 +78,17 @@ final class GradesSnapshotAndCurriculumProgressTests: XCTestCase {
             return XCTFail("Original key should decrypt snapshot")
         }
 
+        let key = try XCTUnwrap(savedKey)
+        let encoded = try JSONEncoder().encode(snapshot)
+        var oldPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        oldPayload["version"] = 1
+        let oldData = try JSONSerialization.data(withJSONObject: oldPayload)
+        let oldBox = try AES.GCM.seal(oldData, using: key)
+        var envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(rawDiskText.utf8)) as? [String: Any])
+        envelope["ciphertext"] = try XCTUnwrap(oldBox.combined).base64EncodedString()
+        try JSONSerialization.data(withJSONObject: envelope).write(to: fileURL)
+        XCTAssertEqual(store.load(), .missing)
+
         // Corrupted envelope -> .unreadable
         try Data("{\"corrupt\":true}".utf8).write(to: fileURL)
         XCTAssertEqual(store.load(), .unreadable)
@@ -139,6 +150,23 @@ final class GradesSnapshotAndCurriculumProgressTests: XCTestCase {
         // Leaving the page via cancelActiveAttempt keeps offline snapshot for saved accounts
         model.cancelActiveAttempt()
         XCTAssertNotNil(model.presentedReport)
+
+        let saved = store.load()
+        service.savedResult = .failure(.authRequired)
+        service.report = GradesReport(index: report1.index, terms: [
+            GradesTermResult(term: term, state: .failed, rows: [], error: .network, fetchedAtEpochMillis: nil)
+        ])
+        await model.start()
+        let web = try XCTUnwrap(model.presentedAttempt)
+        await model.complete(id: web.id, landing: "fixture", cookies: [])
+        await model.sheetDismissed(id: web.id)
+        XCTAssertTrue(model.presentsWebReport)
+        XCTAssertEqual(model.presentedReport?.terms.first?.state.name, "FAILED")
+        XCTAssertEqual(model.presentedAccountReport?.terms.first?.rows.first?.name, "高等数学")
+        XCTAssertEqual(store.load(), saved)
+        model.cancelActiveAttempt()
+        XCTAssertFalse(model.presentsWebReport)
+        XCTAssertEqual(model.presentedReport?.terms.first?.rows.first?.name, "高等数学")
 
         // Fresh model restores offline without calling network
         let freshModel = GradesModel(service: service, snapshotStore: store)
@@ -422,7 +450,8 @@ private final class TestGradesAccountVault: SchoolAccountVault {
 
 @MainActor
 private final class StubGradesService: GradesService {
-    let report: GradesReport
+    var report: GradesReport
+    var savedResult: Result<Void, PocketIssue> = .success(())
     init(report: GradesReport) { self.report = report }
 
     func begin() async -> Result<GradesAttempt, PocketIssue> {
@@ -438,7 +467,7 @@ private final class StubGradesService: GradesService {
             verify: { _, _ in .success(()) },
             sync: { _ in .success(self.report) },
             end: {},
-            saved: { _, _ in .success(()) }
+            saved: { _, _ in self.savedResult }
         )
         return .success(attempt)
     }

@@ -49,8 +49,6 @@ struct UPCPocketApp: App {
             clearWidgetBridge: {
                 try bridge.clearForAccountChange(
                     showImported: UserDefaults.standard.bool(forKey: "timetable.showImported"),
-                    imported: importedStore,
-                    timetable: timetableModel,
                     palette: appearanceModel.palette
                 )
             },

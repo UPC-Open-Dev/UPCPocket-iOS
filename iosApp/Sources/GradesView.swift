@@ -149,12 +149,16 @@ struct GradesView: View {
     @ViewBuilder
     private var cacheHeaderNotice: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(account.hasSavedAccount
-                 ? "已启用账号绑定的本机加密成绩快照；切换或删除学校账号会自动清除。统计口径请以学校为准。"
-                 : "当前未保存学校账号，成绩仅在本次授权期间保留，离开页面后清除。统计口径请以学校为准。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            if account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
+            Group {
+                if model.presentsWebReport || !account.hasSavedAccount {
+                    Text("网页登录取得的成绩仅供本次查看，离开页面后清除。统计口径请以学校为准。")
+                } else {
+                    Text("使用已保存账号完成原生同步后，成绩会写入本机加密快照。切换或删除学校账号会清除快照。")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            if !model.presentsWebReport, account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
                 let suffix = (incomplete || model.hasRetainedTerms) ? " · 部分学期未完整同步" : ""
                 Text("离线快照更新于 \(Self.syncDateFormatter.string(from: Date(timeIntervalSince1970: Double(savedAt) / 1000.0)))\(suffix)")
                     .font(.caption)
@@ -193,8 +197,10 @@ struct GradesView: View {
         let visibleTerms = derived.visibleTerms
         let hasSuccessfulScope = derived.hasSuccessfulScope
         let incomplete = derived.incomplete
-        if incomplete || model.hasRetainedTerms {
-            Text("部分学期未完成同步，未计入统计或沿用此前本机缓存。请重新授权后重试。")
+        if incomplete || (!model.presentsWebReport && model.hasRetainedTerms) {
+            Text(model.presentsWebReport
+                 ? "部分学期未完成同步。请重新授权后重试。"
+                 : "部分学期未完成同步，未计入统计或沿用此前本机缓存。请重新授权后重试。")
                 .foregroundStyle(.secondary)
         }
         HStack {

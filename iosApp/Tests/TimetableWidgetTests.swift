@@ -15,6 +15,14 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertTrue(store.save(payload))
         XCTAssertEqual(store.load(), payload)
 
+        let legacy = TimetableWidgetPayload(
+            schemaVersion: 1, source: payload.source, status: payload.status,
+            generatedAtEpochMillis: payload.generatedAtEpochMillis, paletteRawValue: payload.paletteRawValue,
+            days: payload.days
+        )
+        try JSONEncoder().encode(legacy).write(to: fileURL)
+        XCTAssertNil(store.load())
+
         try Data("not-json".utf8).write(to: fileURL)
         XCTAssertNil(store.load())
 
@@ -94,7 +102,7 @@ final class TimetableWidgetTests: XCTestCase {
 
         // Missing account -> deep link opens account
         let noAccountPayload = TimetableWidgetPayload(
-            schemaVersion: 1,
+            schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
             source: .campus,
             status: .noAccount,
             generatedAtEpochMillis: 1000,
@@ -180,6 +188,7 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(savedCampus.source, .campus)
         XCTAssertEqual(savedCampus.paletteRawValue, "ocean")
         XCTAssertEqual(savedCampus.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "电路原理")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(savedCampus), as: UTF8.self).contains("teacher"))
 
         // Repeated identical sync skips reload
         await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
@@ -192,12 +201,17 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(savedImported.source, .imported)
         XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "导入物理")
 
-        // Account cleanup clears campus snapshot while leaving imported intact if showImported == true
-        XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, imported: imported, timetable: timetable, palette: .classic, now: now))
+        // An imported snapshot remains available while that source is selected.
+        XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, palette: .classic, now: now))
         XCTAssertEqual(reloadCount, 2)
-        XCTAssertTrue(try bridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now))
+        XCTAssertEqual(store.load(), savedImported)
+
+        // The preference can change before the App Group snapshot is replaced.
+        XCTAssertTrue(store.save(savedCampus))
+        XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, palette: .classic, now: now))
         XCTAssertEqual(reloadCount, 3)
         XCTAssertEqual(store.load()?.status, .noAccount)
+        XCTAssertEqual(store.load()?.days, [])
     }
 
     func testBridgeDiscardsStaleAsyncSyncAfterAccountClearAndRetriesAfterSaveFailure() async throws {
@@ -247,7 +261,7 @@ final class TimetableWidgetTests: XCTestCase {
 
         vault.record = nil
         account.restore()
-        _ = try bridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now)
+        _ = try bridge.clearForAccountChange(showImported: false, palette: .classic, now: now)
         XCTAssertEqual(store.load()?.status, .noAccount)
 
         release.continuation.finish()
@@ -281,7 +295,7 @@ final class TimetableWidgetTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: roDir.path)
 
         do {
-            try pendingBridge.clearForAccountChange(showImported: false, imported: imported, timetable: timetable, palette: .classic, now: now)
+            try pendingBridge.clearForAccountChange(showImported: false, palette: .classic, now: now)
             XCTFail("Expected cleanup error")
         } catch SchoolAccountError.cleanup {
             XCTAssertTrue(pendingBridge.cleanupPending)
@@ -302,7 +316,6 @@ final class TimetableWidgetTests: XCTestCase {
                 id: "c1",
                 name: "高等数学",
                 location: "讲堂群 101",
-                teacher: nil,
                 firstPeriod: 1,
                 lastPeriod: 2,
                 startsAt: "08:00",
@@ -315,7 +328,6 @@ final class TimetableWidgetTests: XCTestCase {
                 id: "c2",
                 name: "大学物理",
                 location: "南教 202",
-                teacher: nil,
                 firstPeriod: 5,
                 lastPeriod: 6,
                 startsAt: "14:00",
@@ -328,7 +340,6 @@ final class TimetableWidgetTests: XCTestCase {
                 id: "c3",
                 name: "体育",
                 location: "操场",
-                teacher: nil,
                 firstPeriod: 9,
                 lastPeriod: 10,
                 startsAt: nil,
@@ -342,7 +353,6 @@ final class TimetableWidgetTests: XCTestCase {
             id: "c4",
             name: "大学英语",
             location: "讲堂群 301",
-            teacher: nil,
             firstPeriod: 3,
             lastPeriod: 4,
             startsAt: "10:00",
@@ -352,7 +362,7 @@ final class TimetableWidgetTests: XCTestCase {
             colorIndex: 3
         )
         return TimetableWidgetPayload(
-            schemaVersion: 1,
+            schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
             source: .campus,
             status: .ready,
             generatedAtEpochMillis: 1_700_000_000_000,

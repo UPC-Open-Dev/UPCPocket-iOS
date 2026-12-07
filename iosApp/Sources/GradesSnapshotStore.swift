@@ -108,7 +108,8 @@ struct GradesSnapshotTermResult: Codable, Equatable {
 }
 
 struct GradesSnapshot: Codable, Equatable {
-    static let currentVersion = 1
+    // The first payload version did not distinguish native and web authorization.
+    static let currentVersion = 2
     private static let maxTerms = 200
     private static let maxCoursesPerTerm = 2000
 
@@ -343,6 +344,7 @@ final class GradesSnapshotStore: GradesSnapshotStorage {
             let plaintext = try AES.GCM.open(box, using: key)
             guard plaintext.count <= Self.maxBytes else { return .unreadable }
             let snapshot = try JSONDecoder().decode(GradesSnapshot.self, from: plaintext)
+            if snapshot.version == 1 { return .missing }
             return snapshot.isValid() ? .loaded(snapshot) : .unreadable
         } catch {
             return FileManager.default.fileExists(atPath: fileURL.path) ? .unreadable : .missing

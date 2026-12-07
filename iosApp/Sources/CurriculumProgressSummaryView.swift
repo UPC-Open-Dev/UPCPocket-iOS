@@ -162,7 +162,7 @@ struct CurriculumProgressSummaryView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        if let report = gradesModel.presentedReport {
+        if let report = gradesModel.presentedAccountReport {
             let memoized = resolveProgress(entry: entry, detail: detail, target: target, report: report)
             let incomplete = memoized.incomplete
             if gradesModel.cacheStatus == .unreadable {
