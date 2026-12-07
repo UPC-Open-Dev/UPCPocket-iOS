@@ -119,6 +119,7 @@ final class PowerModel {
     private(set) var entry: PowerEntry?
     private(set) var issue: String?
     private(set) var busy = false
+    private(set) var hasRestored = false
     private(set) var estimate: String?
     private(set) var estimateIssue: String?
     private(set) var buildings: [String] = []
@@ -171,6 +172,7 @@ final class PowerModel {
             issue = nil
         case .failure(let error): issue = error.detail
         }
+        hasRestored = true
     }
 
     func loadBuildings(force: Bool = false) async {
@@ -213,6 +215,7 @@ final class PowerModel {
                 queryIssue = nil
                 issue = nil
                 saveSelection(building: reading.building, room: reading.room)
+                hasRestored = true
                 diagnostics?.record(module: .power, action: .queryComplete, result: .ok)
             } else if !output.candidates.isEmpty {
                 candidates = output.candidates
@@ -250,6 +253,7 @@ final class PowerModel {
             queryIssue = nil
             candidates = []
             saveSelection(building: value.building, room: value.room)
+            hasRestored = true
         case .failure(let error): issue = error == .invalidInput ? "请填写楼号、房间号和有效电量（最多三位小数）。" : error.detail
         }
     }
@@ -276,6 +280,7 @@ final class PowerModel {
             issue = nil
             candidates = []
             queryIssue = nil
+            hasRestored = true
         case .failure(let error): issue = error.detail
         }
     }

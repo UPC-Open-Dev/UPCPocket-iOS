@@ -101,6 +101,9 @@ struct UPCPocketWidgetsBundle: WidgetBundle {
         TodayTimetableWidget()
         TodayTomorrowTimetableWidget()
         WeekTimetableWidget()
+        CardBalanceWidget()
+        PowerWidget()
+        TodoWidget()
     }
 }
 

@@ -109,6 +109,7 @@ struct ReminderReopenFailure: Identifiable {
     private var manualOrder: [UUID]?
     private(set) var completedPhase: FocusPhase?
     private(set) var storageIssue: String?
+    private(set) var revision = 0
     private var reminderAttempts: [UUID: UUID] = [:]
     private(set) var reminderFailures: [ReminderReopenFailure] = []
 
@@ -455,5 +456,6 @@ struct ReminderReopenFailure: Identifiable {
         } catch {
             storageIssue = "本机数据无法保存，请重新打开应用后重试。"
         }
+        revision &+= 1
     }
 }

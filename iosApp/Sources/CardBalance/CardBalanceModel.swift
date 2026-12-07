@@ -158,6 +158,7 @@ final class CardBalanceModel {
     private(set) var busy = false
     private(set) var refreshing = false
     private(set) var issue: String?
+    private(set) var hasSettledCache = false
 
     @ObservationIgnored private let service: any CardBalanceService
     @ObservationIgnored private let diagnostics: DiagnosticSettingsModel?
@@ -227,6 +228,7 @@ final class CardBalanceModel {
             snapshot = nil
             history = []
             issue = nil
+            hasSettledCache = false
         }
         gate = .ready
         activeRevision = account.revision
@@ -253,6 +255,7 @@ final class CardBalanceModel {
         case .failure(let err):
             issue = balanceErrorMessage(err)
         }
+        hasSettledCache = true
     }
 
     func refresh(account: SchoolAccountModel) async {
@@ -315,6 +318,7 @@ final class CardBalanceModel {
             snapshot = payload.snapshot
             history = payload.history
             issue = nil
+            hasSettledCache = true
             diagnostics?.record(
                 module: .card,
                 action: .queryComplete,
@@ -325,6 +329,7 @@ final class CardBalanceModel {
             issue = "账号已变更，请重新查询。"
             diagnostics?.record(module: .card, action: .queryFail, result: .cancelled, reason: .stale)
         case .failure(let err):
+            hasSettledCache = true
             issue = balanceErrorMessage(err)
             diagnostics?.record(
                 module: .card,
@@ -349,8 +354,10 @@ final class CardBalanceModel {
             snapshot = nil
             history = []
             issue = nil
+            hasSettledCache = true
         case .failure(let err):
             issue = err.detail
+            hasSettledCache = true
         }
     }
 
@@ -362,6 +369,7 @@ final class CardBalanceModel {
         issue = nil
         activeRevision = nil
         activeAccountVersion = nil
+        hasSettledCache = true
         busy = true
         defer { busy = false }
         let result = await service.clear()
@@ -377,6 +385,7 @@ final class CardBalanceModel {
         issue = nil
         activeRevision = nil
         activeAccountVersion = nil
+        hasSettledCache = true
     }
 
     private func balanceErrorMessage(_ issue: PocketIssue) -> String {

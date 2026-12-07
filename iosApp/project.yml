@@ -67,7 +67,7 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: UPC Pocket 课表
+        CFBundleDisplayName: UPC Pocket 小组件
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UPCPocketAppGroupIdentifier: group.com.upcpocket.ios
