@@ -19,7 +19,6 @@ settings:
       STRIP_INSTALLED_PRODUCT: YES
       STRIP_STYLE: all
       STRIP_SWIFT_SYMBOLS: YES
-      SWIFT_REFLECTION_METADATA_LEVEL: none
 targets:
   UPCPocket:
     type: application
@@ -103,6 +102,18 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: UPCPocket
+  UPCPocketUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.upcpocket.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        DEPLOYMENT_POSTPROCESSING: NO
+    dependencies:
+      - target: UPCPocket
 schemes:
   UPCPocket:
     build:
@@ -112,3 +123,12 @@ schemes:
     test:
       targets:
         - UPCPocketTests
+  UPCPocketOfflineUI:
+    build:
+      targets:
+        UPCPocket: [test]
+        UPCPocketUITests: [test]
+    test:
+      config: Release
+      targets:
+        - UPCPocketUITests
