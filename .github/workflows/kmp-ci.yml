@@ -229,6 +229,16 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/UPCPocketSimulatorDerivedData" \
             -resultBundlePath "$RUNNER_TEMP/UPCPocketTests.xcresult" \
             -parallel-testing-enabled NO
+      - name: Run offline UI and launch measurements on iPad
+        timeout-minutes: 20
+        env:
+          DEVELOPER_DIR: ${{ env.APP_DEVELOPER_DIR }}
+        run: |
+          xcodebuild test -project iosApp/UPCPocket.xcodeproj -scheme UPCPocketOfflineUI \
+            -configuration Release -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" \
+            -derivedDataPath "$RUNNER_TEMP/UPCPocketSimulatorDerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/UPCPocketOfflineUI.xcresult" \
+            -parallel-testing-enabled NO
       - name: Upload unsigned iOS app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -246,6 +256,7 @@ jobs:
           name: UPCPocket-test-diagnostics
           path: |
             ${{ runner.temp }}/UPCPocketTests.xcresult
+            ${{ runner.temp }}/UPCPocketOfflineUI.xcresult
             shared/build/reports/tests
           if-no-files-found: ignore
           retention-days: 7

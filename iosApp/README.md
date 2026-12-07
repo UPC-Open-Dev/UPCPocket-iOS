@@ -52,6 +52,14 @@ xcodebuild -project iosApp/UPCPocket.xcodeproj -scheme UPCPocket \
 
 Swift 单元测试验证课表登录与缓存、节次和课程配色、教室筛选、服务置顶、通讯录资源、本机事项及专注计时。真机登录和签名安装按本页试跑顺序执行。
 
+离线端到端测试使用新建的空白模拟器和合成数据。测试通过 App 的课表粘贴入口导入两周数据，验证错误 JSON 不会替换原课表，并检查离线课表与已完成待办在重启后仍可读。Release 启动测试记录三次启动到响应的耗时，可在 Xcode 测试结果或 CI 的 `UPCPocket-test-diagnostics` 中查看。测试不设耗时达标阈值。测试流程改编自内测分支，成绩授权恢复回归用例来自成绩与 e站通 Draft。 [离线内测测试](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/1/files) · [授权恢复来源](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/22/files) · [Apple 启动指标](https://developer.apple.com/documentation/xctest/xctapplicationlaunchmetric)
+
+```sh
+xcodebuild test -project iosApp/UPCPocket.xcodeproj -scheme UPCPocketOfflineUI \
+  -configuration Release -destination 'platform=iOS Simulator,id=<空白模拟器 ID>' \
+  -parallel-testing-enabled NO
+```
+
 App 图标复用 Android UPCPocket v2.2.0 的启动图案与配色，采用自适应图标中央的可见范围。 [Android 启动图标](https://github.com/dlam12138/UPCPocket/blob/cbb8216271f7259c7f239e6f4b9839acb6cb9107/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml) · [MIT 许可](Sources/AndroidBannerLicense.txt)
 
 首页校区头图复用 Android UPCPocket 的四张日夜插图。 [授权说明](Sources/AndroidBannerLicense.txt) · [Android 头图实现](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/home/HomeHeroHeader.kt)

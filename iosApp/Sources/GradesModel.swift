@@ -148,7 +148,7 @@ final class GradesModel {
         accountVersionProvider = accountVersion
         let current = state()
         observeAccountRevision(current.revision)
-        if current.changing { clear() }
+        if current.changing || accountToken?.isValid() == false { clear() }
     }
 
     func restore(account: SchoolAccountModel) {
