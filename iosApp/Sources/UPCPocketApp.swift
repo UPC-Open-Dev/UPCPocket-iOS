@@ -8,7 +8,7 @@ struct UPCPocketApp: App {
     @State private var schoolAccount: SchoolAccountModel
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
-    @State private var planner = LocalPlanner()
+    @State private var planner = LocalPlanner(focusNotifications: .live)
     @State private var imported: ImportedTimetableStore
 
     @State private var power: PowerModel
@@ -245,8 +245,8 @@ struct CampusRootView: View {
         .task(id: todoWidgetSyncTrigger) {
             syncTodoWidget()
         }
-        .task(id: planner.timer?.deadline) {
-            guard let deadline = planner.timer?.deadline else { return }
+        .task(id: scenePhase == .active ? planner.timer?.deadline : nil) {
+            guard scenePhase == .active, let deadline = planner.timer?.deadline else { return }
             let delay = deadline.timeIntervalSinceNow
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             guard !Task.isCancelled else { return }
@@ -323,7 +323,8 @@ struct CampusRootView: View {
     private func detail(_ page: CampusPage) -> some View {
         switch page {
         case .settings:
-            SettingsView(timetable: timetable, classrooms: classrooms, openAccount: { path.append(.schoolAccount) })
+            SettingsView(timetable: timetable, classrooms: classrooms,
+                         openAccount: { path.append(.schoolAccount) }, syncWidgetSnapshots: syncWidgetSnapshots)
         case .homeSettings:
             HomeSettingsView()
         case .schoolAccount:
@@ -401,13 +402,25 @@ struct CampusRootView: View {
         destination = item
     }
 
-    private func syncWidgets() async {
+    private func syncWidgetSnapshots() async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult] {
+        let now = Date.now
+        let card = cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount, now: now, force: true)
+        let power = powerWidgetBridge.sync(power: power, now: now, force: true)
+        let todo = todoWidgetBridge.sync(planner: planner, now: now, force: true)
+        let timetable = await syncWidgets(now: now, force: true)
+        return [.timetable: timetable, .cardBalance: card, .power: power, .todo: todo]
+    }
+
+    @discardableResult
+    private func syncWidgets(now: Date = .now, force: Bool = false) async -> WidgetSnapshotWriteResult {
         await widgetBridge.sync(
             timetable: timetable,
             imported: imported,
             account: schoolAccount,
             showImported: showImported,
-            palette: appearance.palette
+            palette: appearance.palette,
+            now: now,
+            force: force
         )
     }
 

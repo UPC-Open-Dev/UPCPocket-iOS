@@ -50,9 +50,9 @@ struct CardBalanceWidget: Widget {
         StaticConfiguration(kind: CompanionWidgetKind.cardBalance, provider: CardBalanceWidgetTimelineProvider()) { entry in
             CardBalanceWidgetView(entry: entry)
         }
-        .configurationDisplayName("校园卡余额")
+        .configurationDisplayName(PocketWidget.cardBalance.title)
         .description("显示校园卡总余额、过渡余额与最近更新时间。")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies(PocketWidget.cardBalance.families)
     }
 }
 

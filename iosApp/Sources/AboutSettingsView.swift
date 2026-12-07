@@ -9,6 +9,8 @@ struct AboutSettingsView: View {
     @State private var exportedFile: DiagnosticExportItem?
     @State private var diagnosticBusy = false
     @State private var diagnosticNotice: String?
+    @State private var copiedCommunityGroup = false
+    private let communityGroupNumber = "1128474392"
 
     private var appVersionText: String {
         let info = Bundle.main.infoDictionary
@@ -26,6 +28,7 @@ struct AboutSettingsView: View {
                 privacyCard
                 diagnosticsCard
                 sourcesAndBoundariesCard
+                communityCard
                 openSourceCard
             }
         }
@@ -71,7 +74,14 @@ struct AboutSettingsView: View {
                 sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
                 bullet("学校账号：在设置首项保存学号与密码；首次或改密、换号后请重新同步课表。")
                 bullet("课表与导入：支持学期选周与文件/粘贴导入，点按课程可查看教室、教师及单双周安排；遇到校方验证可切至校方网页继续。")
-                bullet("桌面组件：支持「今日课表」（含锁屏矩形/行内组件）、「今明课表」与「本周课表」，点按组件可直接跳至对应日期课表。")
+                bullet("桌面与锁屏小组件可从系统组件库添加。打开「设置 → 桌面与锁屏小组件」可查看添加步骤和快照状态。")
+                ForEach(PocketWidget.allCases) { widget in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(widget.title).font(.subheadline.weight(.medium))
+                        Text(widget.sizeLabel).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
                 bullet("常用查询：校园卡余额与唐岛湾宿舍电量均按需请求校方页面，空闲教室与图书馆三馆区预约沿用校方实时协议。")
             }
         }
@@ -214,11 +224,30 @@ struct AboutSettingsView: View {
         }
     }
 
+    private var communityCard: some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 10) {
+                sectionHeader("社区交流", icon: "bubble.left.and.bubble.right", color: .teal)
+                Text("在 QQ 搜索群号 \(communityGroupNumber) 加入 UPC Pocket 交流群。")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button(copiedCommunityGroup ? "已复制群号" : "复制群号") {
+                    UIPasteboard.general.string = communityGroupNumber
+                    copiedCommunityGroup = true
+                    PocketHaptics.success()
+                }
+                .pocketSecondaryButton()
+                Link(destination: URL(string: "https://github.com/UPC-Open-Dev/UPCPocket-iOS/issues")!) {
+                    linkRow("在 GitHub 反馈 iOS 问题", icon: "exclamationmark.bubble")
+                }
+            }
+        }
+    }
+
     private var openSourceCard: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("开源与致谢", icon: "chevron.left.forwardslash.chevron.right", color: .purple)
-                Text("本项目遵循 AGPL-3.0-only 开源许可；设计、协议与离线资源借鉴自上游 ZZUPocket（MIT）及 UPC Pocket Android 主线实现。")
+                Text("本项目采用 AGPL-3.0-only 许可，复用 MIT 许可的 UPCPocketCore。感谢 ZZUPocket 与 UPC Pocket Android 的贡献者，以及参与试用、反馈和调试的同学。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
@@ -229,6 +258,9 @@ struct AboutSettingsView: View {
                 }
                 Link(destination: URL(string: "https://github.com/dlam12138/UPCPocket")!) {
                     linkRow("UPC Pocket Android 原版", icon: "link")
+                }
+                Link(destination: URL(string: "https://github.com/dlam12138/UPCPocketCore")!) {
+                    linkRow("跨端核心库 UPCPocketCore（MIT）", icon: "link")
                 }
                 Link(destination: URL(string: "https://github.com/3beuml/ZZUPocket")!) {
                     linkRow("上游参考 ZZUPocket (MIT)", icon: "link")

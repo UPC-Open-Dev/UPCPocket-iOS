@@ -1,4 +1,5 @@
 import XCTest
+import UserNotifications
 @testable import UPCPocket
 
 @MainActor
@@ -109,5 +110,122 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(model.records.map(\.minutes), [1])
         model.extendFocus(now: start.addingTimeInterval(61))
         XCTAssertEqual(model.records.count, 1)
+    }
+
+    func testCompletionNotificationFollowsRunningDeadlineAndKeepsTodoReminders() async throws {
+        let now = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) + 0.25)
+        let center = FocusNotificationTestCenter()
+        center.authorization = .notDetermined
+        let todo = "upcpocket.task.active.fixture"
+        center.pending[todo] = UNNotificationRequest(identifier: todo, content: UNMutableNotificationContent(), trigger: nil)
+        let notifications = FocusNotifications(center: center, updates: TaskReminderUpdateQueue(), now: { now })
+        let model = LocalPlanner(defaults: defaults(), now: now, focusNotifications: notifications)
+
+        model.start(phase: .work, minutes: 2, now: now)
+        await notifications.update?.value
+        XCTAssertEqual(center.permissionRequests, 1)
+        let work = try XCTUnwrap(center.pending[FocusNotifications.identifier])
+        let trigger = try XCTUnwrap(work.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertFalse(trigger.repeats)
+        XCTAssertEqual(trigger.nextTriggerDate(), now.addingTimeInterval(120.75))
+        XCTAssertEqual(work.content.title, "本轮专注完成")
+
+        model.pause(now: now.addingTimeInterval(30))
+        XCTAssertNil(center.pending[FocusNotifications.identifier])
+        model.resume(now: now.addingTimeInterval(100))
+        await notifications.update?.value
+        XCTAssertEqual(center.pending[FocusNotifications.identifier]?.trigger?.calendarFireDate, now.addingTimeInterval(190.75))
+        model.extendFocus(now: now.addingTimeInterval(110))
+        await notifications.update?.value
+        XCTAssertEqual(center.pending[FocusNotifications.identifier]?.trigger?.calendarFireDate, now.addingTimeInterval(490.75))
+
+        model.skipFocus(workMinutes: 2, restMinutes: 1, now: now.addingTimeInterval(120))
+        await notifications.update?.value
+        XCTAssertEqual(center.pending[FocusNotifications.identifier]?.content.title, "休息结束")
+        model.cancel(now: now.addingTimeInterval(121))
+        XCTAssertEqual(Set(center.pending.keys), [todo])
+
+        model.start(phase: .work, minutes: 1, now: now)
+        await notifications.update?.value
+        model.reconcile(now: now.addingTimeInterval(60))
+        XCTAssertEqual(Set(center.pending.keys), [todo])
+        XCTAssertEqual(model.completedPhase, .work)
+
+        model.start(phase: .rest, minutes: 1, now: now)
+        await notifications.update?.value
+        model.stopFocus(now: now.addingTimeInterval(15))
+        XCTAssertEqual(Set(center.pending.keys), [todo])
+    }
+
+    func testPausingDuringInFlightAddRemovesLateNotification() async {
+        let now = Date.now
+        let center = FocusNotificationTestCenter()
+        let notifications = FocusNotifications(center: center, updates: TaskReminderUpdateQueue(), now: { now })
+        let model = LocalPlanner(defaults: defaults(), now: now, focusNotifications: notifications)
+        let addStarted = expectation(description: "Notification add has started")
+        center.onAdd = { addStarted.fulfill() }
+
+        model.start(phase: .rest, minutes: 1, now: now)
+        let update = notifications.update
+        await fulfillment(of: [addStarted], timeout: 3)
+        model.pause(now: now.addingTimeInterval(20))
+        center.finishAdd?.resume()
+        await update?.value
+        XCTAssertNil(center.pending[FocusNotifications.identifier])
+        XCTAssertEqual(model.remaining(now: now.addingTimeInterval(100)), 40)
+    }
+
+    func testDeniedPermissionAndSystemAddFailureKeepTimerRunning() async {
+        let now = Date.now
+        let center = FocusNotificationTestCenter()
+        center.authorization = .denied
+        let notifications = FocusNotifications(center: center, updates: TaskReminderUpdateQueue(), now: { now })
+        let model = LocalPlanner(defaults: defaults(), now: now, focusNotifications: notifications)
+        model.start(phase: .work, minutes: 1, now: now)
+        await notifications.update?.value
+        XCTAssertEqual(center.permissionRequests, 0)
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertEqual(model.remaining(now: now), 60)
+
+        model.pause(now: now.addingTimeInterval(20))
+        center.authorization = .authorized
+        center.addFails = true
+        model.resume(now: now.addingTimeInterval(30))
+        await notifications.update?.value
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertEqual(model.remaining(now: now.addingTimeInterval(30)), 40)
+        model.reconcile(now: now.addingTimeInterval(70))
+        XCTAssertEqual(model.records.count, 1)
+    }
+}
+
+@MainActor
+private final class FocusNotificationTestCenter: FocusNotificationCenter {
+    var authorization: UNAuthorizationStatus = .authorized
+    var permissionRequests = 0
+    var pending: [String: UNNotificationRequest] = [:]
+    var addFails = false
+    var onAdd: (() -> Void)?
+    var finishAdd: CheckedContinuation<Void, Never>?
+
+    func focusAuthorizationStatus() async -> UNAuthorizationStatus { authorization }
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
+        permissionRequests += 1
+        authorization = .authorized
+        return true
+    }
+    func pendingNotificationRequests() async -> [UNNotificationRequest] { Array(pending.values) }
+    func add(_ request: UNNotificationRequest) async throws {
+        if addFails { throw CocoaError(.fileWriteUnknown) }
+        if let onAdd {
+            await withCheckedContinuation { continuation in
+                finishAdd = continuation
+                onAdd()
+            }
+        }
+        pending[request.identifier] = request
+    }
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        for identifier in identifiers { pending[identifier] = nil }
     }
 }

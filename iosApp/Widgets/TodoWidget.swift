@@ -65,9 +65,9 @@ struct TodoWidget: Widget {
         StaticConfiguration(kind: CompanionWidgetKind.todo, provider: TodoWidgetTimelineProvider()) { entry in
             TodoWidgetView(entry: entry)
         }
-        .configurationDisplayName("待办清单")
+        .configurationDisplayName(PocketWidget.todo.title)
         .description("显示本机未完成待办、重要度与截止时间，点按直达待办。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
+        .supportedFamilies(PocketWidget.todo.families)
     }
 }
 

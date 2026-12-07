@@ -251,7 +251,8 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(store.load()?.status, .noAccount)
 
         release.continuation.finish()
-        await syncTask.value
+        let result = await syncTask.value
+        XCTAssertEqual(result, .deferred)
 
         // Late sync payload must NOT overwrite .noAccount written during cleanup!
         XCTAssertEqual(store.load()?.status, .noAccount)

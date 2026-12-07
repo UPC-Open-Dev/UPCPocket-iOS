@@ -186,9 +186,8 @@ struct PlannerAgenda: View {
                 if showTodoDetails, let importance = item.todo?.importance, importance != .normal {
                     Text(importance.title).font(.caption).foregroundStyle(.secondary)
                 }
-                if let date = item.scheduledAt {
-                    let dateLabel = CampusClock.day(date) == selectedDay ? "" : CampusClock.shortDate(CampusClock.day(date)) + " "
-                    Text(dateLabel + CampusClock.clockLabel(date)).font(.caption).foregroundStyle(.secondary)
+                if let time = item.scheduleLabel(on: selectedDay) {
+                    Text(time).font(.caption).foregroundStyle(.secondary)
                 }
             }
             if let reminder = item.reminderAt, !item.isCompleted {
@@ -220,6 +219,8 @@ struct PlannerAgenda: View {
     var title: String
     var scheduled: Bool
     var date: Date
+    var hasScheduleEnd: Bool
+    var scheduleEndDate: Date
     var reminds: Bool
     var reminderDate: Date
     var saving = false
@@ -238,7 +239,10 @@ struct PlannerAgenda: View {
         self.newTodo = newTodo
         title = item?.title ?? ""
         scheduled = item?.scheduledAt != nil || (item == nil && !newTodo)
-        date = item?.scheduledAt ?? CampusClock.date(day) ?? .now
+        let start = item?.scheduledAt ?? CampusClock.date(day) ?? .now
+        date = start
+        hasScheduleEnd = item?.scheduledEndAt != nil || (item == nil && !newTodo)
+        scheduleEndDate = item?.scheduledEndAt ?? start.addingTimeInterval(3_600)
         reminds = item?.reminderAt != nil
         reminderDate = item?.reminderAt ?? .now.addingTimeInterval(600)
         itemID = item?.id
@@ -264,7 +268,20 @@ struct PlannerEditor: View {
                 Group {
                     TextField("标题", text: $state.title)
                     Toggle("安排日期和时间", isOn: $state.scheduled)
-                    if state.scheduled { DatePicker("时间", selection: $state.date, displayedComponents: [.date, .hourAndMinute]) }
+                    if state.scheduled {
+                        DatePicker("开始", selection: $state.date, displayedComponents: [.date, .hourAndMinute])
+                        Toggle("设置结束时间", isOn: $state.hasScheduleEnd)
+                            .onChange(of: state.hasScheduleEnd) { _, enabled in
+                                if enabled && state.scheduleEndDate <= state.date {
+                                    state.scheduleEndDate = state.date.addingTimeInterval(3_600)
+                                }
+                            }
+                        if state.hasScheduleEnd {
+                            DatePicker("结束", selection: $state.scheduleEndDate, displayedComponents: [.date, .hourAndMinute])
+                        }
+                        Text("日程使用上海时间，结束时间可以选在次日或更晚。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Toggle("设置截止时间", isOn: $state.hasDue)
                     if state.hasDue { DatePicker("截止", selection: $state.dueDate, displayedComponents: [.date, .hourAndMinute]) }
                     Picker("重要度", selection: $state.importance) {
@@ -300,11 +317,24 @@ struct PlannerEditor: View {
             state.failure = "事项已不存在，请关闭后重试。"
             return
         }
-        let editedSchedule = state.scheduled ? state.date : nil
+        var savedSchedule = state.scheduled ? state.date : nil
+        var savedScheduleEnd = state.scheduled && state.hasScheduleEnd ? state.scheduleEndDate : nil
         let editedReminder = state.reminds ? state.reminderDate : nil
         let editedDue = state.hasDue ? state.dueDate : nil
         let savedTitle = state.baseline != nil && state.title == state.baseline?.title ? (current?.title ?? state.title) : state.title
-        let savedSchedule = state.baseline != nil && editedSchedule == state.baseline?.scheduledAt ? current?.scheduledAt : editedSchedule
+        if let baseline = state.baseline {
+            if savedSchedule == baseline.scheduledAt && savedScheduleEnd == baseline.scheduledEndAt {
+                savedSchedule = current?.scheduledAt
+                savedScheduleEnd = current?.scheduledEndAt
+            } else if current?.scheduledAt != baseline.scheduledAt || current?.scheduledEndAt != baseline.scheduledEndAt {
+                state.failure = "日程时间已在其他窗口更改，请重新打开后编辑。"
+                return
+            }
+        }
+        if let start = savedSchedule, let end = savedScheduleEnd, end <= start {
+            state.failure = "结束时间必须晚于开始时间。"
+            return
+        }
         let savedReminder = state.baseline != nil && editedReminder == state.baseline?.reminderAt ? current?.reminderAt : editedReminder
         let baselineDue = state.baseline?.todo?.dueAt
         let baselineImportance = state.baseline?.todo?.importance ?? .normal
@@ -324,7 +354,8 @@ struct PlannerEditor: View {
             state.failure = "请选择未来的提醒时间。"
             return
         }
-        guard let id = model.saveItem(id: state.itemID, title: savedTitle, scheduledAt: savedSchedule, reminderAt: savedReminder, todo: details) else {
+        guard let id = model.saveItem(id: state.itemID, title: savedTitle, scheduledAt: savedSchedule,
+                                      scheduledEndAt: savedScheduleEnd, reminderAt: savedReminder, todo: details) else {
             state.failure = model.storageIssue ?? "更改未保存，请重试。"
             return
         }
@@ -334,6 +365,8 @@ struct PlannerEditor: View {
             state.title = saved.title
             state.scheduled = saved.scheduledAt != nil
             if let value = saved.scheduledAt { state.date = value }
+            state.hasScheduleEnd = saved.scheduledEndAt != nil
+            state.scheduleEndDate = saved.scheduledEndAt ?? state.date.addingTimeInterval(3_600)
             state.reminds = saved.reminderAt != nil
             if let value = saved.reminderAt { state.reminderDate = value }
             state.hasDue = saved.todo?.dueAt != nil
