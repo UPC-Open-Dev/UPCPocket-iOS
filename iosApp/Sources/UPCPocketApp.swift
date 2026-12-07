@@ -21,6 +21,9 @@ struct UPCPocketApp: App {
     @State private var homePreferences = HomePreferencesModel()
     @State private var diagnostics: DiagnosticSettingsModel
     @State private var widgetBridge: TimetableWidgetBridge
+    @State private var cardWidgetBridge: CardBalanceWidgetBridge
+    @State private var powerWidgetBridge: PowerWidgetBridge
+    @State private var todoWidgetBridge: TodoWidgetBridge
 
     init() {
         TaskReminders.installPresenter()
@@ -29,6 +32,9 @@ struct UPCPocketApp: App {
         let importedStore = ImportedTimetableStore()
         let appearanceModel = AppearanceModel()
         let bridge = TimetableWidgetBridge(diagnostics: diagnosticsModel)
+        let cardBridge = CardBalanceWidgetBridge(diagnostics: diagnosticsModel)
+        let powerBridge = PowerWidgetBridge(diagnostics: diagnosticsModel)
+        let todoBridge = TodoWidgetBridge(diagnostics: diagnosticsModel)
         let account = SchoolAccountModel()
         let balance = CardBalanceModel(diagnostics: diagnosticsModel)
         let seat = ChaoxingModel()
@@ -48,6 +54,7 @@ struct UPCPocketApp: App {
                     palette: appearanceModel.palette
                 )
             },
+            clearCardBalanceWidget: { try cardBridge.clearForAccountChange() },
             clearDiagnostics: { try await diagnosticsModel.clearForAccountChange() }
         )
         account.onAccountCleanup = {
@@ -58,6 +65,9 @@ struct UPCPocketApp: App {
         _imported = State(initialValue: importedStore)
         _appearance = State(initialValue: appearanceModel)
         _widgetBridge = State(initialValue: bridge)
+        _cardWidgetBridge = State(initialValue: cardBridge)
+        _powerWidgetBridge = State(initialValue: powerBridge)
+        _todoWidgetBridge = State(initialValue: todoBridge)
         _schoolAccount = State(initialValue: account)
         _cardBalance = State(initialValue: balance)
         _chaoxing = State(initialValue: seat)
@@ -71,7 +81,8 @@ struct UPCPocketApp: App {
             CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
                            power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance,
                            grades: grades, curriculumTarget: curriculumTarget, imported: imported,
-                           widgetBridge: widgetBridge)
+                           widgetBridge: widgetBridge, cardWidgetBridge: cardWidgetBridge,
+                           powerWidgetBridge: powerWidgetBridge, todoWidgetBridge: todoWidgetBridge)
                 .environment(\.appearance, appearance)
                 .environment(\.homePreferences, homePreferences)
                 .environment(\.diagnostics, diagnostics)
@@ -122,6 +133,18 @@ private enum CampusPage: Hashable {
     case cardBalance(URL)
 }
 
+private enum WidgetTodoModal: Identifiable {
+    case list(day: String)
+    case editor(PlannerEditorState)
+
+    var id: String {
+        switch self {
+        case .list(let day): "list-\(day)"
+        case .editor(let state): "editor-\(state.id.uuidString)"
+        }
+    }
+}
+
 struct CampusRootView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.diagnostics) private var diagnostics
@@ -138,9 +161,27 @@ struct CampusRootView: View {
     let curriculumTarget: CurriculumTargetStore
     let imported: ImportedTimetableStore
     let widgetBridge: TimetableWidgetBridge
+    let cardWidgetBridge: CardBalanceWidgetBridge
+    let powerWidgetBridge: PowerWidgetBridge
+    let todoWidgetBridge: TodoWidgetBridge
 
     private var widgetSyncTrigger: String {
         "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+    }
+
+    private var cardWidgetSyncTrigger: String {
+        let fetched = cardBalance.snapshot.map { Int64($0.fetchedAt.timeIntervalSince1970 * 1000) } ?? -1
+        let total = cardBalance.snapshot?.totalCents ?? -1
+        return "\(String(describing: cardBalance.gate))|\(cardBalance.busy)|\(cardBalance.hasSettledCache)|\(fetched)|\(total)|\(cardBalance.history.count)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+    }
+
+    private var powerWidgetSyncTrigger: String {
+        let recorded = power.entry.map { Int64($0.recordedAt.timeIntervalSince1970 * 1000) } ?? -1
+        return "\(power.hasRestored)|\(power.entry?.building ?? "")|\(power.entry?.room ?? "")|\(power.entry?.kwh ?? "")|\(recorded)|\(power.entry?.isQueried ?? false)"
+    }
+
+    private var todoWidgetSyncTrigger: String {
+        "\(planner.revision)|\(planner.storageIssue != nil)"
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -152,6 +193,7 @@ struct CampusRootView: View {
     @State private var pendingCampusJump: (day: String, authorization: SchoolAccountAuthorizationToken, session: UUID)?
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
+    @State private var widgetTodoModal: WidgetTodoModal?
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -177,6 +219,7 @@ struct CampusRootView: View {
             async let restoreTimetable: Void = timetable.restore()
             async let restoreBalance: Void = cardBalance.restore(account: schoolAccount)
             _ = await (restoreTimetable, restoreBalance)
+            syncCardWidget()
         }
         .task {
             await appearance.restoreCustomBackgrounds()
@@ -186,10 +229,21 @@ struct CampusRootView: View {
             async let restorePower: Void = power.restore()
             async let restoreImported: Void = imported.restoreAsync()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+            syncTodoWidget()
             _ = await (restoreDiagnostics, restorePower, restoreImported)
+            syncPowerWidget()
         }
         .task(id: widgetSyncTrigger) {
             await syncWidgets()
+        }
+        .task(id: cardWidgetSyncTrigger) {
+            syncCardWidget()
+        }
+        .task(id: powerWidgetSyncTrigger) {
+            syncPowerWidget()
+        }
+        .task(id: todoWidgetSyncTrigger) {
+            syncTodoWidget()
         }
         .task(id: planner.timer?.deadline) {
             guard let deadline = planner.timer?.deadline else { return }
@@ -201,6 +255,9 @@ struct CampusRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active || phase == .background else { return }
             if phase == .background {
+                syncCardWidget()
+                syncPowerWidget()
+                syncTodoWidget()
                 Task { await syncWidgets() }
                 return
             }
@@ -209,13 +266,27 @@ struct CampusRootView: View {
             curriculumTarget.restore(account: schoolAccount)
             planner.reconcile()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+            syncTodoWidget()
             Task {
                 await cardBalance.restore(account: schoolAccount)
+                syncCardWidget()
+                await power.restore()
+                syncPowerWidget()
                 await timetable.loadToday(on: CampusClock.day(.now))
                 await syncWidgets()
             }
         }
         .onOpenURL(perform: handleDeepLink)
+        .sheet(item: $widgetTodoModal) { modal in
+            switch modal {
+            case .list(let day):
+                PlannerAgendaSheet(planner: planner, day: day, initialTodos: true)
+            case .editor(let state):
+                PlannerEditor(model: planner, state: state)
+                    .environment(\.calendar, CampusClock.calendar)
+                    .environment(\.timeZone, CampusClock.timeZone)
+            }
+        }
         .onChange(of: schoolAccount.revision) { _, revision in
             chaoxing.handleAccountRevisionChange(revision)
             grades.restore(account: schoolAccount)
@@ -340,17 +411,78 @@ struct CampusRootView: View {
         )
     }
 
+    private func syncCardWidget() {
+        cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount)
+    }
+
+    private func syncPowerWidget() {
+        powerWidgetBridge.sync(power: power)
+    }
+
+    private func syncTodoWidget() {
+        todoWidgetBridge.sync(planner: planner)
+    }
+
+    private var cardBalancePortalURL: URL {
+        if let service = services.services.first(where: { $0.id == "campuscard" }),
+           case .cardBalance(let portal) = service.route {
+            return portal
+        }
+        return URL(string: "https://mb-xyk.upc.edu.cn/plat/?name=loginTransit")!
+    }
+
+    private var powerPortalURL: URL {
+        if let service = services.services.first(where: { $0.id == "power" }),
+           case .power(let portal, _) = service.route {
+            return portal
+        }
+        return URL(string: CampusGuideBridge.shared.tangdaowanPower)!
+    }
+
     private func handleDeepLink(_ url: URL) {
         guard let link = CampusDeepLink.parse(url) else { return }
         switch link {
         case .timetable(let day):
+            widgetTodoModal = nil
             path = []
             showTimetable(on: day)
         case .account:
             pendingCampusJump = nil
             timetable.clearLoginJump()
+            widgetTodoModal = nil
             destination = .home
             path = [.schoolAccount]
+        case .cardBalance:
+            pendingCampusJump = nil
+            timetable.clearLoginJump()
+            widgetTodoModal = nil
+            destination = .home
+            path = [.cardBalance(cardBalancePortalURL)]
+        case .power:
+            pendingCampusJump = nil
+            timetable.clearLoginJump()
+            widgetTodoModal = nil
+            destination = .home
+            path = [.power(powerPortalURL, .tangdaowan)]
+        case .todo(let action):
+            pendingCampusJump = nil
+            timetable.clearLoginJump()
+            let today = CampusClock.day(.now)
+            switch action {
+            case .list:
+                widgetTodoModal = .list(day: today)
+            case .create:
+                widgetTodoModal = planner.storageIssue == nil
+                    ? .editor(PlannerEditorState(day: today, newTodo: true))
+                    : .list(day: today)
+            case .item(let id):
+                if planner.storageIssue == nil,
+                   let existing = planner.allItems.first(where: { $0.id == id }) {
+                    widgetTodoModal = .editor(PlannerEditorState(item: existing, day: today))
+                } else {
+                    widgetTodoModal = .list(day: today)
+                }
+            }
         }
     }
 

@@ -7,6 +7,7 @@ struct AccountCleanupCoordinator {
     let clearGrades: @MainActor () async throws -> Void
     let clearCurriculumTarget: @MainActor () throws -> Void
     let clearWidgetBridge: @MainActor () throws -> Void
+    var clearCardBalanceWidget: @MainActor () throws -> Void = {}
     let clearDiagnostics: @MainActor () async throws -> Void
 
     func run() async throws {
@@ -15,6 +16,7 @@ struct AccountCleanupCoordinator {
         try await clearGrades()
         try clearCurriculumTarget()
         try clearWidgetBridge()
+        try clearCardBalanceWidget()
         try await clearDiagnostics()
     }
 }

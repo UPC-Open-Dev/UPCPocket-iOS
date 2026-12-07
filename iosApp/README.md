@@ -66,15 +66,18 @@ App 图标复用 Android UPCPocket v2.2.0 的启动图案与配色，采用自�
 
 列表可切换「日期」「重要度」和「手动」。手动模式可在同组相邻事项之间上移或下移，切换模式、完成后恢复或重开 App 都会保留手动位次。新建和旧版事项默认使用「普通」重要度。旧版事项的原有排期与提醒会保留，可以通过编辑补填截止时间。 [Android 待办排序](https://github.com/dlam12138/UPCPocket/blob/c6d3d350c2bfdcdd03101ef9270dd65948b0215c/feature/todo/src/main/kotlin/com/upcpocket/app/todo/data/TodoOrdering.kt)
 
-## 桌面课表组件
+## 桌面与锁屏小组件
 
-iOS 版包含独立 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.widgets`），提供三组课表小组件，均按上海时间与当前 App 课表来源（校园课表缓存或导入课表）渲染，不在组件内发起网络请求或保存账号凭据：
+iOS 版包含独立 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.widgets`，显示名称 `UPC Pocket 小组件`），提供六组小组件，不在扩展内发起网络请求或保存账号凭据：
 
-- **今日课表**：支持桌面小/中号与锁屏矩形/行内组件，自动区分正在上课（显示剩余分钟）、即将开课、今日课程已结束、今日无课及未同步状态。
+- **今日课表**：支持桌面小/中号与锁屏矩形/行内组件，按上海时间与当前 App 课表来源（校园课表或导入课表）自动区分正在上课（显示剩余分钟）、即将开课、今日课程已结束、今日无课及未同步状态。
 - **今明课表**：支持桌面中/大号组件，同屏对比今天与明天的课程节次与名称。
 - **本周课表**：支持桌面大/超大号组件，展示本周日至周六七天课程概览。
+- **校园卡余额**：支持桌面小/中号与锁屏矩形/行内组件，展示总余额、主账户/过渡余额构成与比例条、近期变化与更新时间（快照不含学号）。
+- **唐岛湾电量**：支持桌面小/中号与锁屏矩形/行内组件，独立展示楼栋与房号、剩余度数（< 20 kWh 提示偏低）、数据来源（校方查询/手工记录）与更新时间。
+- **待办清单**：支持桌面小/中/大号与锁屏矩形组件，按 `LocalPlanner` 的日期/重要度/手动排序展示未完成待办、逾期/截止时间与 `+` 快捷新建。
 
-主 App 启动、前后台切换以及课表、导入课表、配色或账号状态变化时，会将本周日至下周六共 14 天只读快照写入 App Group 容器（`group.com.upcpocket.ios`，或按实际 `UPCPocketAppGroupIdentifier` / 主包 Bundle ID 推导）中的 `Library/Application Support/UPCPocketWidget/timetable-widget-v1.json`。点按组件通过 `upcpocket://timetable?day=YYYY-MM-DD` 打开对应日期课表，未配置账号时通过 `upcpocket://account` 前往「学校账号」。换号或删除保存账号时会立即清除已缓存的校园课表组件快照；无 App Group 授权侧载或改用其他 Bundle ID 时会跳过容器写入并保留缺省引导提示。 [Widget 桥接实现](Sources/TimetableWidgetBridge.swift) · [Widget 扩展入口](Widgets/UPCPocketWidgets.swift)
+主 App 在启动、前后台切换以及相关数据变化时，将只读快照分别写入 App Group 容器（`group.com.upcpocket.ios`，或按 `UPCPocketAppGroupIdentifier` / 主包 Bundle ID 推导）中的 `Library/Application Support/UPCPocketWidget/` 目录（`timetable-widget-v1.json`、`card-balance-widget-v1.json`、`power-widget-v1.json`、`todo-widget-v1.json`）；无 App Group 授权侧载或改用其他 Bundle ID 时会跳过容器写入并保留缺省引导提示。点按组件通过 `upcpocket://timetable?day=YYYY-MM-DD`、`upcpocket://card`、`upcpocket://power`、`upcpocket://todo`（支持 `?action=create` 与 `?id=<UUID>`）或 `upcpocket://account` 拉起主应用对应页面。换号、改密或删除保存账号时会同步清除校园课表和校园卡余额组件快照。 [课表组件桥接](Sources/TimetableWidgetBridge.swift) · [校园数据组件桥接](Sources/CompanionWidgetBridges.swift) · [Widget 扩展入口](Widgets/UPCPocketWidgets.swift)
 
 ## 首页个性化、外观与本机诊断
 
