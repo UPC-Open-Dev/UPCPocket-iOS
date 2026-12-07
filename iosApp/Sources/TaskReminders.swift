@@ -43,14 +43,21 @@ struct TaskReminderPlan {
 @MainActor
 final class TaskReminderUpdateQueue {
     private var lastUpdate: (id: UUID, task: Task<Set<UUID>, Never>)?
+    private var tail: Task<Void, Never>?
 
     func enqueue(_ operation: @escaping @MainActor () async -> Set<UUID>) -> Task<Set<UUID>, Never> {
-        let previous = lastUpdate?.task
+        let update = serialize(operation)
+        lastUpdate = (UUID(), update)
+        return update
+    }
+
+    func serialize<Value>(_ operation: @escaping @MainActor () async -> Value) -> Task<Value, Never> {
+        let previous = tail
         let update = Task {
-            _ = await previous?.value
+            await previous?.value
             return await operation()
         }
-        lastUpdate = (UUID(), update)
+        tail = Task { _ = await update.value }
         return update
     }
 
@@ -67,7 +74,8 @@ final class TaskReminderUpdateQueue {
 enum TaskReminders {
     private static let center = UNUserNotificationCenter.current()
     private static let presenter = TaskReminderPresenter()
-    private static let updates = TaskReminderUpdateQueue()
+    static let updates = TaskReminderUpdateQueue()
+    static let pendingLimit = 64
     private static let prefix = "upcpocket.task.active."
 
     static func installPresenter() {
@@ -109,7 +117,7 @@ enum TaskReminders {
         }
 
         let existing = await center.pendingNotificationRequests()
-        let capacity = max(0, 64 - existing.filter { !$0.identifier.hasPrefix(prefix) }.count)
+        let capacity = max(0, pendingLimit - existing.filter { !$0.identifier.hasPrefix(prefix) }.count)
         let taskRequests = existing.filter { $0.identifier.hasPrefix(prefix) }
         let existingDates = Dictionary(uniqueKeysWithValues: taskRequests.map { ($0.identifier, $0.trigger?.calendarFireDate) })
         let plan = TaskReminderPlan.make(reminders: authorized ? reminders : [], existing: existingDates, capacity: capacity,
@@ -131,12 +139,8 @@ enum TaskReminders {
             content.title = "待办提醒"
             content.body = "打开 UPCPocket 查看待办。"
             content.sound = .default
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-            var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: time)
-            components.timeZone = calendar.timeZone
-            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             do {
+                let trigger = UNCalendarNotificationTrigger.oneShot(at: time)
                 try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
                 scheduled.insert(reminder.id)
             } catch {
@@ -155,6 +159,16 @@ private final class TaskReminderPresenter: NSObject, UNUserNotificationCenterDel
     }
 }
 
-private extension UNNotificationTrigger {
+extension UNCalendarNotificationTrigger {
+    static func oneShot(at date: Date) -> UNCalendarNotificationTrigger {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        components.timeZone = calendar.timeZone
+        return UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+    }
+}
+
+extension UNNotificationTrigger {
     var calendarFireDate: Date? { (self as? UNCalendarNotificationTrigger)?.nextTriggerDate() }
 }

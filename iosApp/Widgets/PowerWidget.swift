@@ -46,9 +46,9 @@ struct PowerWidget: Widget {
         StaticConfiguration(kind: CompanionWidgetKind.power, provider: PowerWidgetTimelineProvider()) { entry in
             PowerWidgetView(entry: entry)
         }
-        .configurationDisplayName("唐岛湾电量")
+        .configurationDisplayName(PocketWidget.power.title)
         .description("显示唐岛湾上次查询或记录的宿舍房间、剩余电量与更新时间。")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies(PocketWidget.power.families)
     }
 }
 

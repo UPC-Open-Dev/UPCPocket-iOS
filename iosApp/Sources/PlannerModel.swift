@@ -46,6 +46,26 @@ struct PlannerItem: Identifiable, Codable, Equatable {
     var todo: PlannerTodoDetails? = nil
     var createdAt: Date? = nil
     var completedAt: Date? = nil
+    // Older snapshots only have scheduledAt. A missing end keeps the original point-in-time behavior.
+    var scheduledEndAt: Date? = nil
+
+    func scheduleLabel(on day: String) -> String? {
+        guard let start = scheduledAt else { return nil }
+        let startDay = CampusClock.day(start)
+        let startTime = CampusClock.clockLabel(start)
+        guard let end = scheduledEndAt else {
+            return startDay == day ? startTime : "\(CampusClock.shortDate(startDay)) \(startTime)"
+        }
+        let endDay = CampusClock.day(end)
+        let endTime = CampusClock.clockLabel(end)
+        if startDay == day, endDay == day {
+            return "\(startTime)–\(endTime)"
+        }
+        let spansYears = startDay.prefix(4) != endDay.prefix(4)
+        let startDate = spansYears ? startDay : CampusClock.shortDate(startDay)
+        let endDate = spansYears ? endDay : CampusClock.shortDate(endDay)
+        return "\(startDate) \(startTime) – \(endDate) \(endTime)"
+    }
 }
 
 struct FocusRecord: Identifiable, Codable, Equatable {
@@ -100,6 +120,7 @@ struct ReminderReopenFailure: Identifiable {
 @MainActor @Observable final class LocalPlanner {
     private let defaults: UserDefaults
     private let key: String
+    private let focusNotifications: FocusNotifications?
     private(set) var allItems: [PlannerItem]
     private(set) var records: [FocusRecord]
     private(set) var timer: FocusTimer?
@@ -113,9 +134,11 @@ struct ReminderReopenFailure: Identifiable {
     private var reminderAttempts: [UUID: UUID] = [:]
     private(set) var reminderFailures: [ReminderReopenFailure] = []
 
-    init(defaults: UserDefaults = .standard, key: String = "localPlanner.v1", now: Date = .now) {
+    init(defaults: UserDefaults = .standard, key: String = "localPlanner.v1", now: Date = .now,
+         focusNotifications: FocusNotifications? = nil) {
         self.defaults = defaults
         self.key = key
+        self.focusNotifications = focusNotifications
         var snapshot = PlannerSnapshot()
         if let data = defaults.data(forKey: key) {
             if let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) {
@@ -132,16 +155,26 @@ struct ReminderReopenFailure: Identifiable {
         todoSortMode = snapshot.todoSortMode ?? .date
         manualOrder = snapshot.manualOrder
         reconcile(now: now)
+        if storageIssue == nil, snapshot.timer == timer {
+            focusNotifications?.synchronize(timer, restoring: true)
+        }
     }
 
     func items(on day: String) -> [PlannerItem] {
-        allItems.filter { $0.scheduledAt.map { CampusClock.day($0) == day } ?? false }
+        guard let dayStart = CampusClock.date(day),
+              let nextDay = CampusClock.calendar.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
+        return allItems.filter { item in
+            guard let start = item.scheduledAt, start < nextDay else { return false }
+            return item.scheduledEndAt.map { $0 > dayStart } ?? (start >= dayStart)
+        }
             .sorted { ($0.scheduledAt ?? .distantFuture) < ($1.scheduledAt ?? .distantFuture) }
     }
 
     func overdueItems(before day: String) -> [PlannerItem] {
-        allItems.filter { item in
-            !item.isCompleted && (item.scheduledAt.map { CampusClock.day($0) < day } ?? false)
+        guard let dayStart = CampusClock.date(day) else { return [] }
+        return allItems.filter { item in
+            guard !item.isCompleted, let start = item.scheduledAt else { return false }
+            return item.scheduledEndAt.map { $0 <= dayStart } ?? (start < dayStart)
         }
         .sorted { ($0.scheduledAt ?? .distantPast) > ($1.scheduledAt ?? .distantPast) }
     }
@@ -225,8 +258,14 @@ struct ReminderReopenFailure: Identifiable {
     }
 
     @discardableResult
-    func saveItem(id: UUID? = nil, title: String, scheduledAt: Date?, reminderAt: Date? = nil, todo: PlannerTodoDetails? = nil, now: Date = .now) -> UUID? {
+    func saveItem(
+        id: UUID? = nil, title: String, scheduledAt: Date?, scheduledEndAt: Date? = nil,
+        reminderAt: Date? = nil, todo: PlannerTodoDetails? = nil, now: Date = .now
+    ) -> UUID? {
         guard storageIssue == nil else { return nil }
+        if let end = scheduledEndAt {
+            guard let start = scheduledAt, end > start else { return nil }
+        }
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
         let savedID: UUID
@@ -237,11 +276,13 @@ struct ReminderReopenFailure: Identifiable {
             }
             allItems[index].title = clean
             allItems[index].scheduledAt = scheduledAt
+            allItems[index].scheduledEndAt = scheduledEndAt
             allItems[index].reminderAt = reminderAt
             if let todo { allItems[index].todo = todo }
             savedID = id
         } else {
-            let item = PlannerItem(title: clean, scheduledAt: scheduledAt, reminderAt: reminderAt, todo: todo, createdAt: now)
+            let item = PlannerItem(title: clean, scheduledAt: scheduledAt, reminderAt: reminderAt,
+                                   todo: todo, createdAt: now, scheduledEndAt: scheduledEndAt)
             allItems.append(item)
             manualOrder?.append(item.id)
             savedID = item.id
@@ -370,8 +411,9 @@ struct ReminderReopenFailure: Identifiable {
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
         guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil
-        timer = FocusTimer(phase: phase, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: selectedTagName)
-        persist()
+        setFocusTimer(FocusTimer(phase: phase, minutes: minutes,
+                                 deadline: now.addingTimeInterval(Double(minutes * 60)),
+                                 pausedSeconds: nil, tagName: selectedTagName), requestPermission: true)
     }
     func remaining(now: Date = .now) -> Int {
         guard let timer else { return 0 }
@@ -382,15 +424,13 @@ struct ReminderReopenFailure: Identifiable {
         guard storageIssue == nil, var current = timer, let deadline = current.deadline else { return }
         current.pausedSeconds = max(0, deadline.timeIntervalSince(now))
         current.deadline = nil
-        timer = current
-        persist()
+        setFocusTimer(current)
     }
     func resume(now: Date = .now) {
         guard storageIssue == nil, var current = timer, let seconds = current.pausedSeconds else { return }
         current.deadline = now.addingTimeInterval(seconds)
         current.pausedSeconds = nil
-        timer = current
-        persist()
+        setFocusTimer(current, requestPermission: true)
     }
     func extendFocus(now: Date = .now) {
         reconcile(now: now)
@@ -398,17 +438,20 @@ struct ReminderReopenFailure: Identifiable {
         current.minutes += 5
         if let deadline = current.deadline { current.deadline = deadline.addingTimeInterval(300) }
         if let paused = current.pausedSeconds { current.pausedSeconds = paused + 300 }
-        timer = current
-        persist()
+        if current.deadline == nil {
+            timer = current
+            persist()
+        } else {
+            setFocusTimer(current, requestPermission: true)
+        }
     }
 
     func stopFocus(now: Date = .now) {
         reconcile(now: now)
         guard storageIssue == nil, let current = timer else { return }
         recordInterruptedFocus(current, now: now)
-        timer = nil
         completedPhase = nil
-        persist()
+        setFocusTimer(nil)
     }
 
     func skipFocus(workMinutes: Int, restMinutes: Int, now: Date = .now) {
@@ -418,9 +461,10 @@ struct ReminderReopenFailure: Identifiable {
         let minutes = next == .work ? workMinutes : restMinutes
         guard (1...180).contains(minutes) else { return }
         recordInterruptedFocus(current, now: now)
-        timer = FocusTimer(phase: next, minutes: minutes, deadline: now.addingTimeInterval(Double(minutes * 60)), pausedSeconds: nil, tagName: current.tagName)
         completedPhase = nil
-        persist()
+        setFocusTimer(FocusTimer(phase: next, minutes: minutes,
+                                 deadline: now.addingTimeInterval(Double(minutes * 60)),
+                                 pausedSeconds: nil, tagName: current.tagName), requestPermission: true)
     }
 
     private func recordInterruptedFocus(_ current: FocusTimer, now: Date) {
@@ -433,8 +477,7 @@ struct ReminderReopenFailure: Identifiable {
     func cancel(now: Date = .now) {
         reconcile(now: now)
         guard storageIssue == nil, timer != nil else { return }
-        timer = nil
-        persist()
+        setFocusTimer(nil)
     }
     func reconcile(now: Date = .now) {
         guard storageIssue == nil, let current = timer, let deadline = current.deadline, deadline <= now else { return }
@@ -442,12 +485,17 @@ struct ReminderReopenFailure: Identifiable {
             records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes, tagName: current.tagName))
         }
         completedPhase = current.phase
-        timer = nil
-        persist()
+        setFocusTimer(nil)
         if storageIssue == nil {
             defaults.set((current.phase == .work ? FocusPhase.rest : .work).rawValue, forKey: "focus.nextPhase")
         }
     }
+    private func setFocusTimer(_ value: FocusTimer?, requestPermission: Bool = false) {
+        timer = value
+        persist()
+        focusNotifications?.synchronize(storageIssue == nil ? value : nil, requestPermission: requestPermission)
+    }
+
     private func persist() {
         guard storageIssue == nil else { return }
         do {

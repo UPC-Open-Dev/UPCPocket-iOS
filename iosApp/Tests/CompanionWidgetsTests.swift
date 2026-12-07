@@ -75,6 +75,51 @@ final class CompanionWidgetsTests: XCTestCase {
         return defaults
     }
 
+    func testWidgetGuideListsAllFamiliesUsedByTheExtension() {
+        XCTAssertEqual(PocketWidget.allCases.map(\.title),
+                       ["今日课表", "今明课表", "本周课表", "校园卡余额", "唐岛湾电量", "待办清单"])
+        XCTAssertEqual(PocketWidget.allCases.map(\.sizeLabel), [
+            "桌面 小、中 · 锁屏 矩形、行内",
+            "桌面 中、大",
+            "桌面 大、超大（iPad）",
+            "桌面 小、中 · 锁屏 矩形、行内",
+            "桌面 小、中 · 锁屏 矩形、行内",
+            "桌面 小、中、大 · 锁屏 矩形",
+        ])
+    }
+
+    func testSettingsSnapshotStatusAndImmediateSyncRepairAnUnreadableFile() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("widget-settings-\(UUID())", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(TodoWidgetStore.filename)
+        let source = WidgetSnapshotSource.todo
+        XCTAssertEqual(source.inspect { _ in nil }, .unavailable)
+        XCTAssertEqual(source.inspect { _ in url }, .missing)
+
+        let planner = LocalPlanner(defaults: testDefaults())
+        var reloads = 0
+        let bridge = TodoWidgetBridge(fileURL: url, reloadWidgets: { reloads += 1 })
+        let first = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(bridge.sync(planner: planner, now: first), .written)
+        XCTAssertEqual(source.inspect { _ in url }, .written(at: first, detail: "暂无未完成待办"))
+        XCTAssertEqual(bridge.sync(planner: planner, now: first.addingTimeInterval(60)), .unchanged)
+        XCTAssertEqual(reloads, 1)
+
+        try Data("invalid".utf8).write(to: url)
+        XCTAssertEqual(source.inspect { _ in url }, .unreadable)
+        let second = first.addingTimeInterval(120)
+        XCTAssertEqual(bridge.sync(planner: planner, now: second, force: true), .written)
+        XCTAssertEqual(source.inspect { _ in url }, .written(at: second, detail: "暂无未完成待办"))
+        XCTAssertEqual(reloads, 2)
+
+        let inaccessible = TodoWidgetBridge(fileURL: url.appendingPathComponent("invalid-child"),
+                                            reloadWidgets: { reloads += 1 })
+        XCTAssertEqual(inaccessible.sync(planner: planner, force: true), .failed)
+        XCTAssertEqual(reloads, 2)
+    }
+
     func testCompanionStoresRoundTripValidateSchemaSizeAndReadOnlyClear() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("companion-widgets-\(UUID().uuidString)", isDirectory: true)

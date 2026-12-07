@@ -412,7 +412,7 @@ struct HomeView: View {
         let week = useImported ? imported.week(on: day) : (!timetable.session.isChanging && timetable.session != .cleanupRequired && timetable.homeDay == day ? timetable.home.value : nil)
         let courses = week?.courses(on: day) ?? []
         let items = planner.items(on: day)
-        let rows = HomeAgendaRow.sorted(courses: courses, items: items, time: timetable.time(for:))
+        let rows = HomeAgendaRow.sorted(courses: courses, items: items, day: day, time: timetable.time(for:))
         let days = HomeDateWindow.days(containing: realToday)
         let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
         let marked = Set(days.filter { date in
@@ -507,9 +507,11 @@ struct HomeView: View {
                                         VStack(alignment: .leading) {
                                             Text("个人日程").font(.caption).foregroundStyle(.secondary)
                                             Text(item.title).strikethrough(item.isCompleted)
+                                            if let time = item.scheduleLabel(on: day) {
+                                                Text(time).font(.caption).foregroundStyle(.secondary)
+                                            }
                                         }
                                         Spacer()
-                                        if let date = item.scheduledAt { Text(CampusClock.clockLabel(date)).monospacedDigit() }
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
                             }
@@ -707,9 +709,13 @@ enum HomeAgendaRow: Identifiable {
     var minute: Int {
         switch self { case .course(_, let value), .item(_, let value): return value }
     }
-    static func sorted(courses: [CourseMeeting], items: [PlannerItem], time: (CourseMeeting) -> BellTime?) -> [Self] {
+    static func sorted(courses: [CourseMeeting], items: [PlannerItem], day: String, time: (CourseMeeting) -> BellTime?) -> [Self] {
+        let dayStart = CampusClock.date(day)
         let rows = courses.map { Self.course($0, time($0)?.startMinute ?? Int.max) }
-            + items.map { Self.item($0, $0.scheduledAt.map(CampusClock.minuteOfDay) ?? Int.max) }
+            + items.map { item in
+                let minute = item.scheduledAt.map { CampusClock.minuteOfDay(max($0, dayStart ?? $0)) }
+                return Self.item(item, minute ?? Int.max)
+            }
         return rows.sorted { ($0.minute, $0.id) < ($1.minute, $1.id) }
     }
 }

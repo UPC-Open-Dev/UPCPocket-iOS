@@ -112,9 +112,9 @@ struct TodayTimetableWidget: Widget {
         StaticConfiguration(kind: TimetableWidgetKind.today, provider: TimetableWidgetTimelineProvider()) { entry in
             TodayTimetableWidgetView(entry: entry)
         }
-        .configurationDisplayName("今日课表")
+        .configurationDisplayName(PocketWidget.today.title)
         .description("显示今天正在上、即将开始或刚结束的课程与后续安排。")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies(PocketWidget.today.families)
     }
 }
 
@@ -123,9 +123,9 @@ struct TodayTomorrowTimetableWidget: Widget {
         StaticConfiguration(kind: TimetableWidgetKind.todayTomorrow, provider: TimetableWidgetTimelineProvider()) { entry in
             TodayTomorrowWidgetView(entry: entry)
         }
-        .configurationDisplayName("今明课表")
+        .configurationDisplayName(PocketWidget.todayTomorrow.title)
         .description("同屏对比今天与明天的课程节次和名称。")
-        .supportedFamilies([.systemMedium, .systemLarge])
+        .supportedFamilies(PocketWidget.todayTomorrow.families)
     }
 }
 
@@ -134,9 +134,9 @@ struct WeekTimetableWidget: Widget {
         StaticConfiguration(kind: TimetableWidgetKind.week, provider: TimetableWidgetTimelineProvider()) { entry in
             WeekTimetableWidgetView(entry: entry)
         }
-        .configurationDisplayName("本周课表")
+        .configurationDisplayName(PocketWidget.week.title)
         .description("查看周日至周六本周七天课程概览。")
-        .supportedFamilies([.systemLarge, .systemExtraLarge])
+        .supportedFamilies(PocketWidget.week.families)
     }
 }
 

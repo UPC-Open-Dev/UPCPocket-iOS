@@ -8,6 +8,7 @@ struct SettingsView: View {
     let timetable: TimetableModel
     let classrooms: ClassroomModel
     let openAccount: () -> Void
+    let syncWidgetSnapshots: () async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult]
     @State private var confirmSignOut = false
 
     private var appVersionSummary: String {
@@ -86,6 +87,15 @@ struct SettingsView: View {
 
                         NavigationLink { AppearanceSettingsView() } label: {
                             settingsRow("外观", subtitle: appearance.summaryText, icon: "paintpalette", color: appearance.resolvedAccentColor)
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider()
+
+                        NavigationLink {
+                            WidgetSettingsView(syncSnapshots: syncWidgetSnapshots)
+                        } label: {
+                            settingsRow("桌面与锁屏小组件", subtitle: "添加方法与同步状态", icon: "square.grid.2x2", color: .indigo)
                         }
                         .buttonStyle(.plain)
 

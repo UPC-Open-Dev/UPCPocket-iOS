@@ -187,9 +187,13 @@ struct TimetableView: View {
                         Button { editor = PlannerEditorState(item: item, day: day) } label: {
                             HStack {
                                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                                Text(item.title).strikethrough(item.isCompleted)
+                                VStack(alignment: .leading) {
+                                    Text(item.title).strikethrough(item.isCompleted)
+                                    if let time = item.scheduleLabel(on: day) {
+                                        Text(time).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                                 Spacer()
-                                if let date = item.scheduledAt { Text(CampusClock.clockLabel(date)) }
                             }
                         }.buttonStyle(.plain)
                     }

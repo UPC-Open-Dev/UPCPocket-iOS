@@ -69,7 +69,9 @@ struct FocusView: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
-                    .onChange(of: context.date) { _, now in model.reconcile(now: now) }
+                    .onChange(of: context.date) { _, now in
+                        if scenePhase == .active { model.reconcile(now: now) }
+                    }
                 }
                 PocketCard {
                     PlannerAgenda(model: model, day: CampusClock.day(.now)) { showTodos = true }

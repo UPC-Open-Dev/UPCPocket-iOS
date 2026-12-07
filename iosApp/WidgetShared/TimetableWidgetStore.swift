@@ -2,10 +2,11 @@ import Foundation
 import WidgetKit
 
 final class TimetableWidgetStore {
+    static let filename = "timetable-widget-v1.json"
     private let storage: WidgetSnapshotFileStore<TimetableWidgetPayload>
 
     init(fileURL: URL? = nil) {
-        self.storage = WidgetSnapshotFileStore(filename: "timetable-widget-v1.json", fileURL: fileURL)
+        self.storage = WidgetSnapshotFileStore(filename: Self.filename, fileURL: fileURL)
     }
 
     var isContainerAvailable: Bool {
@@ -33,7 +34,7 @@ final class TimetableWidgetStore {
     }
 
     static func defaultFileURL(fileManager: FileManager = .default) -> URL? {
-        WidgetContainerPaths.snapshotFileURL(filename: "timetable-widget-v1.json", fileManager: fileManager)
+        WidgetContainerPaths.snapshotFileURL(filename: filename, fileManager: fileManager)
     }
 
     static func appGroupContainerURL(fileManager: FileManager = .default) -> URL? {

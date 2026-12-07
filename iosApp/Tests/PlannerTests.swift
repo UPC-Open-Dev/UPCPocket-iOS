@@ -150,6 +150,61 @@ final class PlannerTests: XCTestCase {
         model.toggleItem(model.allItems[1].id)
         XCTAssertEqual(model.overdueItems(before: "2025-09-02").map(\.title), ["应保留"])
     }
+
+    func testShanghaiScheduleOverlapsEveryCoveredDayAndExcludesEndMidnight() throws {
+        let store = defaults()
+        let model = LocalPlanner(defaults: store)
+        let start = CampusClock.date("2025-12-31")!.addingTimeInterval(22 * 3_600)
+        let end = CampusClock.date("2026-01-03")!
+        let id = try XCTUnwrap(model.saveItem(title: "跨年值班", scheduledAt: start, scheduledEndAt: end))
+        let midnight = try XCTUnwrap(model.saveItem(title: "零点事项", scheduledAt: end))
+        let restored = LocalPlanner(defaults: store)
+
+        XCTAssertTrue(restored.items(on: "2025-12-30").isEmpty)
+        for day in ["2025-12-31", "2026-01-01", "2026-01-02"] {
+            let items = restored.items(on: day)
+            XCTAssertEqual(items.map(\.id), [id])
+            XCTAssertEqual(items.first?.scheduleLabel(on: day), "2025-12-31 22:00 – 2026-01-03 00:00")
+        }
+        XCTAssertEqual(restored.items(on: "2026-01-03").map(\.id), [midnight])
+        XCTAssertTrue(restored.overdueItems(before: "2026-01-02").isEmpty)
+        XCTAssertEqual(restored.overdueItems(before: "2026-01-03").map(\.id), [id])
+
+        let homeRows = HomeAgendaRow.sorted(courses: [], items: restored.items(on: "2026-01-01"),
+                                            day: "2026-01-01", time: { _ in nil })
+        XCTAssertEqual(homeRows.map(\.minute), [0])
+    }
+
+    func testLegacyPointScheduleAndTodoFieldsSurviveReadingAndSaving() throws {
+        let store = defaults()
+        let date = CampusClock.date("2026-01-02")!.addingTimeInterval(8 * 3_600)
+        let legacy = """
+        {"items":[{"id":"11111111-1111-1111-1111-111111111111","title":"旧日程","isCompleted":false,
+        "scheduledAt":\(date.timeIntervalSinceReferenceDate),"reminderAt":\(date.timeIntervalSinceReferenceDate + 30),
+        "todo":{"dueAt":\(date.timeIntervalSinceReferenceDate + 60),"importance":"high"}}],
+        "records":[],"todoSortMode":"manual","manualOrder":["11111111-1111-1111-1111-111111111111"]}
+        """
+        let data = Data(legacy.utf8)
+        store.set(data, forKey: "localPlanner.v1")
+        let model = LocalPlanner(defaults: store)
+        XCTAssertNil(model.storageIssue)
+        XCTAssertEqual(store.data(forKey: "localPlanner.v1"), data)
+        let item = try XCTUnwrap(model.items(on: "2026-01-02").first)
+        XCTAssertNil(item.scheduledEndAt)
+        XCTAssertEqual(item.scheduleLabel(on: "2026-01-02"), "08:00")
+        XCTAssertTrue(model.items(on: "2026-01-03").isEmpty)
+
+        XCTAssertNil(model.saveItem(id: item.id, title: "无效", scheduledAt: date, scheduledEndAt: date))
+        XCTAssertNil(model.saveItem(id: item.id, title: "无效", scheduledAt: nil, scheduledEndAt: date))
+        XCTAssertEqual(store.data(forKey: "localPlanner.v1"), data)
+        XCTAssertNotNil(model.saveItem(title: "新日程", scheduledAt: date, scheduledEndAt: date.addingTimeInterval(60)))
+        let restored = LocalPlanner(defaults: store)
+        XCTAssertEqual(restored.todoSortMode, .manual)
+        XCTAssertEqual(restored.todoItems(completed: false).first, item)
+        XCTAssertEqual(item.reminderAt, date.addingTimeInterval(30))
+        XCTAssertEqual(item.todo, .init(dueAt: date.addingTimeInterval(60), importance: .high))
+    }
+
     func testFocusTagsSnapshotsAndManualDaysPersist() throws {
         let store = defaults()
         let now = ISO8601DateFormatter().date(from: "2025-09-01T16:30:00Z")!

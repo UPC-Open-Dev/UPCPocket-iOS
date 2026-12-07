@@ -1,5 +1,18 @@
 import Foundation
 
+enum WidgetSnapshotWriteResult: Equatable {
+    case written, unchanged, deferred, failed
+
+    var label: String {
+        switch self {
+        case .written: "已请求刷新"
+        case .unchanged: "快照已是最新"
+        case .deferred: "数据正在切换或读取，请稍后重试"
+        case .failed: "写入失败，请检查 App Group 或重试"
+        }
+    }
+}
+
 @MainActor
 private enum CompanionWidgetPublishHelper {
     static func publish<Payload: VersionedWidgetPayload>(
@@ -9,24 +22,25 @@ private enum CompanionWidgetPublishHelper {
         contentEquals: (Payload, Payload?) -> Bool,
         itemCount: Int,
         diagnostics: DiagnosticSettingsModel?,
+        force: Bool,
         reloadWidgets: () -> Void
-    ) {
-        let existing = lastSyncedContent ?? store.load()
-        if contentEquals(payload, existing) {
+    ) -> WidgetSnapshotWriteResult {
+        if !force, let existing = lastSyncedContent ?? store.load(), contentEquals(payload, existing) {
             lastSyncedContent = existing
-            return
+            return .unchanged
         }
         let saved = store.save(payload)
         lastSyncedContent = saved ? payload : nil
         diagnostics?.record(
             module: .widget,
             action: .widgetSync,
-            result: saved ? .ok : .skipped,
+            result: saved ? .ok : (store.isContainerAvailable ? .fail : .skipped),
             itemCount: itemCount
         )
         if saved {
             reloadWidgets()
         }
+        return saved ? .written : .failed
     }
 }
 
@@ -49,31 +63,32 @@ final class CardBalanceWidgetBridge {
         self.diagnostics = diagnostics
     }
 
+    @discardableResult
     func sync(
         cardBalance: CardBalanceModel,
         account: SchoolAccountModel,
-        now: Date = .now
-    ) {
+        now: Date = .now,
+        force: Bool = false
+    ) -> WidgetSnapshotWriteResult {
         if cleanupPending {
-            guard fileStore.clear() else { return }
+            guard fileStore.clear() else { return .failed }
             cleanupPending = false
         }
 
         if account.isChanging || cardBalance.busy {
             let cleaning = buildCleaningPayload(now: now)
-            publish(cleaning)
-            return
+            return publish(cleaning, force: force)
         }
 
         if cardBalance.gate == .loading {
-            return
+            return .deferred
         }
         if cardBalance.gate == .ready && !cardBalance.hasSettledCache && cardBalance.snapshot == nil {
-            return
+            return .deferred
         }
 
         let payload = buildPayload(cardBalance: cardBalance, now: now)
-        publish(payload)
+        return publish(payload, force: force)
     }
 
     @discardableResult
@@ -167,7 +182,8 @@ final class CardBalanceWidgetBridge {
         )
     }
 
-    private func publish(_ payload: CardBalanceWidgetPayload) {
+    @discardableResult
+    private func publish(_ payload: CardBalanceWidgetPayload, force: Bool = false) -> WidgetSnapshotWriteResult {
         CompanionWidgetPublishHelper.publish(
             payload,
             store: fileStore,
@@ -175,6 +191,7 @@ final class CardBalanceWidgetBridge {
             contentEquals: { $0.contentEquals($1) },
             itemCount: payload.recentTotalsCents.count,
             diagnostics: diagnostics,
+            force: force,
             reloadWidgets: reloadWidgets
         )
     }
@@ -197,16 +214,18 @@ final class PowerWidgetBridge {
         self.diagnostics = diagnostics
     }
 
-    func sync(power: PowerModel, now: Date = .now) {
-        guard power.hasRestored else { return }
+    @discardableResult
+    func sync(power: PowerModel, now: Date = .now, force: Bool = false) -> WidgetSnapshotWriteResult {
+        guard power.hasRestored else { return .deferred }
         let payload = buildPayload(entry: power.entry, now: now)
-        CompanionWidgetPublishHelper.publish(
+        return CompanionWidgetPublishHelper.publish(
             payload,
             store: fileStore,
             lastSyncedContent: &lastSyncedContent,
             contentEquals: { $0.contentEquals($1) },
             itemCount: payload.status == .ready ? 1 : 0,
             diagnostics: diagnostics,
+            force: force,
             reloadWidgets: reloadWidgets
         )
     }
@@ -255,15 +274,17 @@ final class TodoWidgetBridge {
         self.diagnostics = diagnostics
     }
 
-    func sync(planner: LocalPlanner, now: Date = .now) {
+    @discardableResult
+    func sync(planner: LocalPlanner, now: Date = .now, force: Bool = false) -> WidgetSnapshotWriteResult {
         let payload = buildPayload(planner: planner, now: now)
-        CompanionWidgetPublishHelper.publish(
+        return CompanionWidgetPublishHelper.publish(
             payload,
             store: fileStore,
             lastSyncedContent: &lastSyncedContent,
             contentEquals: { $0.contentEquals($1) },
             itemCount: payload.tasks.count,
             diagnostics: diagnostics,
+            force: force,
             reloadWidgets: reloadWidgets
         )
     }

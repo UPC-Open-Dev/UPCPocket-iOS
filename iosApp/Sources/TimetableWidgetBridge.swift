@@ -30,26 +30,28 @@ final class TimetableWidgetBridge {
         self.diagnostics = diagnostics
     }
 
+    @discardableResult
     func sync(
         timetable: TimetableModel,
         imported: ImportedTimetableStore,
         account: SchoolAccountModel,
         showImported: Bool,
         palette: AppearancePalette,
-        now: Date = .now
-    ) async {
+        now: Date = .now,
+        force: Bool = false
+    ) async -> WidgetSnapshotWriteResult {
         // Skip transient startup states before restore() settles cache index.
         if !showImported && !account.isChanging {
             if case .idle = timetable.index, timetable.session == .signedOut {
-                return
+                return .deferred
             }
             if timetable.index.isLoading {
-                return
+                return .deferred
             }
         }
 
         if !showImported && cleanupPending {
-            guard store.clear() else { return }
+            guard store.clear() else { return .failed }
             cleanupPending = false
         }
 
@@ -74,9 +76,9 @@ final class TimetableWidgetBridge {
             now: now
         )
         guard isCurrent(snapshot, account: account, timetable: timetable, imported: imported, showImported: showImported, palette: palette) else {
-            return
+            return .deferred
         }
-        publish(payload)
+        return publish(payload, force: force)
     }
 
     @discardableResult
@@ -254,23 +256,24 @@ final class TimetableWidgetBridge {
             (!cleanupPending || showImported)
     }
 
-    private func publish(_ payload: TimetableWidgetPayload) {
-        let existing = lastSyncedContent ?? store.load()
-        if payload.contentEquals(existing) {
+    @discardableResult
+    private func publish(_ payload: TimetableWidgetPayload, force: Bool = false) -> WidgetSnapshotWriteResult {
+        if !force, let existing = lastSyncedContent ?? store.load(), payload.contentEquals(existing) {
             lastSyncedContent = existing
-            return
+            return .unchanged
         }
         let saved = store.save(payload)
         lastSyncedContent = saved ? payload : nil
         diagnostics?.record(
             module: .widget,
             action: .widgetSync,
-            result: saved ? .ok : .skipped,
+            result: saved ? .ok : (store.isContainerAvailable ? .fail : .skipped),
             itemCount: payload.days.count
         )
         if saved {
             reloadWidgets()
         }
+        return saved ? .written : .failed
     }
 
     private static func mapCourse(_ course: CourseMeeting, time: BellTime?) -> TimetableWidgetCourse {

@@ -1,5 +1,9 @@
 import Foundation
 
+extension Notification.Name {
+    static let widgetSnapshotsChanged = Self("UPCPocket.widgetSnapshotsChanged")
+}
+
 enum WidgetContainerPaths {
     static let widgetDirectoryName = "UPCPocketWidget"
 
@@ -40,6 +44,10 @@ protocol VersionedWidgetPayload: Codable, Equatable, Sendable {
     var schemaVersion: Int { get }
 }
 
+enum WidgetSnapshotRead<Payload> {
+    case unavailable, missing, unreadable, available(Payload)
+}
+
 final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload> {
     static var maxBytes: Int { 2 * 1024 * 1024 }
 
@@ -49,28 +57,37 @@ final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload> {
         self.fileURL = fileURL ?? WidgetContainerPaths.snapshotFileURL(filename: filename, fileManager: fileManager)
     }
 
+    init(fileURL: URL?) {
+        self.fileURL = fileURL
+    }
+
     var isContainerAvailable: Bool {
         fileURL != nil
     }
 
     func load() -> Payload? {
-        guard let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else {
-            return nil
-        }
+        guard case .available(let payload) = inspect() else { return nil }
+        return payload
+    }
+
+    func inspect() -> WidgetSnapshotRead<Payload> {
+        guard let fileURL else { return .unavailable }
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
             if let fileSize = attributes[.size] as? NSNumber, fileSize.intValue > Self.maxBytes {
-                return nil
+                return .unreadable
             }
             let data = try Data(contentsOf: fileURL)
-            guard data.count <= Self.maxBytes else { return nil }
+            guard data.count <= Self.maxBytes else { return .unreadable }
             let payload = try JSONDecoder().decode(Payload.self, from: data)
             guard payload.schemaVersion == Payload.currentSchemaVersion else {
-                return nil
+                return .unreadable
             }
-            return payload
+            return .available(payload)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return .missing
         } catch {
-            return nil
+            return .unreadable
         }
     }
 
@@ -96,6 +113,7 @@ final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload> {
             var fileValues = URLResourceValues()
             fileValues.isExcludedFromBackup = true
             try? targetURL.setResourceValues(fileValues)
+            NotificationCenter.default.post(name: .widgetSnapshotsChanged, object: nil)
             return true
         } catch {
             return false
@@ -109,6 +127,7 @@ final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload> {
         }
         do {
             try FileManager.default.removeItem(at: fileURL)
+            NotificationCenter.default.post(name: .widgetSnapshotsChanged, object: nil)
             return true
         } catch {
             return false

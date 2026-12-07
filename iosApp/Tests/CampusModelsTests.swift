@@ -34,7 +34,8 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(HomeDateWindow.days(containing: "2026-12-07").first, "2026-12-07")
         let course = CourseMeeting(id: "a", name: "课程", day: "2026-12-02", firstPeriod: 1, lastPeriod: 1, location: nil, teacher: nil, weeks: "")
         let item = PlannerItem(title: "日程", scheduledAt: instant("2026-12-02T02:00:00Z"))
-        let rows = HomeAgendaRow.sorted(courses: [course], items: [item], time: { _ in BellTime(startsAt: "09:00", endsAt: "09:50") })
+        let rows = HomeAgendaRow.sorted(courses: [course], items: [item], day: "2026-12-02",
+                                        time: { _ in BellTime(startsAt: "09:00", endsAt: "09:50") })
         XCTAssertEqual(rows.map(\.id), ["course-a", "item-\(item.id)"])
         XCTAssertTrue(HomeDateWindow.days(containing: "bad").isEmpty)
     }
