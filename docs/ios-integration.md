@@ -51,9 +51,9 @@ flowchart LR
 
 ## 学校账号
 
-设置首项显示「学校账号」及保存状态。课表右上角的账号按钮和初次使用时的「设置学校账号」打开同一页面。Swift 宿主用单条、禁止同步的 Keychain 项保存账密，设备解锁时可读。「已保存」表示已写入钥匙串。已保存账号可将账号留空，只填写并确认新密码。需要校方认证时，由业务页面开启自己的登录尝试。 [Apple 钥匙串访问级别](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly)
+设置首项显示「学校账号」及保存状态。课表右上角的账号按钮和初次使用时的「设置学校账号」打开同一页面。Swift 宿主用单条、禁止同步的 Keychain 项保存账密，设备解锁时可读；登录名与密码在写入前统一校验格式（账号 1–128 字符且不含空白与控制字符，密码 1–512 字符且不含空字符）。「已保存」表示已写入钥匙串。已保存账号可将账号留空，只填写并确认新密码。需要校方认证时，由业务页面开启自己的登录尝试。 [Apple 钥匙串访问级别](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly)
 
-首次保存、改密、换号和删除先关闭课表会话并清除校园课表缓存。课表索引没有可核对的学号，手机端无法证明已有缓存属于将要保存的账号。清理失败时保留原账号，隐藏旧缓存。可在账号页或课表会话设置重试清理，启动时也会继续处理。单独退出课表会话后仍可使用已保存账号。导入课表及本机日程继续可用。 [账号状态](../iosApp/Sources/SchoolAccountModel.swift)
+首次保存、改密、换号和删除前，宿主会先在 `Library/Application Support/UPCPocketAccount/cleanup-pending.v1`（排除备份、`CompleteUntilFirstUserAuthentication`）落盘待清理标记，再关闭课表会话并触发 [AccountCleanupCoordinator](../iosApp/Sources/AccountCleanupCoordinator.swift) 清理校园卡余额、成绩快照、培养方案目标、桌面组件与本机诊断等个人缓存；全部清理成功后移除标记并提交钥匙串变更。若清理中途被故障或杀进程打断，重启或回到前台后会继续阻止个人凭据读取与授权令牌签发，直到启动/前台自动恢复或账号页手动重试完成清理。单独退出课表会话后仍可使用已保存账号。导入课表及本机日程继续可用。 [账号状态](../iosApp/Sources/SchoolAccountModel.swift)
 
 ## 课表登录
 
@@ -234,7 +234,7 @@ XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `
 
 ## 本机日程与专注
 
-- `LocalPlanner` 使用原有 `localPlanner.v1` JSON。已有 `scheduledAt` 仍表示一个本机排期时间点，可选的 `scheduledEndAt` 表示结束。旧数据直接读取，原事项 ID、完成状态、待办截止、排序、提醒和专注记录随快照保留。时段按上海时间录入和显示，结束必须晚于开始。 [本机模型](../iosApp/Sources/PlannerModel.swift)
+- `LocalPlanner` 默认以原子 JSON 写入 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`（开启 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`，并在升级后首次读取时从旧版 `UserDefaults` `localPlanner.v1` 迁移并移除旧键）。已有 `scheduledAt` 仍表示一个本机排期时间点，可选的 `scheduledEndAt` 表示结束。旧数据直接读取，原事项 ID、完成状态、待办截止、排序、提醒和专注记录随快照保留。时段按上海时间录入和显示，结束必须晚于开始。 [本机模型](../iosApp/Sources/PlannerModel.swift)
 - 首页当天安排和周日期标记、课表个人日程和日程待办按所选上海日期读取。时段和日窗口均用半开区间，开始早于日窗口结束且结束晚于日窗口开始时显示，结束于 00:00 的时段在其结束日不显示。跨日列表显示两端日期和时间，首页将延续到当天的日程排在当天开始处。待办截止排序和一次性提醒独立使用各自字段。 [日程编辑与列表](../iosApp/Sources/PlannerAgenda.swift)
 - 番茄钟持久化截止时间或暂停余量，恢复前台时以原截止时间归档专注记录。开始和继续可请求系统通知权限，运行中延长或切换阶段会更新一次性请求。暂停、结束、取消和完成只清理 `upcpocket.focus.phase-complete` 的待触发请求；重新启动时可恢复仍有效的请求。系统拒绝授权、通知队列已满或调度失败时，计时和记录照常。番茄钟与待办共用通知系统配额，已有待办请求会保留。 [番茄钟通知](../iosApp/Sources/FocusNotifications.swift) · [待办提醒](../iosApp/Sources/TaskReminders.swift) · [Apple 本地通知](https://developer.apple.com/documentation/UserNotifications/scheduling-a-notification-locally-from-your-app)
 
@@ -242,7 +242,7 @@ XcodeGen 将 `CampusMapResources/` 加入 App bundle。SwiftUI 加载其中的 `
 
 iOS 将课表索引和成功周以版本化 JSON 原子写入应用的 `Library/Caches/UPCPocketKit`。缓存可能由系统清理。Cookie 只存在进程内。用户可以在校方页面输入密码，或将学校账号保存在本机钥匙串，由课表同步按需使用。结束进程后可离线读取已缓存课表。原版课表接口缺少用户标识，每次新会话成功时用新索引替换旧快照。JVM 默认使用内存缓存，磁盘缓存测试复用 iOS 使用的共享文件实现。 [Apple 文件目录约定](https://developer.apple.com/documentation/foundation/using-the-file-system-effectively)
 
-SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图偏好、个人日程和专注记录。`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
+SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图偏好、导入课表、个人日程和专注记录：导入课表存放在 `Library/Application Support/ImportedTimetableV3/`，个人日程/待办与专注快照明文存储在 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`，两者均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`；`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [导入课表存储](../iosApp/Sources/ImportedTimetableStore.swift) · [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
 
 ## 桌面与锁屏小组件
 

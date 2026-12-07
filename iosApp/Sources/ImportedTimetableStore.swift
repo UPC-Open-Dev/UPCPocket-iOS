@@ -106,13 +106,28 @@ enum V3TimetableFile {
         let issue: String?
     }
 
+    nonisolated private static func protectAndExcludeFromBackup(_ url: URL, isDirectory: Bool) {
+        if !isDirectory {
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: url.path
+            )
+        }
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
+    }
+
     nonisolated private static func readImportedFiles(directory: URL?) -> LoadedImportedFiles {
         var entries: [(date: Date, parsed: ImportedTimetable)] = []
         var issue: String?
         if let directory, FileManager.default.fileExists(atPath: directory.path) {
+            protectAndExcludeFromBackup(directory, isDirectory: true)
             do {
                 let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
                 for file in files where file.pathExtension == "json" {
+                    protectAndExcludeFromBackup(file, isDirectory: false)
                     do {
                         let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast
                         let raw = try String(contentsOf: file, encoding: .utf8)
@@ -165,12 +180,15 @@ enum V3TimetableFile {
         // Hash identifiers so values from a document cannot become path components.
         let key = SHA256.hash(data: Data("\(preview.year.count):\(preview.year)\(preview.term)".utf8))
             .map { String(format: "%02x", $0) }.joined()
+        let destination = directory.appendingPathComponent(key).appendingPathExtension("json")
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            Self.protectAndExcludeFromBackup(directory, isDirectory: true)
             try Data(preview.raw.utf8).write(
-                to: directory.appendingPathComponent(key).appendingPathExtension("json"),
+                to: destination,
                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
             )
+            Self.protectAndExcludeFromBackup(destination, isDirectory: false)
         } catch { throw V3TimetableFile.Issue.storage }
         // Recheck every file: saving one term cannot repair another damaged file.
         restore(day: day)

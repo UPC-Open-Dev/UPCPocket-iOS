@@ -212,6 +212,9 @@ struct CampusRootView: View {
         .tint(appearance.resolvedAccentColor)
         .task {
             schoolAccount.restore()
+            if schoolAccount.cleanupRequired {
+                _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
+            }
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
             async let restoreTimetable: Void = timetable.restore()
@@ -266,6 +269,11 @@ struct CampusRootView: View {
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             syncTodoWidget()
             Task {
+                if schoolAccount.cleanupRequired {
+                    _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
+                    grades.restore(account: schoolAccount)
+                    curriculumTarget.restore(account: schoolAccount)
+                }
                 await cardBalance.restore(account: schoolAccount)
                 syncCardWidget()
                 await power.restore()

@@ -18,11 +18,13 @@ struct SchoolAccountView: View {
     @State private var draftRevision: Int?
     @State private var confirmationRevision: Int?
     @State private var fieldError: Field?
+    @State private var usernameError = ""
+    @State private var passwordError = ""
     @State private var confirmationError = ""
     @FocusState private var focusedField: Field?
     private enum Field: Hashable { case username, password, confirmation }
     private var isBusy: Bool { submitting || account.isChanging || retryingCleanup || timetable.session == .clearing }
-    private var canChangeAccount: Bool { !isBusy && timetable.session != .cleanupRequired }
+    private var canChangeAccount: Bool { !isBusy && !account.cleanupRequired && timetable.session != .cleanupRequired }
 
     var body: some View {
         PageScroll(maxWidth: 650) {
@@ -49,7 +51,20 @@ struct SchoolAccountView: View {
                                 confirmCorrupted = true
                             }.disabled(!canChangeAccount)
                         }
-                        if timetable.session == .cleanupRequired {
+                        if account.cleanupRequired {
+                            Button("重试清除账号缓存") {
+                                guard !isBusy else { return }
+                                retryingCleanup = true
+                                cleanupFeedback = nil
+                                focusedField = nil
+                                Task {
+                                    defer { retryingCleanup = false }
+                                    let recovered = await account.recoverPendingCleanup(timetable: timetable)
+                                    cleanupFailed = !recovered
+                                    cleanupFeedback = recovered ? "账号缓存已清除，可继续操作。" : "账号缓存清除失败，请重试。"
+                                }
+                            }.disabled(isBusy)
+                        } else if timetable.session == .cleanupRequired {
                             Button("重试清除课表缓存") {
                                 guard !isBusy else { return }
                                 retryingCleanup = true
@@ -88,12 +103,12 @@ struct SchoolAccountView: View {
                             .focused($focusedField, equals: .username)
                             .submitLabel(.next).onSubmit { focusedField = .password }
                             .disabled(isBusy)
-                        if fieldError == .username { fieldErrorText("请填写学校账号。") }
+                        if fieldError == .username { fieldErrorText(usernameError) }
                         VStack {
                             SecureField(account.hasSavedAccount ? "新密码" : "密码", text: $password).focused($focusedField, equals: .password)
                                 .textFieldStyle(.roundedBorder)
                                 .submitLabel(.next).onSubmit { focusedField = .confirmation }
-                            if fieldError == .password { fieldErrorText("请填写密码。") }
+                            if fieldError == .password { fieldErrorText(passwordError) }
                             SecureField("确认密码", text: $confirmation).focused($focusedField, equals: .confirmation)
                                 .textFieldStyle(.roundedBorder)
                                 .submitLabel(.done).onSubmit { submit() }
@@ -187,10 +202,26 @@ struct SchoolAccountView: View {
         let revision = draftRevision ?? account.revision
         fieldError = nil
         message = nil
-        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !account.hasSavedAccount {
+        let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedUsername.isEmpty && !account.hasSavedAccount {
+            usernameError = "请填写学校账号。"
             fieldError = .username; focusedField = .username; return
         }
-        if password.isEmpty { fieldError = .password; focusedField = .password; return }
+        if !trimmedUsername.isEmpty && SchoolAccountModel.normalizeAccountUsername(username) == nil {
+            usernameError = "账号格式不正确（1–128 个字符，不含空白或控制字符）。"
+            fieldError = .username; focusedField = .username; return
+        }
+        if password.isEmpty {
+            passwordError = "请填写密码。"
+            fieldError = .password; focusedField = .password; return
+        }
+        if !SchoolAccountModel.isValidPassword(password) {
+            clearSecureFields()
+            passwordError = "密码长度为 1–512 个字符，且不能包含空字符。"
+            fieldError = .password
+            focusedField = .password
+            return
+        }
         if confirmation.isEmpty {
             confirmationError = "请确认密码。"; fieldError = .confirmation; focusedField = .confirmation; return
         }
@@ -250,10 +281,12 @@ struct SchoolAccountView: View {
     private func description(_ error: Error) -> String {
         switch error {
         case SchoolAccountError.invalid: "请填写账号和密码。"
+        case SchoolAccountError.invalidAccount: "账号格式不正确（1–128 个字符，不含空白或控制字符）；账号未更改。"
+        case SchoolAccountError.invalidPassword: "密码长度为 1–512 个字符，且不能包含空字符；账号未更改。"
         case SchoolAccountError.mismatch: "两次输入的密码不一致。"
         case SchoolAccountError.accountChanged: "学校账号已更改，请重新输入或重新确认；账号未更改。"
         case SchoolAccountError.busy: "课表登录或账号操作进行中，请先关闭登录流程后重试；账号未更改。"
-        case SchoolAccountError.cleanup: "课表缓存清除失败，请重试清除后再更改账号；账号未更改。"
+        case SchoolAccountError.cleanup: "账号缓存清除失败，请重试清除后再更改账号；账号未更改。"
         case SchoolAccountError.keychain(let failure): "\(failure.message) 账号未更改。"
         default: "钥匙串读取或保存失败，请重试；账号未更改。"
         }

@@ -120,6 +120,7 @@ struct ReminderReopenFailure: Identifiable {
 @MainActor @Observable final class LocalPlanner {
     private let defaults: UserDefaults
     private let key: String
+    private let storageURL: URL?
     private let focusNotifications: FocusNotifications?
     private(set) var allItems: [PlannerItem]
     private(set) var records: [FocusRecord]
@@ -134,13 +135,44 @@ struct ReminderReopenFailure: Identifiable {
     private var reminderAttempts: [UUID: UUID] = [:]
     private(set) var reminderFailures: [ReminderReopenFailure] = []
 
-    init(defaults: UserDefaults = .standard, key: String = "localPlanner.v1", now: Date = .now,
-         focusNotifications: FocusNotifications? = nil) {
+    init(defaults: UserDefaults = .standard, key: String = "localPlanner.v1", storageURL: URL? = nil,
+         now: Date = .now, focusNotifications: FocusNotifications? = nil) {
         self.defaults = defaults
         self.key = key
+        let resolvedStorageURL = storageURL ?? (defaults === UserDefaults.standard
+            ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("UPCPocketPlanner", isDirectory: true)
+                .appendingPathComponent("local-planner-v1.json", isDirectory: false)
+            : nil)
+        self.storageURL = resolvedStorageURL
         self.focusNotifications = focusNotifications
         var snapshot = PlannerSnapshot()
-        if let data = defaults.data(forKey: key) {
+        if let resolvedStorageURL {
+            let parent = resolvedStorageURL.deletingLastPathComponent()
+            if FileManager.default.fileExists(atPath: resolvedStorageURL.path) {
+                Self.excludeFromBackup(parent)
+                Self.protectFileAndExcludeFromBackup(resolvedStorageURL)
+                if let data = try? Data(contentsOf: resolvedStorageURL),
+                   let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) {
+                    snapshot = decoded
+                    defaults.removeObject(forKey: key)
+                } else {
+                    storageIssue = "本机数据无法读取，暂时不能修改。"
+                }
+            } else if let legacyData = defaults.data(forKey: key) {
+                if let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: legacyData) {
+                    snapshot = decoded
+                    do {
+                        try Self.writeProtectedSnapshot(legacyData, to: resolvedStorageURL)
+                        defaults.removeObject(forKey: key)
+                    } catch {
+                        storageIssue = "本机数据无法保存，请重新打开应用后重试。"
+                    }
+                } else {
+                    storageIssue = "本机数据无法读取，暂时不能修改。"
+                }
+            }
+        } else if let data = defaults.data(forKey: key) {
             if let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) {
                 snapshot = decoded
             } else {
@@ -500,10 +532,37 @@ struct ReminderReopenFailure: Identifiable {
         guard storageIssue == nil else { return }
         do {
             let data = try JSONEncoder().encode(PlannerSnapshot(items: allItems, records: records, timer: timer, tags: tags, selectedTagID: selectedTagID, todoSortMode: todoSortMode, manualOrder: manualOrder))
-            defaults.set(data, forKey: key)
+            if let storageURL {
+                try Self.writeProtectedSnapshot(data, to: storageURL)
+            } else {
+                defaults.set(data, forKey: key)
+            }
         } catch {
             storageIssue = "本机数据无法保存，请重新打开应用后重试。"
         }
         revision &+= 1
+    }
+
+    private static func writeProtectedSnapshot(_ data: Data, to fileURL: URL) throws {
+        let dir = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        excludeFromBackup(dir)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        excludeFromBackup(fileURL)
+    }
+
+    private static func protectFileAndExcludeFromBackup(_ fileURL: URL) {
+        try? FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+            ofItemAtPath: fileURL.path
+        )
+        excludeFromBackup(fileURL)
+    }
+
+    private static func excludeFromBackup(_ url: URL) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
     }
 }

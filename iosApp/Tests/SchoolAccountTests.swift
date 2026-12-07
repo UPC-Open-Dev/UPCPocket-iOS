@@ -408,6 +408,86 @@ import Security
         XCTAssertFalse(account.hasSavedAccount)
         XCTAssertEqual(timetable.session, .signedOut)
     }
+
+    func testAccountAndPasswordFormatValidationMatchesAndroid() async throws {
+        let vault = MemoryAccountVault()
+        let service = AccountTimetableService()
+        let account = SchoolAccountModel(vault: vault)
+        let timetable = TimetableModel(service: service, defaults: defaults())
+        account.restore()
+
+        for badUser in ["bad user", "bad\nuser", "bad\u{0007}user", String(repeating: "a", count: 129)] {
+            do {
+                try await account.save(username: badUser, password: "secret", confirmation: "secret", timetable: timetable)
+                XCTFail("Expected invalidAccount for \(badUser.count)")
+            } catch SchoolAccountError.invalidAccount {}
+        }
+        for badPassword in ["pass\u{0000}word", String(repeating: "p", count: 513)] {
+            do {
+                try await account.save(username: "20240001", password: badPassword, confirmation: badPassword, timetable: timetable)
+                XCTFail("Expected invalidPassword")
+            } catch SchoolAccountError.invalidPassword {}
+        }
+        XCTAssertEqual(vault.writeCount, 0)
+        XCTAssertEqual(service.signOutCount, 0)
+
+        let maxUser = String(repeating: "u", count: 128)
+        let maxPass = "  " + String(repeating: "p", count: 510)
+        try await account.save(username: maxUser, password: maxPass, confirmation: maxPass, timetable: timetable)
+        XCTAssertEqual(try account.credentialForLogin()?.username, maxUser)
+        XCTAssertEqual(try account.credentialForLogin()?.password, maxPass)
+    }
+
+    func testPendingCleanupPersistsAcrossRestartBlocksReadsAndRecovers() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("account-cleanup-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let cleanupFile = tempDir.appendingPathComponent("cleanup-pending.v1")
+
+        let vault = MemoryAccountVault()
+        let sharedDefaults = defaults()
+        let service = AccountTimetableService()
+        let timetable = TimetableModel(service: service, defaults: sharedDefaults)
+        let account = SchoolAccountModel(vault: vault, cleanupStore: FileSchoolAccountCleanupStore(fileURL: cleanupFile))
+        account.restore()
+        try await account.save(username: "20240001", password: "old", confirmation: "old", timetable: timetable)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cleanupFile.path))
+
+        service.signOutResult = .failure(.storage)
+        do {
+            try await account.save(username: "20240002", password: "new", confirmation: "new", timetable: timetable)
+            XCTFail("Expected cleanup failure")
+        } catch SchoolAccountError.cleanup {}
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cleanupFile.path))
+        XCTAssertEqual(try tempDir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try cleanupFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        var cleanupCallbackCount = 0
+        let restartedTimetable = TimetableModel(service: service, defaults: sharedDefaults)
+        let restarted = SchoolAccountModel(vault: vault, cleanupStore: FileSchoolAccountCleanupStore(fileURL: cleanupFile))
+        restarted.onAccountCleanup = { cleanupCallbackCount += 1 }
+        restarted.restore()
+
+        XCTAssertTrue(restarted.cleanupRequired)
+        XCTAssertFalse(restarted.hasSavedAccount)
+        XCTAssertNil(restarted.authorizationToken())
+        XCTAssertThrowsError(try restarted.credentialForLogin())
+        XCTAssertThrowsError(try restarted.balanceAccount())
+        let stillFailed = await restarted.recoverPendingCleanup(timetable: restartedTimetable)
+        XCTAssertFalse(stillFailed)
+        XCTAssertTrue(restarted.cleanupRequired)
+
+        service.signOutResult = .success(())
+        let recovered = await restarted.recoverPendingCleanup(timetable: restartedTimetable)
+        XCTAssertTrue(recovered)
+        XCTAssertGreaterThanOrEqual(cleanupCallbackCount, 1)
+        XCTAssertFalse(restarted.cleanupRequired)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cleanupFile.path))
+        XCTAssertTrue(restarted.hasSavedAccount)
+        XCTAssertNotNil(restarted.authorizationToken())
+        XCTAssertEqual(try restarted.credentialForLogin()?.username, "20240001")
+    }
 }
 
 @MainActor private final class MemoryAccountVault: SchoolAccountVault {

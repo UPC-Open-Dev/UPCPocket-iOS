@@ -121,11 +121,14 @@ struct SettingsView: View {
         let summary: String = switch account.status {
         case .loading: "正在读取账号"
         case .missing: "未设置 · 保存账号和密码"
-        case .saved: "已保存 · \(account.maskedUsername ?? "***")"
+        case .saved: account.cleanupRequired ? "账号缓存待清理" : "已保存 · \(account.maskedUsername ?? "***")"
         case .corrupted: "账号数据损坏 · 请处理"
         case .unavailable: "无法读取 · 请重试"
         }
-        return timetable.session == .cleanupRequired ? "\(summary) · 课表缓存待清理" : summary
+        if account.cleanupRequired && account.status != .saved {
+            return "\(summary) · 账号缓存待清理"
+        }
+        return timetable.session == .cleanupRequired && !account.cleanupRequired ? "\(summary) · 课表缓存待清理" : summary
     }
 
     private func heading(_ title: String, icon: String, color: Color) -> some View {
