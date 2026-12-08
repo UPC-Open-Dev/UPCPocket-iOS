@@ -2,18 +2,14 @@ package com.upcpocket.shared.timetable
 
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.PocketFailure
-import com.upcpocket.shared.TIMETABLE_INDEX_FIXTURE
-import com.upcpocket.shared.TIMETABLE_WEEK_FIXTURE
+import com.upcpocket.shared.timetableCacheFixture
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.files.Path
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -26,9 +22,9 @@ class FileTimetableCacheTest {
         try {
             cache.clear()
             assertNull(cache.read())
-            val index = TimetableProtocol.index(Json.parseToJsonElement(TIMETABLE_INDEX_FIXTURE).jsonObject, 100)
-            val term = assertNotNull(index.currentTerm)
-            val week = TimetableProtocol.week(Json.parseToJsonElement(TIMETABLE_WEEK_FIXTURE).jsonObject, term, 1, 200)
+            val fixture = timetableCacheFixture()
+            val index = fixture.index
+            val week = fixture.weeks.single()
             val original = TimetableSnapshot(index, listOf(week))
             cache.replace(original)
             assertEquals(original, FileTimetableCache(path).read())

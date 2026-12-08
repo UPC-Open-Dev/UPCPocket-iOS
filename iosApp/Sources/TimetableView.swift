@@ -6,7 +6,6 @@ private enum TimetableLayout: String {
 
 struct TimetableView: View {
     @Environment(\.appearance) private var appearance
-    @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
     let imported: ImportedTimetableStore
@@ -23,7 +22,6 @@ struct TimetableView: View {
     @State private var showInfo = false
     @State private var importAction: TimetableImportAction?
     @State private var pendingImport: TimetableImportAction?
-    @State private var pendingWebLogin = false
     @AppStorage("timetable.showImported") private var showImported = false
 
     @AppStorage("timetable_display_mode") private var displayMode = "all"
@@ -47,9 +45,6 @@ struct TimetableView: View {
                 PageScroll {
                     VStack(spacing: 14) {
                         pageHeader
-                        if needsAccountSetup {
-                            content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
-                        }
                         Picker("显示范围", selection: $displayMode) {
                             Text("全部").tag("all")
                             Text("仅看课程").tag("courses")
@@ -58,16 +53,11 @@ struct TimetableView: View {
                         controls
                         if !useImported, let issue = model.notice {
                             issuePanel(issue)
-                            if model.session == .signedOut {
-                                Button("使用校方网页登录") { Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) } }
-                            }
                         }
                         if let issue = imported.loadIssue {
                             StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
                         }
-                        if !needsAccountSetup {
-                            content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
-                        }
+                        content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
                     }
                 }
             }
@@ -83,10 +73,6 @@ struct TimetableView: View {
         .sheet(isPresented: $showInfo, onDismiss: {
             importAction = pendingImport
             pendingImport = nil
-            if pendingWebLogin {
-                pendingWebLogin = false
-                Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) }
-            }
         }) {
             NavigationStack {
                 PageScroll(maxWidth: 600) {
@@ -94,9 +80,7 @@ struct TimetableView: View {
                         Text("课表按学校数据展示，变更请以学校通知为准。")
                         Text("可切换周网格和日列表；个人日程日期与教学周独立。")
                         Text("可导入 V3 JSON，导入前会校验并请求确认。")
-                        if !useImported && model.session == .signedOut {
-                            Button("使用校方网页登录") { pendingWebLogin = true; showInfo = false }
-                        }
+                        Text(PocketIssue.closedSource.detail)
                         Button("选择 V3 JSON 文件") { pendingImport = .file; showInfo = false }
                         Button("粘贴 V3 JSON") { pendingImport = .paste; showInfo = false }
                     }
@@ -147,17 +131,11 @@ struct TimetableView: View {
             Spacer(minLength: 0)
             CampusIconButton(icon: "info.circle", label: "课表说明") { showInfo = true }
             CampusIconButton(icon: "person.crop.circle", label: "学校账号", action: openAccount)
-            if !useImported && (model.isSyncing || model.session == .opening || model.session == .verifying) {
-                ProgressView().frame(width: 48, height: 48)
-                    .accessibilityLabel(model.isSyncing ? "正在同步所选周" : model.session.description)
-            } else {
-                CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : syncLabel) {
-                    if useImported { imported.restore() }
-                    else if needsAccountSetup { openAccount() }
-                    else { Task { await model.synchronize(account: account) } }
-                }
-                .disabled(!useImported && !canSync)
+            CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : "重读本机缓存") {
+                if useImported { imported.restore() }
+                else { Task { await model.reloadCache() } }
             }
+            .disabled(!useImported && !model.allowsWeekActions)
         }
     }
 
@@ -284,12 +262,6 @@ struct TimetableView: View {
         }
     }
 
-    private var syncLabel: String { "刷新课表" }
-
-    private var canSync: Bool {
-        model.allowsWeekActions && (model.session != .signedIn || model.selection != nil)
-    }
-
     private func termSelection(info: SchoolIndex, selected: WeekSelection) -> Binding<TermID> {
         Binding(get: { selected.term }, set: { id in
             guard id != selected.term, let term = info.term(id) else { return }
@@ -323,13 +295,6 @@ struct TimetableView: View {
             BusyPanel(title: "正在读取导入课表")
         } else if useImported && !imported.hasImportedTimetable {
             StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请重新导入或切换到校园课表。", icon: "tray")
-        } else if needsAccountSetup {
-            VStack(spacing: 12) {
-                StatePanel(title: "连接课表", detail: "保存学校账号后，返回课表并点右上角的刷新课表。", icon: "calendar.badge.plus", actionLabel: "设置学校账号", action: openAccount)
-                Button("使用校方网页登录") {
-                    Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) }
-                }.disabled(!canSync)
-            }
         } else {
             switch shownWeek {
             case .idle, .loading:
@@ -363,13 +328,6 @@ struct TimetableView: View {
 
     }
 
-    private var needsAccountSetup: Bool {
-        guard !useImported, account.status == .missing, model.session == .signedOut,
-              case .failed(.cacheMissing) = model.index,
-              case .failed(.cacheMissing) = model.week else { return false }
-        return true
-    }
-
     private func layoutChoice(width: CGFloat) -> Binding<TimetableLayout> {
         Binding(
             get: {
@@ -395,12 +353,9 @@ struct TimetableView: View {
             StatePanel(title: issue.title, detail: issue.detail, icon: "exclamationmark.circle", actionLabel: "重读本机缓存") {
                 Task { await model.reloadCache() }
             }
-        } else if issue != .loginInProgress && canSync {
-            StatePanel(title: issue.title, detail: issue.detail, icon: issue == .cacheMissing ? "tray" : "exclamationmark.circle",
-                       actionLabel: issue == .cacheMissing || issue == .authRequired ? syncLabel : "重试") {
-                if needsAccountSetup { openAccount() }
-                else { Task { await model.synchronize(account: account) } }
-            }
+        } else if issue == .cacheMissing && !useImported {
+            StatePanel(title: issue.title, detail: "请导入 V3 课表。校园课表在线同步已按安全要求闭源。", icon: "tray",
+                       actionLabel: "导入课表") { showInfo = true }
         } else {
             StatePanel(title: issue.title, detail: issue.detail, icon: "info.circle")
         }

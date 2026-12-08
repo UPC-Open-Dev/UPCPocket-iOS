@@ -15,24 +15,19 @@ final class PublicCampusResourcesTests: XCTestCase {
         XCTAssertEqual(URL(string: linkOnly.officialRosterUrl)?.host, "ocean.upc.edu.cn")
     }
 
-    func testFloorPlansPreserveSharedPageAndPrintedRoomNumberBoundaries() throws {
-        let catalog = try FloorPlanCatalog.load()
-        XCTAssertEqual(catalog.sheets(for: .a).count, 5)
-        XCTAssertEqual(catalog.sheets(for: .b).count, 5)
-        XCTAssertEqual(catalog.shared.sheetIds, ["a-3", "b-3"])
-        XCTAssertEqual(catalog.sheets.first { $0.id == "b-3" }?.displayLevel, "五层")
-        XCTAssertEqual(catalog.sheets.first { $0.id == "b-2" }?.displayLevel, "图注二层")
-        let target = try XCTUnwrap(catalog.search("卓越 Ｂ ５４５").first)
-        XCTAssertEqual(target.sheetID, "b-3")
-        XCTAssertEqual(catalog.search("B545–B547"), [target])
-        XCTAssertTrue(catalog.search("B54").isEmpty)
-        XCTAssertTrue(catalog.search("B545 / B999").isEmpty)
-        let a233 = catalog.search("A233")
-        XCTAssertFalse(a233.isEmpty)
-        for text in ["A233\u{0301}", "A233\u{FE0F}", "😀A233"] {
-            XCTAssertEqual(catalog.search(text), a233)
+    func testFloorPlanResourcesAreAbsentAndLoadFailsClosed() async {
+        for name in ["ZhuoyueFloorA", "ZhuoyueFloorB", "ZhuoyueFloorPage5"] {
+            XCTAssertNil(Bundle.main.url(forResource: name, withExtension: "json"))
         }
-        XCTAssertEqual(catalog.search("B545 / B545"), [target])
+        XCTAssertThrowsError(try FloorPlanCatalog.load()) {
+            XCTAssertEqual($0 as? PocketIssue, .closedSource)
+        }
+        do {
+            _ = try await FloorPlanCatalog.loadSharedAsync()
+            XCTFail("Unexpected floor plan")
+        } catch {
+            XCTAssertEqual(error as? PocketIssue, .closedSource)
+        }
     }
 
     @MainActor

@@ -27,10 +27,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(libs.upcpocket.classroom)
             implementation(libs.upcpocket.schedule)
             implementation(libs.upcpocket.campus)
-            implementation(libs.ktor.client.core)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
@@ -39,13 +37,6 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.ktor.client.mock)
-        }
-        jvmMain.dependencies {
-            implementation(libs.ktor.client.cio)
-        }
-        iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
         }
     }
 }

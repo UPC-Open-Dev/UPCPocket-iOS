@@ -20,63 +20,7 @@ struct GradesAttempt: Identifiable {
 
 @MainActor
 struct GradesKitService: GradesService {
-    func begin() async -> Result<GradesAttempt, PocketIssue> {
-        let repo = UpcPocket.shared.createGradesRepository()
-        do {
-            let login = try await repo.beginLogin()
-            guard let url = URL(string: login.loginUrl), login.allowsNavigation(url: url.absoluteString) else {
-                try? await repo.end(login: login)
-                return .failure(.invalidResponse)
-            }
-            let end: @MainActor () async -> Void = { try? await repo.end(login: login) }
-            let web = SchoolLogin(url: url, allowsNavigation: { login.allowsNavigation(url: $0) },
-                                  isLandingPage: { login.isLandingPage(url: $0) },
-                                  complete: { _, _ in .failure(.unexpected) }, cancel: end)
-            func scopedCookies(_ cookies: [HTTPCookie]) -> [GradesWebCookie] {
-                cookies.compactMap { cookie -> GradesWebCookie? in
-                    let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-                    guard domain.lowercased() == "app.upc.edu.cn", cookie.path.hasPrefix("/"),
-                          cookie.expiresDate.map({ $0 > Date() }) ?? true else { return nil }
-                    return GradesWebCookie(name: cookie.name, value: cookie.value, domain: cookie.domain,
-                                           path: cookie.path, expiresAtEpochMillis: cookie.expiresDate.map {
-                        Int64($0.timeIntervalSince1970 * 1000)
-                    } ?? Int64.max)
-                }
-            }
-            return .success(GradesAttempt(web: web, verify: { landing, cookies in
-                let scoped = scopedCookies(cookies)
-                do {
-                    let verified = try await repo.completeLogin(login: login, landingUrl: landing, cookies: scoped)
-                    guard verified.value != nil else { return .failure(PocketIssue(sharedCode: verified.error?.name)) }
-                    return .success(())
-                } catch { return .failure(.unexpected) }
-            }, sync: { isCurrent in
-                do {
-                    let result = try await repo.syncTermsWhileCurrent(
-                        login: login, isCurrent: { KotlinBoolean(bool: isCurrent()) }
-                    )
-                    guard let report = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                    return .success(report)
-                } catch { return .failure(.unexpected) }
-            }, end: end, saved: { credential, token in
-                guard let authorization = token.timetableAuthorization() else { return .failure(.superseded) }
-                do {
-                    let result = try await repo.completeSavedLogin(login: login, username: credential.username,
-                                                                   password: credential.password, authorization: authorization)
-                    guard result.value != nil else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                    return .success(())
-                } catch { return .failure(.unexpected) }
-            }, verifyAuthorized: { landing, cookies, token in
-                guard let authorization = token.timetableAuthorization() else { return .failure(.superseded) }
-                do {
-                    let result = try await repo.completeAuthorizedLogin(login: login, landingUrl: landing,
-                                                                        cookies: scopedCookies(cookies), authorization: authorization)
-                    guard result.value != nil else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                    return .success(())
-                } catch { return .failure(.unexpected) }
-            }, cancelRequests: { login.cancelRequests() }))
-        } catch { return .failure(.unexpected) }
-    }
+    func begin() async -> Result<GradesAttempt, PocketIssue> { .failure(.closedSource) }
 }
 
 @MainActor @Observable

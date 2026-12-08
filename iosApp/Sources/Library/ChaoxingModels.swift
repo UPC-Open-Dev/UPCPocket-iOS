@@ -14,19 +14,14 @@ enum ChaoxingSeatKind: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
-    var officialURL: URL {
-        switch self {
-        case .seat: LibraryBranch.guzhenkouEast.reservationURL
-        case .seatengine: LibraryBranch.qiushi.reservationURL
-        }
-    }
+    var officialURL: URL? { nil }
 
     var hiddenSystem: String { "chaoxing-\(api)" }
 
     var hiddenBuilding: String {
         switch self {
-        case .seat: "e32f8fbde51f9dba:4197453"
-        case .seatengine: "e32f8fbde51f9dba:4258"
+        case .seat: "guzhenkou-east"
+        case .seatengine: "qiushi"
         }
     }
 }

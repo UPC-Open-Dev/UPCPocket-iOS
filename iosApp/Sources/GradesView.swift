@@ -6,7 +6,6 @@ struct GradesView: View {
     let model: GradesModel
     let curriculumTarget: CurriculumTargetStore
     let openCurriculum: () -> Void
-    let openOfficial: () -> Void
     @State private var termKey = ""
     @State private var nature = ""
     @State private var bandKey = ""
@@ -23,31 +22,20 @@ struct GradesView: View {
     init(
         model: GradesModel? = nil,
         curriculumTarget: CurriculumTargetStore? = nil,
-        openCurriculum: @escaping () -> Void = {},
-        openOfficial: @escaping () -> Void
+        openCurriculum: @escaping () -> Void = {}
     ) {
         self.model = model ?? GradesModel()
         self.curriculumTarget = curriculumTarget ?? CurriculumTargetStore()
         self.openCurriculum = openCurriculum
-        self.openOfficial = openOfficial
     }
 
     var body: some View {
         PageScroll {
             LazyVStack(alignment: .leading, spacing: 16) {
                 cacheHeaderNotice
-                HStack {
-                    Button("教务同步") {
-                        Task {
-                            guard !account.isChanging else { return }
-                            model.restore(account: account)
-                            await model.start()
-                        }
-                    }.disabled(model.busy || account.isChanging)
-                    Button(account.hasSavedAccount ? "清除缓存" : "清除") { model.clearCache() }
-                        .disabled(model.busy)
-                    Button("学校成绩网页", action: openOfficial)
-                }
+                ClosedSourceNotice()
+                Button(account.hasSavedAccount ? "清除缓存" : "清除") { model.clearCache() }
+                    .disabled(model.busy)
                 if model.saveIssue != nil {
                     PocketCard {
                         Text("本次同步结果已在当前页面显示，但写入本机加密缓存失败，请检查可用存储空间后重试。")
@@ -64,14 +52,14 @@ struct GradesView: View {
                 } else if model.cacheStatus == .unreadable && !model.busy && model.issue == nil {
                     StatePanel(
                         title: "本机成绩缓存无法读取",
-                        detail: "旧缓存可能已损坏或本机密钥已失效，请重新“教务同步”或清除损坏缓存。",
+                        detail: "旧缓存可能已损坏或本机密钥已失效，可清除损坏缓存。",
                         icon: "lock.trianglebadge.exclamationmark",
                         actionLabel: "清除缓存"
                     ) {
                         model.clearCache()
                     }
                 } else if !model.busy && model.issue == nil {
-                    StatePanel(title: "暂无成绩", detail: "选择教务同步；需要交互时在校方页面完成授权。", icon: "chart.bar")
+                    StatePanel(title: "暂无成绩", detail: "本机尚无可用的成绩快照。", icon: "chart.bar")
                 }
                 PocketCard {
                     VStack(alignment: .leading, spacing: 10) {
@@ -149,16 +137,10 @@ struct GradesView: View {
     @ViewBuilder
     private var cacheHeaderNotice: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Group {
-                if model.presentsWebReport || !account.hasSavedAccount {
-                    Text("网页登录取得的成绩仅供本次查看，离开页面后清除。统计口径请以学校为准。")
-                } else {
-                    Text("使用已保存账号完成原生同步后，成绩会写入本机加密快照。切换或删除学校账号会清除快照。")
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            if !model.presentsWebReport, account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
+            Text("可查看此设备已有的加密成绩快照。切换或删除学校账号会清除快照。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
                 let suffix = (incomplete || model.hasRetainedTerms) ? " · 部分学期未完整同步" : ""
                 Text("离线快照更新于 \(Self.syncDateFormatter.string(from: Date(timeIntervalSince1970: Double(savedAt) / 1000.0)))\(suffix)")
                     .font(.caption)

@@ -72,8 +72,8 @@ struct AboutSettingsView: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
-                bullet("学校账号：在设置首项保存学号与密码；首次或改密、换号后请重新同步课表。")
-                bullet("课表与导入：支持学期选周与文件/粘贴导入，点按课程可查看教室、教师及单双周安排；遇到校方验证可切至校方网页继续。")
+                bullet("学校账号可在设置中管理，用于读取已有的本机账号快照。公开版已抽离 CAS 校园认证。")
+                bullet("在课表页导入 V3 文件或粘贴文本，选学期和周次后可查看课程详情。已有校园课表缓存也可离线查看。")
                 bullet("桌面与锁屏小组件可从系统组件库添加。打开「设置 → 桌面与锁屏小组件」可查看添加步骤和快照状态。")
                 ForEach(PocketWidget.allCases) { widget in
                     VStack(alignment: .leading, spacing: 2) {
@@ -82,7 +82,7 @@ struct AboutSettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                bullet("常用查询：校园卡余额与唐岛湾宿舍电量均按需请求校方页面，空闲教室与图书馆三馆区预约沿用校方实时协议。")
+                bullet("校园接口、校园地图和卓越楼平面图入口显示闭源说明。")
             }
         }
     }
@@ -93,8 +93,8 @@ struct AboutSettingsView: View {
                 sectionHeader("当前可用能力", icon: "checkmark.seal", color: .teal)
                 bullet("首页个性化：支持模块显示与排序、时段校园横幅、节日诗词或自定义座右铭、纪念日计时及隐私遮罩。")
                 bullet("外观与背景：支持浅/深色、液态玻璃/质感表面、8 组强调色与取色卡、全局及校园卡背景图与透明度。")
-                bullet("课表与成绩：离线学期缓存、WidgetKit 14 天只读快照、AES-GCM 加密成绩离线快照与培养方案学分进度。")
-                bullet("校园日常：本机待办与一次性提醒、番茄钟与统计、e站通三栏一体化、教务查询、离线校园地图、卓越楼平面图、通讯录与教师名录。")
+                bullet("可离线查看导入课表、已有课表缓存及 AES-GCM 加密成绩快照，并结合公开培养方案估算学分进度。")
+                bullet("可离线查校园通讯录、查看公开培养方案，使用本机待办、一次性提醒、番茄钟和脱敏诊断。")
             }
         }
     }
@@ -105,7 +105,7 @@ struct AboutSettingsView: View {
                 sectionHeader("数据与隐私", icon: "lock.shield", color: .indigo)
                 bullet("学校账号保存在系统钥匙串并标记仅本机可用，不参与系统备份；切换、改密或删除账号后会立即清理各个人业务缓存。")
                 bullet("成绩离线快照使用 AES-GCM 与钥匙串随机密钥加密；背景图、个人日程与课表快照仅保存在本机沙盒。")
-                bullet("所有请求直连校方官方服务，不经由任何第三方统计、遥测或代理服务器。")
+                bullet("公开版的课表导入、快照读取、培养方案和诊断在本机完成。")
                 bullet("本 App 无后台自动轮询、无自动抢课/自动签到。")
             }
         }
@@ -217,8 +217,8 @@ struct AboutSettingsView: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("数据来源与使用边界", icon: "exclamationmark.triangle", color: .orange)
-                bullet("校方服务：课表、成绩、教务、空闲教室、一卡通余额、唐岛湾电费与图书馆座位均由校方接口提供；网络波动或验证码策略变化时请以校方网页为准。")
-                bullet("古镇口西区电费通过 HTTPS 风险提示后在系统 Safari 打开学校官方页面，仅在本人确认后由浏览器提交学号。")
+                bullet("自 2026 年 12 月 8 日起，校内网络接口与 CAS 认证已按安全要求闭源抽离。公开版保留接口骨架。")
+                bullet("校园地图和卓越楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
                 bullet("培养方案进度仅根据随包公开培养方案 JSON 与本机成绩快照本地估算，不作为官方毕业资格审核依据。")
             }
         }
@@ -247,7 +247,11 @@ struct AboutSettingsView: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("开源与致谢", icon: "chevron.left.forwardslash.chevron.right", color: .purple)
-                Text("本项目采用 AGPL-3.0-only 许可，复用 MIT 许可的 UPCPocketCore。感谢 ZZUPocket 与 UPC Pocket Android 的贡献者，以及参与试用、反馈和调试的同学。")
+                Text("Copyright © UPCPocket 开发团队")
+                    .font(.subheadline.weight(.medium))
+                bullet("分发衍生作品时须保留版权与署名及原项目链接，并按 AGPL-3.0 提供完整对应源码。修改版支持远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。")
+                bullet("部分校内接口、CAS 认证、校园地图与卓越楼平面图数据已按安全要求闭源抽离。")
+                Text("公开源码采用 AGPL-3.0-only 许可，复用 MIT 许可的 UPCPocketCore。感谢 ZZUPocket、UPC Pocket Android 及参与试用、反馈和调试的同学。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 

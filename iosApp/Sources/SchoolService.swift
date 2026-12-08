@@ -56,48 +56,7 @@ struct SchoolKitService: TimetableService, ClassroomService {
         }, map: { Self.makeWeek($0) })
     }
 
-    func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
-        do {
-            let attempt = try await timetable.beginLogin()
-            guard let url = URL(string: attempt.loginUrl), attempt.allowsNavigation(url: url.absoluteString) else {
-                try? await timetable.cancelLogin(login: attempt)
-                return .failure(.invalidResponse)
-            }
-            return .success(SchoolLogin(
-                url: url,
-                allowsNavigation: { attempt.allowsNavigation(url: $0) },
-                isLandingPage: { attempt.isLandingPage(url: $0) },
-                complete: { landing, cookies in
-                    let scoped = cookies.compactMap(Self.businessCookie)
-                    return await read({
-                        try await timetable.completeLogin(login: attempt, landingUrl: landing, cookies: scoped)
-                    }, map: makeIndex)
-                },
-                cancel: { _ = try? await timetable.cancelLogin(login: attempt) },
-                completeSaved: { credential, token in
-                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-                    return await read({
-                        try await timetable.completeSavedLogin(
-                            login: attempt, username: credential.username, password: credential.password,
-                            authorization: gate
-                        )
-                    }, map: makeIndex)
-                },
-                completeAuthorized: { landing, cookies, token in
-                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-                    let scoped = cookies.compactMap(Self.businessCookie)
-                    return await read({
-                        try await timetable.completeAuthorizedLogin(
-                            login: attempt, landingUrl: landing, cookies: scoped,
-                            authorization: gate
-                        )
-                    }, map: makeIndex)
-                }
-            ))
-        } catch {
-            return .failure(.unexpected)
-        }
-    }
+    func beginLogin() async -> Result<SchoolLogin, PocketIssue> { .failure(.closedSource) }
 
     func signOut() async -> Result<Void, PocketIssue> {
         do {
@@ -183,18 +142,5 @@ struct SchoolKitService: TimetableService, ClassroomService {
 
     private func termID(_ term: TimetableTerm) -> TermID {
         TermID(year: term.year, term: term.term)
-    }
-
-    static func isBusinessCookie(_ cookie: HTTPCookie) -> Bool {
-        let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
-        return domain.lowercased() == "app.upc.edu.cn"
-    }
-
-    private static func businessCookie(_ cookie: HTTPCookie) -> TimetableWebCookie? {
-        guard isBusinessCookie(cookie) else { return nil }
-        return TimetableWebCookie(
-            name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path,
-            expiresAtEpochMillis: cookie.expiresDate.map { Int64($0.timeIntervalSince1970 * 1000) } ?? Int64.max
-        )
     }
 }

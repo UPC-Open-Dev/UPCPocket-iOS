@@ -126,9 +126,9 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 private enum CampusPage: Hashable {
     case settings, homeSettings, schoolAccount, classrooms, directory, floorPlan, curriculum
     case campusMap(CampusMapRequest?)
-    case sportsVenue(SportsVenue), library, power(URL, CampusChoice), learningPlatforms
+    case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
-    case cardBalance(URL)
+    case cardBalance
 }
 
 private enum WidgetTodoModal: Identifiable {
@@ -332,7 +332,7 @@ struct CampusRootView: View {
                 model: grades,
                 curriculumTarget: curriculumTarget,
                 openCurriculum: { path.append(.curriculum) }
-            ) { browser.open(URL(string: CampusGuideBridge.shared.academicScores)!) }
+            )
         case .classrooms:
             ClassroomView(model: classrooms)
         case .directory:
@@ -352,17 +352,17 @@ struct CampusRootView: View {
         case .sportsVenue(let venue):
             SportsVenueView(venue: venue)
         case .library:
-            LibraryBranchesView(model: library, chaoxing: chaoxing) { browser.open($0) }
-        case .power(let portal, let campus):
-            PowerView(model: power, officialURL: portal, initialCampus: campus) { browser.open(portal) }
+            LibraryBranchesView()
+        case .power(let campus):
+            PowerView(model: power, initialCampus: campus)
         case .eStation:
-            EStationView(openAccount: { path.append(.schoolAccount) }) { url in browser.open(url) }
+            ClosedSourcePage(title: "e站通")
         case .jwxtExams:
-            JwxtExamsView { browser.open(URL(string: CampusGuideBridge.shared.academicSystem)!) }
+            ClosedSourcePage(title: "教务系统")
         case .shiguang:
-            ShiguangView { browser.open(URL(string: "https://dekt.upc.edu.cn/")!) }
-        case .cardBalance(let portal):
-            CardBalanceView(model: cardBalance, openAccount: { path.append(.schoolAccount) }) { browser.open(portal) }
+            ShiguangView()
+        case .cardBalance:
+            CardBalanceView(model: cardBalance, openAccount: { path.append(.schoolAccount) })
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }
@@ -434,22 +434,6 @@ struct CampusRootView: View {
         todoWidgetBridge.sync(planner: planner)
     }
 
-    private var cardBalancePortalURL: URL {
-        if let service = services.services.first(where: { $0.id == "campuscard" }),
-           case .cardBalance(let portal) = service.route {
-            return portal
-        }
-        return URL(string: "https://mb-xyk.upc.edu.cn/plat/?name=loginTransit")!
-    }
-
-    private var powerPortalURL: URL {
-        if let service = services.services.first(where: { $0.id == "power" }),
-           case .power(let portal, _) = service.route {
-            return portal
-        }
-        return URL(string: CampusGuideBridge.shared.tangdaowanPower)!
-    }
-
     private func handleDeepLink(_ url: URL) {
         guard let link = CampusDeepLink.parse(url) else { return }
         switch link {
@@ -468,13 +452,13 @@ struct CampusRootView: View {
             timetable.clearLoginJump()
             widgetTodoModal = nil
             destination = .home
-            path = [.cardBalance(cardBalancePortalURL)]
+            path = [.cardBalance]
         case .power:
             pendingCampusJump = nil
             timetable.clearLoginJump()
             widgetTodoModal = nil
             destination = .home
-            path = [.power(powerPortalURL, .tangdaowan)]
+            path = [.power(.tangdaowan)]
         case .todo(let action):
             pendingCampusJump = nil
             timetable.clearLoginJump()
@@ -545,16 +529,16 @@ struct CampusRootView: View {
             path.append(.sportsVenue(venue))
         case .library:
             path.append(.library)
-        case .power(let portal, let campus):
-            path.append(.power(portal, campus))
+        case .power(let campus):
+            path.append(.power(campus))
         case .eStation:
             path.append(.eStation)
         case .jwxtExams:
             path.append(.jwxtExams)
         case .shiguang:
             path.append(.shiguang)
-        case .cardBalance(let portal):
-            path.append(.cardBalance(portal))
+        case .cardBalance:
+            path.append(.cardBalance)
         case .learningPlatforms:
             path.append(.learningPlatforms)
         case .web(let url):

@@ -9,7 +9,6 @@ struct CardBalanceView: View {
     @Environment(SchoolAccountModel.self) private var account
     let model: CardBalanceModel
     let openAccount: () -> Void
-    let openOfficial: () -> Void
 
     @State private var range: BalanceChartRange = .month
     @State private var confirmClear = false
@@ -17,6 +16,7 @@ struct CardBalanceView: View {
     var body: some View {
         PageScroll(maxWidth: 740) {
             VStack(alignment: .leading, spacing: 14) {
+                ClosedSourceNotice()
                 heroCard
                 if model.gate == .ready {
                     trendCard
@@ -25,23 +25,6 @@ struct CardBalanceView: View {
             }
         }
         .navigationTitle("校园卡")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if model.gate == .ready {
-                    Button {
-                        Task { await model.refresh(account: account) }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(model.busy || model.refreshing || account.isChanging)
-                    .accessibilityLabel("刷新余额")
-                }
-                Button(action: openOfficial) {
-                    Image(systemName: "safari")
-                }
-                .accessibilityLabel("校园卡官网")
-            }
-        }
         .confirmationDialog("清除本机余额与曲线缓存？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除本机记录", role: .destructive) {
                 Task { await model.clear() }
@@ -63,7 +46,7 @@ struct CardBalanceView: View {
                 PocketIconBadge(icon: "creditcard.fill", tint: appearance.resolvedAccentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("校园卡总余额").font(.headline)
-                    Text("校方直连查询 · 仅含真实快照")
+                    Text("本机余额快照与趋势")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -86,12 +69,12 @@ struct CardBalanceView: View {
             case .invalidStudentID:
                 gatePrompt(
                     title: "账号格式不适用于一卡通查询",
-                    detail: "当前保存的账号用户名不符合学号格式，可到学校账号设置核对，或前往官网查询。"
+                    detail: "当前保存的账号用户名不符合学号格式，可到学校账号设置核对。"
                 )
             case .corrupted, .unavailable:
                 gatePrompt(
                     title: "学校账号当前不可用",
-                    detail: "请先在学校账号设置中确认或恢复钥匙串访问，也可直接打开校园卡官网。"
+                    detail: "请先在学校账号设置中确认或恢复钥匙串访问。"
                 )
             }
 
@@ -172,23 +155,6 @@ struct CardBalanceView: View {
                 .foregroundStyle(.secondary)
         }
 
-        HStack(spacing: 10) {
-            Button {
-                PocketHaptics.impactLight()
-                Task { await model.refresh(account: account) }
-            } label: {
-                HStack {
-                    if model.refreshing { ProgressView().controlSize(.small) }
-                    Text(model.refreshing ? "正在查询…" : (model.snapshot == nil ? "查询余额" : "刷新余额"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .pocketPrimaryButton()
-            .disabled(model.busy || model.refreshing || account.isChanging)
-
-            Button("校园卡官网", action: openOfficial)
-                .pocketSecondaryButton()
-        }
     }
 
     private func gatePrompt(title: String, detail: String) -> some View {
@@ -198,8 +164,6 @@ struct CardBalanceView: View {
             HStack(spacing: 10) {
                 Button("前往学校账号设置", action: openAccount)
                     .pocketPrimaryButton()
-                Button("校园卡官网", action: openOfficial)
-                    .pocketSecondaryButton()
             }
         }
     }
@@ -272,11 +236,11 @@ struct CardBalanceView: View {
                     .chartYScale(domain: lower...upper)
                     .frame(height: 210)
                 } else if let only = points.first {
-                    Text("已记录 1 次余额快照（¥\(only.totalBalanceText)）。间隔满 30 分钟再次刷新后，即可绘出真实余额曲线。")
+                    Text("已记录 1 次余额快照（¥\(only.totalBalanceText)）。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("当前时间范围内暂无快照记录。每次主动查询都会记录当时真实总余额（30 分钟内自动去重）。")
+                    Text("当前时间范围内暂无本机快照。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -296,7 +260,7 @@ struct CardBalanceView: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 6) {
                 Text("数据与安全说明").font(.subheadline.weight(.semibold))
-                Text("校园卡查询仅使用 HTTP 明文向校方接口发送本人学号以获取主余额与过渡余额，不提供充值、转账或密码操作；所有曲线数据均来自本机真实查询快照，最多保留 500 条，更换或删除学校账号时会自动清除。")
+                Text("本机余额曲线最多保留 500 条已有快照，更换或删除学校账号时会自动清除。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

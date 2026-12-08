@@ -3,7 +3,7 @@
 package com.upcpocket.shared.jwxt
 
 /** Parsing status only; identity ownership must be checked by the caller. */
-enum class JwxtExamStatus { SUCCESS, EMPTY, AUTH_REQUIRED, IDENTITY_MISSING, PROTOCOL_ERROR }
+enum class JwxtExamStatus { SUCCESS, EMPTY, AUTH_REQUIRED, IDENTITY_MISSING, PROTOCOL_ERROR, CLOSED_SOURCE }
 data class JwxtOption(val value: String, val label: String, val selected: Boolean = false)
 data class JwxtExamArrangement(
     val campus: String, val examCampus: String, val sessionName: String, val courseCode: String,

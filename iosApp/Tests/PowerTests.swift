@@ -116,10 +116,7 @@ final class PowerTests: XCTestCase {
         XCTAssertEqual(model.lastRoom, "101A")
         XCTAssertTrue(model.summary.contains("校方查询"))
 
-        XCTAssertEqual(
-            model.guzhenkouURL(studentId: "2207010101")?.absoluteString,
-            "http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=2207010101"
-        )
+        XCTAssertNil(model.guzhenkouURL(studentId: "2207010101"))
         XCTAssertNil(model.guzhenkouURL(studentId: "bad id!"))
     }
 }

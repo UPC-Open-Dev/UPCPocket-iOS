@@ -2,14 +2,7 @@ package com.upcpocket.shared.cardbalance
 
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.network.StudentIdFormat
-import com.upcpocket.shared.network.configureSchoolHttp
 import com.upcpocket.shared.timetable.TimetableAuthorization
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.buffered
 import kotlinx.io.files.Path
@@ -20,22 +13,10 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 class CardBalanceTest {
-    private class MutableClock(var millis: Long) : Clock {
-        override fun now(): Instant = Instant.fromEpochMilliseconds(millis)
-    }
-
-    private fun gate() = TimetableAuthorization { action -> action(); true }
-
-    private fun validBody(sno: String = "12345678", db: String = "1234", unsettle: String = "50") =
-        """{"retcode":"0","card":[{"sno":"$sno","db_balance":"$db","unsettle_amount":"$unsettle"}]}"""
-
     @Test fun studentIdFormatMatchesAndroidContract() {
         listOf(
             "12345678", "2099999999", "1234567890123456",
@@ -52,96 +33,18 @@ class CardBalanceTest {
         ).forEach { assertFalse(StudentIdFormat.isValid(it), it) }
     }
 
-    @Test fun refreshSavesSnapshotFormatsCentsAndDedupesHistory() = runTest {
-        val clock = MutableClock(1_000_000_000L)
+    @Test fun refreshFailsClosedAndPreservesCachedState() = runTest {
         val store = InMemoryCardBalanceStore()
-        var call = 0
-        val engine = MockEngine {
-            when (++call) {
-                1 -> respond(validBody(db = "1234", unsettle = "56"))
-                2 -> respond(validBody(db = "1234", unsettle = "56"))
-                3 -> respond(validBody(db = "1000", unsettle = "-5"))
-                else -> error("unexpected")
-            }
-        }
-        val client = HttpClient(engine) { configureSchoolHttp() }
-        try {
-            val repo = CardBalanceRepository(store, CardBalanceClient(client), clock)
-            val first = assertNotNull(repo.refresh("v1", "12345678", gate()).value)
-            val snap1 = assertNotNull(first.snapshot)
-            assertEquals("12.34", snap1.balanceText)
-            assertEquals("0.56", snap1.transitionText)
-            assertEquals("12.90", snap1.totalBalanceText)
-            assertEquals(1, first.history.size)
+        store.save(CardBalanceSnapshot("v1", "12345678", 1234, 50, 2_000_000_000))
+        val repo = CardBalanceRepository(store)
+        val authorization = TimetableAuthorization { error("Closed interface requested authorization") }
 
-            // Same values within 30 minutes dedupes the latest sample timestamp.
-            clock.millis += 10 * 60 * 1000L
-            val second = assertNotNull(repo.refresh("v1", "12345678", gate()).value)
-            assertEquals(1, second.history.size)
-            assertEquals(clock.millis, second.history.single().fetchedAtEpochMillis)
-
-            // Changed value appends a second point, including negative cents formatting.
-            clock.millis += 5 * 60 * 1000L
-            val third = assertNotNull(repo.refresh("v1", "12345678", gate()).value)
-            assertEquals(2, third.history.size)
-            assertEquals("9.95", third.snapshot?.totalBalanceText)
-            assertEquals("-0.05", third.snapshot?.transitionText)
-
-            // Owner isolation: different accountVersion or studentId sees empty state.
-            val other = assertNotNull(repo.cached("v2", "12345678").value)
-            assertNull(other.snapshot)
-            assertTrue(other.history.isEmpty())
-        } finally { client.close(); engine.close() }
-    }
-
-    @Test fun rejectsBadPayloadsAndPreservesPreviousCache() = runTest {
-        val clock = MutableClock(1_000_000_000L)
-        val store = InMemoryCardBalanceStore()
-        var nextBody = validBody()
-        var nextStatus = HttpStatusCode.OK
-        val engine = MockEngine { respond(nextBody, nextStatus) }
-        val client = HttpClient(engine) { configureSchoolHttp() }
-        try {
-            val repo = CardBalanceRepository(store, CardBalanceClient(client), clock)
-            assertNotNull(repo.refresh("v1", "12345678", gate()).value?.snapshot)
-
-            for (bad in listOf(
-                """{"retcode":"1","card":[{"sno":"12345678","db_balance":"100","unsettle_amount":"0"}]}""",
-                """{"retcode":"0","card":[{"sno":"87654321","db_balance":"100","unsettle_amount":"0"}]}""",
-                """{"retcode":"0","card":[{"sno":"12345678","db_balance":"100","unsettle_amount":"0"},{"sno":"12345678","db_balance":"100","unsettle_amount":"0"}]}""",
-                """{"retcode":"0","card":[{"sno":"12345678","db_balance":"12.34","unsettle_amount":"0"}]}""",
-                """not-json""",
-            )) {
-                nextBody = bad
-                assertEquals(PocketError.PROTOCOL, repo.refresh("v1", "12345678", gate()).error)
-            }
-
-            nextStatus = HttpStatusCode.InternalServerError
-            assertEquals(PocketError.UPSTREAM, repo.refresh("v1", "12345678", gate()).error)
-            assertEquals("12.84", repo.cached("v1", "12345678").value?.snapshot?.totalBalanceText)
-        } finally { client.close(); engine.close() }
-    }
-
-    @Test fun revocationMidFlightPreventsPersistence() = runTest {
-        val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val engine = MockEngine {
-            entered.complete(Unit)
-            release.await()
-            respond(validBody())
-        }
-        val client = HttpClient(engine) { configureSchoolHttp() }
-        val store = InMemoryCardBalanceStore()
-        try {
-            val repo = CardBalanceRepository(store, CardBalanceClient(client), MutableClock(1_000_000_000L))
-            val authorization = gate()
-            val task = async { repo.refresh("v1", "12345678", authorization) }
-            entered.await()
-            authorization.revoke()
-            release.complete(Unit)
-            assertEquals(PocketError.SUPERSEDED, task.await().error)
-            assertNull(repo.cached("v1", "12345678").value?.snapshot)
-        } finally { client.close(); engine.close() }
+        val result = repo.refresh("v1", "12345678", authorization)
+        assertEquals(PocketError.CLOSED_SOURCE, result.error)
+        assertNull(result.value)
+        val cached = repo.cached("v1", "12345678").value
+        assertEquals("12.84", cached?.snapshot?.totalBalanceText)
+        assertEquals(1, cached?.history?.size)
     }
 
     @Test fun clearPendingLatchFailsClosedAndHistoryCapsAt500() = runTest {
@@ -155,7 +58,7 @@ class CardBalanceTest {
         assertEquals(505L, state.history.last().balanceCents)
 
         store.clearPending = true
-        val repo = CardBalanceRepository(store, CardBalanceClient(HttpClient(MockEngine { respond("") })), MutableClock(1000L))
+        val repo = CardBalanceRepository(store)
         assertEquals(PocketError.STORAGE, repo.cached("v1", "12345678").error)
         assertEquals(true, repo.clear().value)
         assertNull(repo.cached("v1", "12345678").value?.snapshot)

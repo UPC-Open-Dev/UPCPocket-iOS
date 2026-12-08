@@ -2,16 +2,12 @@ package com.upcpocket.shared.timetable
 
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.PocketFailure
-import com.upcpocket.shared.TIMETABLE_INDEX_FIXTURE
-import com.upcpocket.shared.TIMETABLE_WEEK_FIXTURE
+import com.upcpocket.shared.timetableCacheFixture
 import com.upcpocket.shared.TestTimetableCache
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class CachingTimetableCacheTest {
@@ -42,9 +38,9 @@ class CachingTimetableCacheTest {
         val counter = CountingCache(backing)
         val cache = CachingTimetableCache(counter)
 
-        val index = TimetableProtocol.index(Json.parseToJsonElement(TIMETABLE_INDEX_FIXTURE).jsonObject, 100)
-        val term = assertNotNull(index.currentTerm)
-        val week = TimetableProtocol.week(Json.parseToJsonElement(TIMETABLE_WEEK_FIXTURE).jsonObject, term, 1, 200)
+        val fixture = timetableCacheFixture()
+        val index = fixture.index
+        val week = fixture.weeks.single()
         val snapshot1 = TimetableSnapshot(index, emptyList())
         val snapshot2 = TimetableSnapshot(index, listOf(week))
 

@@ -149,12 +149,10 @@ import UPCPocketKit
         await work.value
         XCTAssertNil(model.visibleItems)
     }
-    func testWebCallbackRequiresMainFrameGet() {
-        let url = URL(string: "https://dekt.upc.edu.cn/caslogin.jsp?ticket=synthetic")!
-        XCTAssertTrue(ShiguangWebPolicy.callback(url, method: "GET", mainFrame: true))
-        XCTAssertFalse(ShiguangWebPolicy.callback(url, method: "POST", mainFrame: true))
-        XCTAssertFalse(ShiguangWebPolicy.callback(url, method: "GET", mainFrame: false))
-        XCTAssertFalse(ShiguangWebPolicy.callback(URL(string: "https://evil.invalid/caslogin.jsp?ticket=synthetic")!, method: "GET", mainFrame: true))
+    func testPublicCallbackPolicyRejectsAllNavigation() {
+        let url = URL(string: "https://example.invalid/")!
+        XCTAssertFalse(ShiguangWebPolicy.allowsCAS(url))
+        XCTAssertFalse(ShiguangWebPolicy.callback(url, method: "GET", mainFrame: true))
     }
     func testAccountRevisionImmediatelyHidesBothModules() async {
         let vault = NativeReadVault()
