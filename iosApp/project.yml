@@ -4,3 +4,9 @@ targets:
   UPCPocket:
     sources:
       - path: Sources/PublicEdition
+    dependencies:
+      - framework: Frameworks/UPCPocketKit.xcframework
+        embed: false
+  UPCPocketTests:
+    sources:
+      - path: Tests/PublicEdition

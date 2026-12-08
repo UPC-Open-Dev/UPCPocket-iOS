@@ -53,8 +53,6 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
-      - framework: Frameworks/UPCPocketKit.xcframework
-        embed: false
       - target: UPCPocketWidgets
   UPCPocketWidgets:
     type: app-extension
@@ -86,7 +84,8 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - Tests
+      - path: Tests
+        excludes: [PublicEdition]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.upcpocket.ios.tests
