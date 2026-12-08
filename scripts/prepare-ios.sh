@@ -149,6 +149,7 @@ if [[ "$BUILD_FRAMEWORK" -eq 1 ]]; then
     (
         cd "$ROOT_DIR"
         ./gradlew :shared:assembleUPCPocketKitReleaseXCFramework \
+            -Pupcpocket.edition=publicOss -Pupcpocket.privateOverlayDir= \
             --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx4g
     )
     stage_framework "$DEFAULT_RELEASE_FRAMEWORK"

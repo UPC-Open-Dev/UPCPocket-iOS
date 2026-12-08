@@ -6,6 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Reject unimplemented editions instead of silently producing the public binary.
+val edition = providers.gradleProperty("upcpocket.edition").orElse("publicOss").get()
+val overlayArgument = providers.gradleProperty("upcpocket.privateOverlayDir").orElse("").get()
+require(edition == "publicOss") { "Unsupported edition: $edition" }
+require(overlayArgument.isBlank()) { "An overlay cannot be supplied for the public edition" }
+
 kotlin {
     jvm {
         compilerOptions {
