@@ -32,6 +32,8 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir("src/publicOssCommonMain/kotlin") }
+        commonTest { kotlin.srcDir("src/publicOssCommonTest/kotlin") }
         commonMain.dependencies {
             implementation(libs.upcpocket.schedule)
             implementation(libs.upcpocket.campus)
