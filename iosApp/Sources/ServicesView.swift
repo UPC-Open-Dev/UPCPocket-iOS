@@ -68,7 +68,9 @@ final class ServiceDirectory {
     }
 
     var learningPlatforms: [[CampusService]] {
-        Self.platformIDs.map { group in group.compactMap { id in services.first { $0.id == id } } }
+        Self.platformIDs.map { group in
+            group.compactMap { id in services.first { $0.id == id } }
+        }.filter { !$0.isEmpty }
     }
 
     private func matches(_ service: CampusService, term: String) -> Bool {
@@ -77,12 +79,13 @@ final class ServiceDirectory {
         }
     }
 
-    private static func web(_ id: String, _ title: String, _ subtitle: String, _ icon: String, _ category: ServiceCategory, _ address: String) -> CampusService {
-        CampusService(id: id, title: title, subtitle: subtitle, icon: icon, tint: .blue,
-                      route: .web(URL(string: address)!), category: category, isOfficial: true)
+    private static func web(_ id: String, _ title: String, _ subtitle: String, _ icon: String, _ category: ServiceCategory, _ address: String) -> CampusService? {
+        guard let url = URL(string: address), url.scheme == "https", url.host != nil else { return nil }
+        return CampusService(id: id, title: title, subtitle: subtitle, icon: icon, tint: .blue,
+                             route: .web(url), category: category, isOfficial: true)
     }
-    private static let catalog: [CampusService] = [
-        CampusService(id: "learning-platforms", title: "学习平台", subtitle: "四个平台 · 网页登录", icon: "graduationcap",
+    private static let catalog: [CampusService] = ([
+        CampusService(id: "learning-platforms", title: "学习平台", subtitle: "公开网页入口", icon: "graduationcap",
                       tint: .blue, route: .learningPlatforms, category: .study),
         CampusService(id: "classrooms", title: "空闲教室", subtitle: "唐岛湾与古镇口 · 在线查询已闭源", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆 · 在线预约已闭源",
@@ -110,7 +113,7 @@ final class ServiceDirectory {
         web("ketangpai", "课堂派", "学习平台 · 通用入口", "graduationcap", .study, CampusGuideBridge.shared.ketangpai),
         web("cloud", "石大云课堂", "学习平台 · 学校登录", "cloud", .study, CampusGuideBridge.shared.cloudClassroom),
         web("vpn", "校外访问帮助", "WebVPN 说明", "network", .study, CampusGuideBridge.shared.webVpnHelp)
-    ]
+    ] as [CampusService?]).compactMap { $0 }
 }
 
 struct ServicesView: View {

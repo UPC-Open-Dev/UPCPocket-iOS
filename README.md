@@ -68,7 +68,7 @@ Android 原版应用（Kotlin、Jetpack Compose、Room、WorkManager）请前往
 
 ## 开发
 
-项目采用 **Kotlin Multiplatform** 编写共享业务接口与本地存储（Kotlin `2.3.10`、`UPCPocketCore 0.4.0`、Gradle `8.13`），由 **SwiftUI**、**Observation** 与 **WidgetKit** 构建 iOS / iPadOS 17.0+ 通用宿主。参与开发时请先阅读 [协作指引](AGENTS.md)。
+项目采用 **Kotlin Multiplatform** 编写共享业务接口与本地存储（Kotlin `2.3.10`、`UPCPocketCore 0.4.1`、Gradle `8.13`），由 **SwiftUI**、**Observation** 与 **WidgetKit** 构建 iOS / iPadOS 17.0+ 通用宿主。参与开发时请先阅读 [协作指引](AGENTS.md)。
 
 [接入与数据契约](docs/ios-integration.md) · [App 构建与侧载](iosApp/README.md) · [KMP CI 工作流](.github/workflows/kmp-ci.yml) · [版本目录](gradle/libs.versions.toml)
 
@@ -104,7 +104,7 @@ open iosApp/UPCPocket.xcodeproj
 - **开源许可**　Copyright © UPCPocket 开发团队。分发基于本项目的衍生作品时，须保留版权、署名和原项目链接，按 AGPL-3.0 提供完整对应源码。修改版通过网页、小程序或服务器提供远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。具体条款见许可证第 4–6、13 节。 [AGPL-3.0-only](LICENSE) · [UPCPocket 原项目](https://github.com/dlam12138/UPCPocket) · [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)
 - **商业授权**　如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
 
-随项目分发的第三方内容保留各自的版权与许可：[图标与头图 MIT 许可](iosApp/Sources/AndroidBannerLicense.txt)、[通讯录 MIT 许可](iosApp/Sources/DirectoryLicense.txt)、[Core MIT 许可](iosApp/Sources/UPCPocketCore-MIT.txt)。
+随包 `LICENSE` 提供本项目与 UPCPocketCore 0.4.1 共用的 AGPL-3.0 许可正文。各上游内容的署名与许可随包保留。 [Core 0.4.1 对应源码](https://github.com/dlam12138/UPCPocketCore/tree/d99f85177e849d02fa8b92d3f00f0637e805d3aa) · [Core 上游 MIT 许可](iosApp/Sources/UPCPocketCore-MIT.txt) · [图标与头图 MIT 许可](iosApp/Sources/AndroidBannerLicense.txt) · [通讯录 MIT 许可](iosApp/Sources/DirectoryLicense.txt)
 
 - Android 原项目与核心库：[dlam12138/UPCPocket](https://github.com/dlam12138/UPCPocket) · [dlam12138/UPCPocketCore](https://github.com/dlam12138/UPCPocketCore)（模块、接口与本地存储的移植依据见 [Android 原版调查](docs/android-reference.md)）。
 - 上游参考：[3beuml/ZZUPocket](https://github.com/3beuml/ZZUPocket)（MIT）、[Salvation7/UPCPocket-iOS](https://github.com/Salvation7/UPCPocket-iOS)（仅作功能边界与交互思路参考）。

@@ -13,7 +13,7 @@ mkdir -p iosApp/Frameworks
 tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C iosApp/Frameworks
 ```
 
-归档包含项目的 `LICENSE` 及上游 MIT 许可 `UPCPocketCore-MIT.txt` 和 `AndroidBannerLicense.txt`。分发框架时保留许可文件。
+归档中的 `LICENSE` 提供本项目与 UPCPocketCore 0.4.1 共用的 AGPL-3.0 正文。`UPCPocketCore-MIT.txt` 和 `AndroidBannerLicense.txt` 保留对应上游的 MIT 署名与许可。分发框架时保留这些文件。
 
 如解压到其他目录，将命令中的归档路径改为实际位置。CI 的 Release 框架可用于宿主联调，包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。
 
@@ -32,9 +32,9 @@ tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C
 
 在 Xcode 的应用 target 中加入 `iosApp/Frameworks/UPCPocketKit.xcframework` 或本地构建的框架。静态链接时选择 **Do Not Embed**，在 Swift 中使用 `import UPCPocketKit`。同一次构建链接一种配置。导出通过 Kotlin/Native 的 Objective-C 桥接。 [XCFramework 构建](https://kotlinlang.org/docs/multiplatform/multiplatform-build-native-binaries.html) · [Swift 互操作](https://kotlinlang.org/docs/native-objc-interop.html)
 
-当前固定 Kotlin 2.3.10 和 UPCPocketCore 0.4.0。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [准备脚本](../scripts/prepare-ios.sh) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
+当前固定 Kotlin 2.3.10 和 UPCPocketCore 0.4.1。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [准备脚本](../scripts/prepare-ios.sh) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
 
-`classroom`、`schedule` 与 `campus` 通过版本目录的 `upcpocket-core` 统一锁为 `0.4.0`。`settings.gradle.kts` 按工件提交固定可匿名读取的公开 Maven 地址。课表日期词法、教学周对齐、周标签展开和作息表使用 Core，日历有效性及端侧协议行为由共享层处理。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.0)
+`schedule` 和 `campus` 通过版本目录的 `upcpocket-core` 固定为 `0.4.1`，Maven 地址固定在分发提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`。Core 保留课表日期、教学周、节次、作息、通讯录搜索及公开学习平台入口。校内操作继续由公开版共享层返回 `CLOSED_SOURCE`。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1) · [对应源码](https://github.com/dlam12138/UPCPocketCore/tree/d99f85177e849d02fa8b92d3f00f0637e805d3aa) · [Maven 分发来源](https://raw.githubusercontent.com/dlam12138/UPCPocketCore/5eaf49d67d4d463144094b24e5321ea8f69c41f9/SOURCE.txt)
 
 回退到 `0.3.0` 时，同时恢复模块版本、Maven 工件提交，并恢复通讯录匹配和网页、场馆指引适配器，重跑共享测试、Swift 导入和 App CI。撤回单个模块时，其他 Core 依赖仍使用同一仓库与完整许可。
 
@@ -76,7 +76,7 @@ flowchart LR
 
 ## 校园通讯录与服务入口
 
-随包保留公开办公通讯录、教师名录和培养方案。服务目录保留校历、学校官网、学院官网和公开学习平台链接，以及原生模块入口。通讯录和课表发出的校园地图请求仍可打开占位页并显示请求地点。
+随包保留公开办公通讯录、教师名录和培养方案。服务目录保留校历、学校官网、学院官网和公开学习平台链接，以及原生模块入口。Core 0.4.1 将石大云课堂和校外访问帮助的地址置空，服务目录会跳过这两个网页入口。通讯录和课表发出的校园地图请求仍可打开占位页并显示请求地点。
 
 ## e站通公开目录与指南
 

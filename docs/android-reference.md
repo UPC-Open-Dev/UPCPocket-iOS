@@ -2,7 +2,7 @@
 
 2026-12-08，公开 iOS 仓库已按安全要求抽离校内网络接口、CAS 认证、校园地图和卓越楼平面图数据。本文记录仍可公开复用的资源与交互，并标记受影响功能。 [iOS 接入契约](ios-integration.md) · [公开版声明](../README.md)
 
-早期移植以 Android `6001b5b`、`c6d3d35` 和 `bdcf3e9` 等固定版本为对照。目录表、培养方案、部分图像和交互在这些版本中核对。KMP 继续使用发布的 UPCPocketCore 0.4.0 中的本地课表规则和目录搜索。 [Android 对照版本](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866) · [随包 Core 许可](../iosApp/Sources/UPCPocketCore-MIT.txt)
+早期移植以 Android `6001b5b`、`c6d3d35` 和 `bdcf3e9` 等固定版本为对照。目录表、培养方案、部分图像和交互在这些版本中核对。KMP 使用 UPCPocketCore 0.4.1 的离线课表规则和目录搜索。 [Android 对照版本](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866) · [Core 版本和许可](ios-integration.md#链接与最低系统版本)
 
 ## 模块与数据所有权
 

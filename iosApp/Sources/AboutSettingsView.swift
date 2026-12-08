@@ -251,7 +251,7 @@ struct AboutSettingsView: View {
                     .font(.subheadline.weight(.medium))
                 bullet("分发衍生作品时须保留版权与署名及原项目链接，并按 AGPL-3.0 提供完整对应源码。修改版支持远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。")
                 bullet("部分校内接口、CAS 认证、校园地图与卓越楼平面图数据已按安全要求闭源抽离。")
-                Text("公开源码采用 AGPL-3.0-only 许可，复用 MIT 许可的 UPCPocketCore。感谢 ZZUPocket、UPC Pocket Android 及参与试用、反馈和调试的同学。")
+                Text("公开源码和 UPCPocketCore 0.4.1 采用 AGPL-3.0-only 许可。随包保留 Core 的上游 MIT 署名与许可。感谢 ZZUPocket、UPC Pocket Android 及参与试用、反馈和调试的同学。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
 
@@ -263,8 +263,8 @@ struct AboutSettingsView: View {
                 Link(destination: URL(string: "https://github.com/dlam12138/UPCPocket")!) {
                     linkRow("UPC Pocket Android 原版", icon: "link")
                 }
-                Link(destination: URL(string: "https://github.com/dlam12138/UPCPocketCore")!) {
-                    linkRow("跨端核心库 UPCPocketCore（MIT）", icon: "link")
+                Link(destination: URL(string: "https://github.com/dlam12138/UPCPocketCore/tree/d99f85177e849d02fa8b92d3f00f0637e805d3aa")!) {
+                    linkRow("UPCPocketCore 0.4.1 对应源码", icon: "link")
                 }
                 Link(destination: URL(string: "https://github.com/3beuml/ZZUPocket")!) {
                     linkRow("上游参考 ZZUPocket (MIT)", icon: "link")
@@ -419,8 +419,8 @@ private struct OpenSourceLicensesView: View {
 
     private var entries: [BundleLicense] {
         let specs: [(title: String, subtitle: String, name: String, ext: String?)] = [
-            ("UPC Pocket 主许可证", "GNU AGPL-3.0-only", "LICENSE", nil),
-            ("UPCPocket Core 参考协议", "MIT License", "UPCPocketCore-MIT", "txt"),
+            ("UPC Pocket 与 UPCPocketCore 主许可证", "GNU AGPL-3.0-only", "LICENSE", nil),
+            ("UPCPocketCore 上游许可", "MIT License", "UPCPocketCore-MIT", "txt"),
             ("通讯录资源许可", "Apache / 项目开源协议", "DirectoryLicense", "txt"),
             ("首页头图插画许可", "资源署名与使用许可", "AndroidBannerLicense", "txt"),
         ]

@@ -10,7 +10,7 @@ final class ServiceDirectoryTests: XCTestCase {
         let directory = ServiceDirectory(defaults: defaults)
         XCTAssertEqual(directory.filtered(category: .all, query: "  智慧树  ").map(\.id), ["learning-platforms"])
         XCTAssertEqual(directory.learningPlatforms.map { $0.map(\.id) },
-                       [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"], ["cloud", "vpn"]])
+                       [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"]])
         XCTAssertTrue(directory.filtered(category: .official, query: "智慧树").isEmpty)
         XCTAssertTrue(directory.filtered(category: .life, query: "教室").isEmpty)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { $0.id == "classrooms" })
@@ -93,14 +93,13 @@ final class ServiceDirectoryTests: XCTestCase {
             ("weizhen", "https://upcwzedu.zhihuishu.com/"),
             ("yuketang", "https://www.yuketang.cn/web"),
             ("ketangpai", "https://www.ketangpai.com/"),
-            ("cloud", "https://learn.upc.edu.cn/meol/index.do"),
-            ("vpn", "https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp"),
         ]
         for (id, address) in expected {
             let service = try XCTUnwrap(directory.services.first { $0.id == id })
             guard case .web(let url) = service.route else { return XCTFail("Missing web route: \(id)") }
             XCTAssertEqual(Array(url.absoluteString.utf8), Array(address.utf8), id)
         }
+        XCTAssertFalse(directory.services.contains { ["cloud", "vpn"].contains($0.id) })
         let academic = try XCTUnwrap(directory.services.first { $0.id == "academic" })
         guard case .jwxtExams = academic.route else { return XCTFail("教务应打开考试页面") }
         XCTAssertFalse(directory.services.contains { ["shiguang", "gym", "pool"].contains($0.id) })

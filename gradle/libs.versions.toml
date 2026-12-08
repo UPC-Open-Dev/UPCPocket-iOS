@@ -4,7 +4,7 @@ coroutines = "1.10.2"
 serialization = "1.10.0"
 datetime = "0.7.1"
 io = "0.8.2"
-upcpocket-core = "0.4.0"
+upcpocket-core = "0.4.1"
 
 [libraries]
 upcpocket-campus = { module = "io.github.dlam12138.upcpocket:campus", version.ref = "upcpocket-core" }
