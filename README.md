@@ -99,6 +99,21 @@ open iosApp/UPCPocket.xcodeproj
 
 [`scripts/prepare-ios.sh`](scripts/prepare-ios.sh) 会自动编译并校验 `UPCPocketKit.xcframework`（含 ARM64 真机、Apple Silicon 与 Intel 模拟器切片）、写入 `shared/` 源码 SHA-256 戳记并生成 `iosApp/UPCPocket.xcodeproj`。如需使用 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 下载的 `UPCPocketKit-xcframework` 产物，解包至 `iosApp/Frameworks/` 后运行 `./scripts/prepare-ios.sh --allow-prebuilt` 即可完成切片校验与工程生成。 [更多构建与测试说明](iosApp/README.md#macos-构建) · [KMP 与 SwiftUI 接口契约](docs/ios-integration.md)
 
+## 安全性说明
+
+本项目代码开源，直接运行在用户本机，不设开发团队自建的账号或个人业务数据中转服务器；当前公开仓库已闭源停用校内在线接口与专有地图/平面图数据，账号凭据（如在历史版本中使用）保存在系统钥匙串（`WhenUnlockedThisDeviceOnly`），本地存储启用了备份排除与文件保护，脱敏诊断默认关闭且排除敏感字段。在正常、未越狱且未受干扰的 iOS / iPadOS 设备环境下，软件本身安全风险较低。
+
+尽管如此，任何软件都无法承诺绝对“零风险”。开发团队会尽最大努力通过开源透明、最小权限设计、数据隔离与构件校验清单（`build-manifest.json`）等措施避免安全事故发生，并在发现安全问题后及时修补。
+
+同时，应用的实际安全性高度依赖用户的设备状态、系统环境与安装来源。**如遇到以下超出本项目自身控制范围的情况，开发团队无法防御或阻止相关安全事故，也无法对此承担责任：**
+
+- **设备已越狱（Jailbreak）**：越狱会破坏 iOS 应用沙箱与系统安全边界，恶意插件或高权限程序可能绕过钥匙串与文件保护机制读取应用数据。
+- **木马病毒或恶意注入劫持**：例如安装恶意 tweak / dylib 动态库注入、进程或 WebView 劫持、恶意配置描述文件或窃密工具等。
+- **网络与安装包渠道劫持**：包括恶意 Wi-Fi、DNS/代理劫持、中间人攻击，或从非官方、不可信渠道获取被篡改重签名的 IPA 安装包（以及 Apple ID 泄露导致侧载环节风险）。
+- **其他外部攻击**：包括操作系统自身漏洞、外部网页或第三方服务被攻击等情形。
+
+**安全使用建议**：请保持设备处于未越狱的官方系统状态，仅通过官方仓库源码自行构建或从官方 GitHub Actions 下载产物并核对 `build-manifest.json`，避免在不安全设备或网络环境中保存个人敏感信息。
+
 ## 许可与致谢
 
 - **开源许可**　Copyright © UPCPocket 开发团队。分发基于本项目的衍生作品时，须保留版权、署名和原项目链接，按 AGPL-3.0 提供完整对应源码。修改版通过网页、小程序或服务器提供远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。具体条款见许可证第 4–6、13 节。 [AGPL-3.0-only](LICENSE) · [UPCPocket 原项目](https://github.com/dlam12138/UPCPocket) · [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)
