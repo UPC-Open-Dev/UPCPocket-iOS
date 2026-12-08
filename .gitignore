@@ -12,3 +12,5 @@ xcuserdata/
 /iosApp/UPCPocket.xcodeproj/
 /iosApp/Info.plist
 /iosApp/Widgets/Info.plist
+
+build-privateFull/
