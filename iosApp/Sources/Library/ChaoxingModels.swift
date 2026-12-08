@@ -5,7 +5,6 @@ enum ChaoxingSeatKind: String, CaseIterable, Identifiable, Hashable, Sendable {
     case seatengine
 
     var id: String { rawValue }
-    var api: String { rawValue }
 
     var campusLabel: String {
         switch self {
@@ -16,7 +15,7 @@ enum ChaoxingSeatKind: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var officialURL: URL? { nil }
 
-    var hiddenSystem: String { "chaoxing-\(api)" }
+    var hiddenSystem: String { "chaoxing-\(rawValue)" }
 
     var hiddenBuilding: String {
         switch self {
@@ -86,11 +85,7 @@ struct ChaoxingTimeInterval: Equatable, Identifiable, Sendable {
     let endMinute: Int
 }
 
-struct ChaoxingSelectSecrets: Equatable, Sendable {
-    let submitEnc: String
-    let wfwEngineEnc: String
-    let riskCheckRequired: Bool
-}
+struct ChaoxingSelectSecrets: Equatable, Sendable {}
 
 enum ChaoxingReservationResult: Equatable, Sendable {
     case success(seatNum: String, day: String)
