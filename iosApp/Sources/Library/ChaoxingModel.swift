@@ -15,38 +15,7 @@ protocol ChaoxingLoginService {
 
 @MainActor
 struct ChaoxingKitLoginService: ChaoxingLoginService {
-    func begin() async -> Result<ChaoxingLoginAttempt, PocketIssue> {
-        let repo = UpcPocket.shared.createChaoxingLoginRepository()
-        do {
-            let login = try await repo.beginLogin()
-            return .success(ChaoxingLoginAttempt(
-                complete: { credential, token in
-                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-                    do {
-                        let result = try await repo.completeSavedLogin(
-                            login: login,
-                            username: credential.username,
-                            password: credential.password,
-                            authorization: gate
-                        )
-                        guard let sessionToken = result.value else {
-                            return .failure(PocketIssue(sharedCode: result.error?.name))
-                        }
-                        guard let cookie = sessionToken.takeIfCurrent() else {
-                            return .failure(.superseded)
-                        }
-                        return .success(cookie)
-                    } catch {
-                        return .failure(.unexpected)
-                    }
-                },
-                cancel: { login.cancelRequests() },
-                end: { try? await repo.end(login: login) }
-            ))
-        } catch {
-            return .failure(.unexpected)
-        }
-    }
+    func begin() async -> Result<ChaoxingLoginAttempt, PocketIssue> { .failure(.closedSource) }
 }
 
 @MainActor
@@ -118,7 +87,7 @@ final class ChaoxingModel {
         self.selectedDate = initialDates.first ?? ChaoxingSeatTimes.formatDate(clock())
     }
 
-    var officialURL: URL { kind.officialURL }
+    var officialURL: URL? { kind.officialURL }
 
     var currentPendingUnknown: ChaoxingPendingSubmission? {
         guard let scope = currentPendingScope() else { return nil }
@@ -319,43 +288,7 @@ final class ChaoxingModel {
     }
 
     func completeWebLogin(cookieHeader: String, account: SchoolAccountModel) async -> String? {
-        guard !account.isChanging, let token = account.authorizationToken() else {
-            return "账号正在变更中，请稍后重试。"
-        }
-        let revision = account.revision
-        let balanceAccount: SchoolAccountModel.BalanceAccount
-        do {
-            guard let saved = try account.balanceAccount() else {
-                return "没有可用的已保存学校账号。"
-            }
-            balanceAccount = saved
-        } catch {
-            return "账号状态不可用，请返回设置核对。"
-        }
-        guard account.revision == revision, !account.isChanging, token.isValid() else {
-            return "账号已变更，请重新登录。"
-        }
-
-        lastObservedAccountRevision = revision
-        activeLoginAttempt?.cancel()
-        activeLoginAttempt = nil
-        authBusy = false
-        loginGeneration &+= 1
-        let loginGen = loginGeneration
-
-        let issue = await verifyAndActivate(
-            cookieHeader: cookieHeader,
-            expectedUsername: balanceAccount.studentId,
-            account: account,
-            accountRevision: revision,
-            token: token,
-            loginGen: loginGen
-        )
-        if issue == nil, loginGen == loginGeneration {
-            webLoginPresented = false
-            webLoginInitialIssue = nil
-        }
-        return issue
+        PocketIssue.closedSource.detail
     }
 
     private func verifyAndActivate(
@@ -366,9 +299,6 @@ final class ChaoxingModel {
         token: SchoolAccountAuthorizationToken,
         loginGen: UInt64
     ) async -> String? {
-        guard ChaoxingLoginPolicy.hasSessionCookie(cookieHeader) else {
-            return "登录后未取得有效座位会话。"
-        }
         guard loginGen == loginGeneration,
               token.isValid(),
               !account.isChanging,
@@ -779,6 +709,7 @@ final class ChaoxingModel {
         case .superseded: "登录已被取消或账号已变更。"
         case .network: "无法连接学校服务，请检查网络后重试。"
         case .timeout: "学校服务响应超时，请稍后重试。"
+        case .closedSource: issue.detail
         case .upstream: "学校服务暂时不可用，请稍后重试。"
         default: issue.detail
         }

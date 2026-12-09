@@ -10,7 +10,7 @@ final class ServiceDirectoryTests: XCTestCase {
         let directory = ServiceDirectory(defaults: defaults)
         XCTAssertEqual(directory.filtered(category: .all, query: "  智慧树  ").map(\.id), ["learning-platforms"])
         XCTAssertEqual(directory.learningPlatforms.map { $0.map(\.id) },
-                       [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"], ["cloud", "vpn"]])
+                       [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"]])
         XCTAssertTrue(directory.filtered(category: .official, query: "智慧树").isEmpty)
         XCTAssertTrue(directory.filtered(category: .life, query: "教室").isEmpty)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { $0.id == "classrooms" })
@@ -51,7 +51,7 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertTrue(directory.filtered(category: .official, query: "图书馆").isEmpty)
     }
 
-    func testNativeMapAndPowerRoutesKeepOfficialLinksSeparate() {
+    func testMapPowerAndCardKeepNativeRoutes() {
         let suite = "ServiceDirectoryTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -66,46 +66,40 @@ final class ServiceDirectoryTests: XCTestCase {
         }
         let power = directory.filtered(category: .life, query: "宿舍电量")
         XCTAssertEqual(power.map(\.id), ["power"])
-        guard let tangdaowan = power.first, case .power(let portal, let campus) = tangdaowan.route else {
+        guard let tangdaowan = power.first, case .power(let campus) = tangdaowan.route else {
             return XCTFail("宿舍电量应打开唐岛湾电费页")
         }
-        XCTAssertEqual(portal.absoluteString, "http://dfcz.upc.edu.cn/ShiYou/Default.aspx")
         XCTAssertEqual(campus, .tangdaowan)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { ["power", "campusmap"].contains($0.id) })
         guard let guzhenkou = directory.services.first(where: { $0.id == "gzkpower" }),
-              case .power(_, let gzkCampus) = guzhenkou.route else {
+              case .power(let gzkCampus) = guzhenkou.route else {
             return XCTFail("古镇口电费应打开原生古镇口页")
         }
         XCTAssertEqual(gzkCampus, .guzhenkou)
         guard let campusCard = directory.services.first(where: { $0.id == "campuscard" }),
-              case .cardBalance(let cardURL) = campusCard.route else {
+              case .cardBalance = campusCard.route else {
             return XCTFail("校园卡应打开原生余额页")
         }
-        XCTAssertEqual(cardURL.absoluteString, "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")
     }
 
     func testPublicEntryURLsAndVenueGuidesMatchOriginalBytes() throws {
         let directory = ServiceDirectory()
         let expected: [(String, String)] = [
             ("calendar", "https://jwc.upc.edu.cn/603/list.htm"),
-            ("scores", "https://app.upc.edu.cn/site/score/index"),
             ("digital", "https://i.upc.edu.cn/"),
             ("jwc", "https://jwc.upc.edu.cn/"),
             ("schools", "https://www.upc.edu.cn/jxkydw.htm"),
-            ("timetableweb", "https://app.upc.edu.cn/site/weekschedule/index"),
-            ("classroomweb", "https://app.upc.edu.cn/freeclass/wap/default/all"),
             ("zhidao", "https://passport.zhihuishu.com/login"),
             ("weizhen", "https://upcwzedu.zhihuishu.com/"),
             ("yuketang", "https://www.yuketang.cn/web"),
             ("ketangpai", "https://www.ketangpai.com/"),
-            ("cloud", "https://learn.upc.edu.cn/meol/index.do"),
-            ("vpn", "https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp"),
         ]
         for (id, address) in expected {
             let service = try XCTUnwrap(directory.services.first { $0.id == id })
             guard case .web(let url) = service.route else { return XCTFail("Missing web route: \(id)") }
             XCTAssertEqual(Array(url.absoluteString.utf8), Array(address.utf8), id)
         }
+        XCTAssertFalse(directory.services.contains { ["cloud", "vpn"].contains($0.id) })
         let academic = try XCTUnwrap(directory.services.first { $0.id == "academic" })
         guard case .jwxtExams = academic.route else { return XCTFail("教务应打开考试页面") }
         XCTAssertFalse(directory.services.contains { ["shiguang", "gym", "pool"].contains($0.id) })
@@ -117,14 +111,7 @@ final class ServiceDirectoryTests: XCTestCase {
             XCTAssertEqual(Array(venue.menu.utf8), Array(menu.utf8))
             XCTAssertEqual(Array(venue.officialURL.absoluteString.utf8), Array(address.utf8))
         }
-        for (branch, address) in [
-            (LibraryBranch.tangdaowan, "https://libspace.upc.edu.cn/libseat/"),
-            (LibraryBranch.guzhenkouEast, "https://office.chaoxing.com/front/third/apps/seat/index?fidEnc=e32f8fbde51f9dba&mappId=4197453"),
-            (LibraryBranch.qiushi, "https://office.chaoxing.com/front/third/apps/seatengine/index?fidEnc=e32f8fbde51f9dba&mappId=20853788&seatId=4258")
-        ] {
-            XCTAssertEqual(Array(branch.reservationURL.absoluteString.utf8), Array(address.utf8))
-        }
-        XCTAssertEqual(Array(CampusMapView.copyrightURL.absoluteString.utf8), Array("https://www.openstreetmap.org/copyright".utf8))
+        XCTAssertTrue(LibraryBranch.allCases.allSatisfy { $0.reservationURL == nil })
     }
 
 }

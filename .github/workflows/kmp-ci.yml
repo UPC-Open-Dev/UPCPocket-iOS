@@ -93,12 +93,10 @@ jobs:
           tar -czf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" \
             -C shared/build/XCFrameworks/release UPCPocketKit.xcframework \
             -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt AndroidBannerLicense.txt \
-            -C "$GITHUB_WORKSPACE" LICENSE \
-            -C "$GITHUB_WORKSPACE/iosApp/Sources/CampusMapResources" CampusMap-MIT.txt
+            -C "$GITHUB_WORKSPACE" LICENSE
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" UPCPocketCore-MIT.txt | cmp iosApp/Sources/UPCPocketCore-MIT.txt -
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" AndroidBannerLicense.txt | cmp iosApp/Sources/AndroidBannerLicense.txt -
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" LICENSE | cmp LICENSE -
-          tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" CampusMap-MIT.txt | cmp iosApp/Sources/CampusMapResources/CampusMap-MIT.txt -
       - name: Upload XCFramework
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -133,14 +131,8 @@ jobs:
               appex_info = plistlib.load(f)
           assert info["MinimumOSVersion"] == "17.0", info.get("MinimumOSVersion")
           assert sorted(info["UIDeviceFamily"]) == [1, 2], info.get("UIDeviceFamily")
-          ats = {
-              "NSExceptionDomains": {
-                  "dfcz.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True},
-                  "jhzf.upc.edu.cn": {"NSExceptionAllowsInsecureHTTPLoads": True},
-              }
-          }
-          assert info.get("NSAppTransportSecurity") == ats, info.get("NSAppTransportSecurity")
-          assert info.get("NSLocationWhenInUseUsageDescription"), "Missing foreground location description"
+          assert "NSAppTransportSecurity" not in info
+          assert "NSLocationWhenInUseUsageDescription" not in info
           assert "NSLocationAlwaysAndWhenInUseUsageDescription" not in info
           assert appex_info["MinimumOSVersion"] == "17.0", appex_info.get("MinimumOSVersion")
           assert sorted(appex_info["UIDeviceFamily"]) == [1, 2], appex_info.get("UIDeviceFamily")
@@ -149,8 +141,8 @@ jobs:
           assert info.get("CFBundleShortVersionString") == appex_info.get("CFBundleShortVersionString"), "App and widget marketing versions differ"
           assert info.get("CFBundleVersion") == appex_info.get("CFBundleVersion"), "App and widget build numbers differ"
           '
-          for resource in campus_map.json CampusMap-Provenance.txt CampusMap-ODbL.txt CampusMap-MIT.txt; do
-            cmp "iosApp/Sources/CampusMapResources/$resource" "$app/CampusMapResources/$resource"
+          for resource in CampusMapResources ZhuoyueFloorA.json ZhuoyueFloorB.json ZhuoyueFloorPage5.json; do
+            test ! -e "$app/$resource"
           done
           cmp iosApp/Sources/UPCPocketCore-MIT.txt "$app/UPCPocketCore-MIT.txt"
           cmp LICENSE "$app/LICENSE"

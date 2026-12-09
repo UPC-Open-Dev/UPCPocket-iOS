@@ -20,9 +20,9 @@ private struct EStationPersonalScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("数据来自本次校方登录的账号，关闭本页后清除。")
                     .font(.subheadline).foregroundStyle(.secondary)
-                Button("打开学校 e站通") {
+                Button("打开学校官网") {
                     model.invalidate()
-                    openOfficial(URL(string: "https://service.upc.edu.cn/")!)
+                    openOfficial(URL(string: "https://www.upc.edu.cn/")!)
                 }
                 if model.phase == .signedOut {
                     StatePanel(title: "暂无个人记录", detail: "同步时优先使用已保存的学校账号。", icon: "person.crop.circle", actionLabel: "同步个人办件") {

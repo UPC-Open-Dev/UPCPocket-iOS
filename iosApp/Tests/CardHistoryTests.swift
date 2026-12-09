@@ -44,11 +44,13 @@ import XCTest
         XCTAssertEqual(service.cancelCount, 1)
     }
 
-    func testFrameAndMethodPolicyRejectsSubframeAndPost() {
-        XCTAssertTrue(CardHistoryWebPolicy.isMainFrameGET(method: "GET", sourceMain: true, targetMain: true))
-        XCTAssertFalse(CardHistoryWebPolicy.isMainFrameGET(method: "GET", sourceMain: false, targetMain: true))
-        XCTAssertFalse(CardHistoryWebPolicy.isMainFrameGET(method: "GET", sourceMain: true, targetMain: false))
-        XCTAssertFalse(CardHistoryWebPolicy.isMainFrameGET(method: "POST", sourceMain: true, targetMain: true))
+    func testPublicServiceReturnsClosedSourceAndNoHistory() async {
+        let model = CardHistoryModel()
+        let account = account()
+        await model.sync(account: account)
+        XCTAssertEqual(model.issue, .closedSource)
+        XCTAssertNil(model.visibleItems)
+        XCTAssertNil(model.visibleWeb)
     }
 
     func testClearAndAccountChangeDiscardLateResults() async {

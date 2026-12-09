@@ -3,8 +3,6 @@ package com.upcpocket.shared.timetable
 import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.PocketResult
 import com.upcpocket.shared.fail
-import com.upcpocket.shared.network.integralInt
-import com.upcpocket.shared.network.schoolDate
 import com.upcpocket.shared.pocketResult
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -27,7 +25,7 @@ object TimetableV3Importer {
         val metadata = root["term"] as? JsonObject ?: invalid()
         val year = metadata.string("year")?.trim()?.takeIf { it.length in 1..40 } ?: invalid()
         val code = metadata.string("term")?.trim()?.takeIf { it.length in 1..20 } ?: invalid()
-        val start = metadata.string("startDay")?.let(::schoolDate) ?: invalid()
+        val start = metadata.string("startDay")?.let(::parseTimetableDate) ?: invalid()
         val count = metadata.strictInt("totalWeeks")?.takeIf { it in 1..MAX_TEACHING_WEEKS } ?: invalid()
         val label = when (code) { "1" -> "秋季"; "2" -> "春季"; "3" -> "夏季"; else -> "第${code}学期" }
         val term = TimetableTerm(year, code, "$year $label", start.toString(), count)
@@ -40,7 +38,7 @@ object TimetableV3Importer {
             val number = row.strictInt("week")?.takeIf { it in 1..count && it !in weeks } ?: invalid()
             val classes = (row["classes"] as? JsonArray)?.takeIf { it.size == 7 } ?: invalid()
             val dates = (row["dates"] as? JsonArray)?.takeIf { it.size == 7 } ?: invalid()
-            val week = TimetableProtocol.parseWeek(classes, dates, term, number, importedAtEpochMillis, imported = true)
+            val week = TimetableV3WeekParser.parse(classes, dates, term, number, importedAtEpochMillis)
             total += week.meetings.size
             if (total > 10_000) fail(PocketError.RESPONSE_TOO_LARGE)
             weeks[number] = week

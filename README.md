@@ -1,3 +1,24 @@
+> [!IMPORTANT]
+> ## 关于 UPCPocket 开源项目参赛、AGPL-3.0 协议合规及部分接口闭源的声明
+>
+> 我们注意到最近金山杯校园AI大赛正在举办，与此同时，我们在此严肃声明：
+>
+> 开源项目 UPCPocket（GitHub 仓库：[https://github.com/dlam12138/UPCPocket](https://github.com/dlam12138/UPCPocket)）的原开发团队已报名参加本次比赛，参赛方向涵盖 14（食堂个人饮食管理）、16（古镇口卓越楼智能导航）、17（校园百事通统一查询服务）等赛道。
+>
+> 近期我们注意到部分参赛队伍计划基于 UPCPocket 进行修改后提交参赛。本项目采用 **AGPL-3.0（GNU Affero General Public License v3.0）** 开源协议，为保障开源生态、校园数据安全及比赛公平性，现作如下声明：
+>
+> 1. **必须保留版权与署名**：任何基于 UPCPocket 修改或衍生的作品，必须在代码仓库、软件界面及参赛申报材料中明确标注原作者及原项目链接，严禁抹除原版权声明或将原项目核心功能申报为自研成果。
+> 2. **强制同协议开源**：AGPL-3.0 具有强传染性，所有二次开发后的衍生项目必须同样以 AGPL-3.0 协议公开全部源代码；即使仅通过网页、小程序或服务器端提供远程访问，同样触发完整开源义务。
+> 3. **禁止违规闭源参赛**：未履行上述署名及开源义务即直接提交参赛的行为，构成对 AGPL-3.0 协议的违约与侵权。
+> 4. **部分接口闭源说明**：接学校相关部门通知，因安全因素，原团队将对本项目中的部分接口进行闭源处理。请各相关开发者与参赛队伍注意接口及代码变更，遵守校园网络安全规定，切勿违规抓取、调用或传播未经授权的校内接口。
+>
+> 我们欢迎大家在遵守开源协议与校园安全规范的前提下进行技术交流。对于违反协议或存在抄袭、套壳行为的参赛作品，原团队将保留提交 Git 历史记录向比赛组委会申诉及追究相关责任的权利。
+>
+> **UPCPocket 开发团队**  
+> **2026年12月8日**
+
+2026-12-08 起，校内网络接口、CAS 认证、校园地图和卓越楼平面图数据已按安全要求闭源抽离。公开仓库保留可编译的接口骨架和本机离线功能。
+
 <div align="center">
 
 <img src="docs/images/app-icon.svg" width="80" height="80" alt="UPC Pocket 图标" />
@@ -14,18 +35,18 @@ Android 端请看原项目 [**UPCPocket**](https://github.com/dlam12138/UPCPocke
 
 </div>
 
+
 ## 主要功能
 
 | 功能 | 可以做什么 |
 | --- | --- |
-| 课表与学习 | 在首页查看当天安排与教学周，课表支持七列周网格、日列表、课程详情与离线 V3 课表导入；已同步的教学周可离线查看。服务页集中提供学习平台、免登录「公开培养方案」（收录 2024–2026 级 247 个专业条目与官方 PDF 原文）、AES-GCM 加密的离线「成绩与学分」快照，以及覆盖考试、成绩、培养方案、课表、选课、排课、学籍与通知的只读「教务系统」。 |
-| 地图与通讯录 | 在唐岛湾和古镇口搜索地点，预览步行与骑行路线（支持按地点或前台 `WhenInUse` 持续定位+罗盘朝向、转向/下车引导、偏航自动重算与楼内出口衔接；古镇口西区路网待补），并支持从课程详情或通讯录一键跳转地图定位。古镇口卓越楼平面图支持离线按楼层与房间检索。通讯录可离线查询 111 个公开办公窗口（含 72 处地图点位）及 1860 位教师名录。 |
-| 校园生活 | 校园卡直连查询实时主余额、过渡余额与基于真实快照的趋势曲线（7 天 / 30 天 / 90 天 / 全部），并保留官网流水入口；宿舍电量支持唐岛湾实时楼栋与房间查询（多候选防误存）、手工读数记录与充值估算，古镇口西区在明文风险提示后跳转官方网页查询；支持两校区「空闲教室」与三馆区图书馆座位预约。 |
-| 校园办事 | e站通采用「办事指南」「待处理」「在办」三标签页一体化呈现，匿名查询公开指南，个人办件按需接入校方授权并支持官方页面交接与离页/换号清理。 |
-| 待办与专注 | 本机日程与待办支持日期安排、截止时间、重要度与手动排序及一次性系统提醒；专注页提供番茄钟计时、状态恢复、记录补录与统计。 |
-| 桌面组件 | 基于 WidgetKit 扩展提供锁屏（矩形/行内）与桌面多尺寸的「今日课表」「今明课表」「本周课表」「校园卡余额」「唐岛湾电量」「待办清单」，按上海时间渲染并支持 `upcpocket://` 深链直达（校园卡快照不含学号且随换号清理）。 |
+| 课表与学习 | 导入 V3 课表文件或文本，按周网格或日列表查看课程。已有校园课表缓存可以离线查看。随包提供 2024–2026 级公开培养方案，已有加密成绩快照可用于估算学分进度。 |
+| 通讯录 | 离线查找 111 个公开办公窗口及 1,860 位教师。校园地图与卓越楼平面图入口显示闭源提示。 |
+| 校园生活 | 查看本机已有校园卡余额和趋势快照，手工记录唐岛湾宿舍电量并估算充值度数。空闲教室、图书馆预约、教务、e站通及其他校内接口显示闭源提示。 |
+| 待办与专注 | 本机日程与待办支持日期安排、截止时间、重要度、手动排序和一次性提醒。专注支持番茄钟、记录补录与统计。 |
+| 桌面组件 | 六组桌面与锁屏 WidgetKit 小组件读取本机课表、余额、电量及待办快照，并通过 `upcpocket://` 打开对应页面。 |
 
-> 课表优先读取本机缓存，点刷新或选周后再按需联网；学校账号保存在系统钥匙串（`WhenUnlockedThisDeviceOnly`），切换、改密或删除账号前会同步清除课表、桌面组件快照、校园卡余额、离线成绩、培养方案目标及本机诊断缓存。 [KMP 与 SwiftUI 接口契约](docs/ios-integration.md)
+学校账号保存在系统钥匙串（`WhenUnlockedThisDeviceOnly`）。切换、改密或删除账号时，应用会清理与账号相关的课表、组件、校园卡、离线成绩、培养方案目标及诊断数据。 [KMP 与 SwiftUI 接口契约](docs/ios-integration.md)
 
 首页「校园账户」集中显示校园卡余额、电量记录与待办概览，支持数值遮罩开关；「设置 → 首页设置」可配置校区/早晚时段头图、节日诗词或自定义座右铭、首页纪念日及模块显隐与顺序。 [首页个性化与外观](iosApp/README.md#首页个性化外观与本机诊断)
 
@@ -34,7 +55,7 @@ Android 端请看原项目 [**UPCPocket**](https://github.com/dlam12138/UPCPocke
 ## 开始使用
 
 1. **安装。** 通过 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 的 **Artifacts** 下载无签名构建产物 `UPCPocket-unsigned`（附带构建元数据清单 `build-manifest.json`）。解压获得 `UPCPocket-unsigned.ipa` 后，可用个人 Apple 账号通过 Sideloadly 或 AltStore Classic 签名安装到 iPhone 或 iPad。 [侧载安装步骤](iosApp/README.md#windows-侧载到-ipad)
-2. **同步课表。** 在「设置 → 学校账号」保存本人学号与密码，返回课表页点右上角「刷新课表」；学校要求验证时，可按提示打开独立网页完成登录（支持填入已保存账号）并由系统自动接续完成课表同步。
+2. **导入课表。** 在「课表 → 导入课表」选择 V3 文件或粘贴内容，预览后确认。已有校园缓存也可离线查看。
 3. **按需设置。** 在「设置」选定常用校区、深浅显示模式、外观材质与主题强调色；首页「当天安排」或服务卡片支持快捷跳转与置顶，长按桌面空白处可添加 UPC Pocket 课表、校园卡、电量与待办小组件。 [试跑验收顺序](iosApp/README.md#试跑顺序)
 
 **液态玻璃与外观。** 在「设置 → 外观 → 表面样式」选择「液态玻璃」或「质感」。在 iOS / iPadOS 26 及以上系统中，「液态玻璃」为悬浮底栏、卡片、芯片与按键提供通透玻璃材质与高光边框，并支持按住底栏横向拖动放大液态镜头切换一级页面；较早系统自动回退为超薄材质。选择「质感」或开启系统「减弱透明度」时统一切换为高对比实色样式。另提供 8 组强调色、取色卡/背景自动取色及全局与校园卡自定义背景图（不申请额外相册权限）。
@@ -43,18 +64,18 @@ Android 端请看原项目 [**UPCPocket**](https://github.com/dlam12138/UPCPocke
 
 ## Android 版
 
-Android 原版应用（Kotlin、Jetpack Compose、Room、WorkManager）请前往主仓库 [**UPCPocket**](https://github.com/dlam12138/UPCPocket)；Android 9–11 设备可关注社区维护的 [**UPCPocket-LowAndroid-Compat**](https://github.com/SPV233e6/UPCPocket-LowAndroid-Compat)。跨端协议与模块移植详情见 [Android 原版调查](docs/android-reference.md)。
+Android 原版应用（Kotlin、Jetpack Compose、Room、WorkManager）请前往主仓库 [**UPCPocket**](https://github.com/dlam12138/UPCPocket)；Android 9–11 设备可关注社区维护的 [**UPCPocket-LowAndroid-Compat**](https://github.com/SPV233e6/UPCPocket-LowAndroid-Compat)。跨端离线模块移植详情见 [Android 原版调查](docs/android-reference.md)。
 
 ## 开发
 
-项目采用 **Kotlin Multiplatform** 编写共享网络、协议与本地存储（Kotlin `2.3.10`、Ktor `3.4.4`、`UPCPocketCore 0.4.0`、Gradle `8.13`），由 **SwiftUI**、**Observation** 与 **WidgetKit** 构建 iOS / iPadOS 17.0+ 通用宿主。参与开发时请先阅读 [协作指引](AGENTS.md)。
+项目采用 **Kotlin Multiplatform** 编写共享业务接口与本地存储（Kotlin `2.3.10`、`UPCPocketCore 0.4.1`、Gradle `8.13`），由 **SwiftUI**、**Observation** 与 **WidgetKit** 构建 iOS / iPadOS 17.0+ 通用宿主。参与开发时请先阅读 [协作指引](AGENTS.md)。
 
 [接入与数据契约](docs/ios-integration.md) · [App 构建与侧载](iosApp/README.md) · [KMP CI 工作流](.github/workflows/kmp-ci.yml) · [版本目录](gradle/libs.versions.toml)
 
 ### 目录分工
 
 - 根目录管理 Gradle Wrapper、依赖版本、工程准备脚本（[`scripts/`](scripts/)）与 CI。
-- [`shared/`](shared/) 放置 KMP 共享业务、网络协议、原子存储（含 iOS 备份排除与文件保护）、XCFramework 导出与公共测试。
+- [`shared/`](shared/) 放置 KMP 共享业务接口、离线导入与原子存储（含 iOS 备份排除与文件保护）、XCFramework 导出与公共测试。
 - [`iosApp/`](iosApp/) 放置 SwiftUI 宿主、WidgetKit 扩展（`WidgetShared/`、`Widgets/`）、Swift 单元测试与 XcodeGen 配置（[`project.yml`](iosApp/project.yml)），覆盖 iPhone / iPad（App 最低系统为 iOS 17.0，共享框架部署下限为 iOS 15.0）。
 
 ### Windows 开发
@@ -65,7 +86,7 @@ Android 原版应用（Kotlin、Jetpack Compose、Room、WorkManager）请前往
 .\gradlew.bat :shared:compileCommonMainKotlinMetadata :shared:jvmTest
 ```
 
-测试基于合成响应、临时目录与随包公开办公通讯录，报告位于 `shared/build/reports/tests/jvmTest/index.html`。执行 `.\gradlew.bat :shared:build` 还可在 Windows 校验三个 iOS Target 的 Kotlin/Native 编译；Apple Framework 链接与 Swift 单元测试需在 macOS 运行。
+测试覆盖闭源失败契约、临时目录中的本机存储与随包公开办公通讯录，报告位于 `shared/build/reports/tests/jvmTest/index.html`。执行 `.\gradlew.bat :shared:build` 还可在 Windows 校验三个 iOS Target 的 Kotlin/Native 编译；Apple Framework 链接与 Swift 单元测试需在 macOS 运行。
 
 ### macOS 本地构建
 
@@ -78,12 +99,27 @@ open iosApp/UPCPocket.xcodeproj
 
 [`scripts/prepare-ios.sh`](scripts/prepare-ios.sh) 会自动编译并校验 `UPCPocketKit.xcframework`（含 ARM64 真机、Apple Silicon 与 Intel 模拟器切片）、写入 `shared/` 源码 SHA-256 戳记并生成 `iosApp/UPCPocket.xcodeproj`。如需使用 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 下载的 `UPCPocketKit-xcframework` 产物，解包至 `iosApp/Frameworks/` 后运行 `./scripts/prepare-ios.sh --allow-prebuilt` 即可完成切片校验与工程生成。 [更多构建与测试说明](iosApp/README.md#macos-构建) · [KMP 与 SwiftUI 接口契约](docs/ios-integration.md)
 
+## 安全性说明
+
+本项目代码开源，直接运行在用户本机，不设开发团队自建的账号或个人业务数据中转服务器；当前公开仓库已闭源停用校内在线接口与专有地图/平面图数据，账号凭据（如在历史版本中使用）保存在系统钥匙串（`WhenUnlockedThisDeviceOnly`），本地存储启用了备份排除与文件保护，脱敏诊断默认关闭且排除敏感字段。在正常、未越狱且未受干扰的 iOS / iPadOS 设备环境下，软件本身安全风险较低。
+
+尽管如此，任何软件都无法承诺绝对“零风险”。开发团队会尽最大努力通过开源透明、最小权限设计、数据隔离与构件校验清单（`build-manifest.json`）等措施避免安全事故发生，并在发现安全问题后及时修补。
+
+同时，应用的实际安全性高度依赖用户的设备状态、系统环境与安装来源。**如遇到以下超出本项目自身控制范围的情况，开发团队无法防御或阻止相关安全事故，也无法对此承担责任：**
+
+- **设备已越狱（Jailbreak）**：越狱会破坏 iOS 应用沙箱与系统安全边界，恶意插件或高权限程序可能绕过钥匙串与文件保护机制读取应用数据。
+- **木马病毒或恶意注入劫持**：例如安装恶意 tweak / dylib 动态库注入、进程或 WebView 劫持、恶意配置描述文件或窃密工具等。
+- **网络与安装包渠道劫持**：包括恶意 Wi-Fi、DNS/代理劫持、中间人攻击，或从非官方、不可信渠道获取被篡改重签名的 IPA 安装包（以及 Apple ID 泄露导致侧载环节风险）。
+- **其他外部攻击**：包括操作系统自身漏洞、外部网页或第三方服务被攻击等情形。
+
+**安全使用建议**：请保持设备处于未越狱的官方系统状态，仅通过官方仓库源码自行构建或从官方 GitHub Actions 下载产物并核对 `build-manifest.json`，避免在不安全设备或网络环境中保存个人敏感信息。
+
 ## 许可与致谢
 
-- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。
+- **开源许可**　Copyright © UPCPocket 开发团队。分发基于本项目的衍生作品时，须保留版权、署名和原项目链接，按 AGPL-3.0 提供完整对应源码。修改版通过网页、小程序或服务器提供远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。具体条款见许可证第 4–6、13 节。 [AGPL-3.0-only](LICENSE) · [UPCPocket 原项目](https://github.com/dlam12138/UPCPocket) · [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)
 - **商业授权**　如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
 
-随项目分发的第三方内容保留各自的版权与许可：[图标与头图 MIT 许可](iosApp/Sources/AndroidBannerLicense.txt)、[通讯录 MIT 许可](iosApp/Sources/DirectoryLicense.txt)、[地图来源及 MIT、ODbL 许可](iosApp/Sources/CampusMapResources/)、[Core MIT 许可](iosApp/Sources/UPCPocketCore-MIT.txt)。校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发。
+随包 `LICENSE` 提供本项目与 UPCPocketCore 0.4.1 共用的 AGPL-3.0 许可正文。各上游内容的署名与许可随包保留。 [Core 0.4.1 对应源码](https://github.com/dlam12138/UPCPocketCore/tree/d99f85177e849d02fa8b92d3f00f0637e805d3aa) · [Core 上游 MIT 许可](iosApp/Sources/UPCPocketCore-MIT.txt) · [图标与头图 MIT 许可](iosApp/Sources/AndroidBannerLicense.txt) · [通讯录 MIT 许可](iosApp/Sources/DirectoryLicense.txt)
 
 - Android 原项目与核心库：[dlam12138/UPCPocket](https://github.com/dlam12138/UPCPocket) · [dlam12138/UPCPocketCore](https://github.com/dlam12138/UPCPocketCore)（模块、接口与本地存储的移植依据见 [Android 原版调查](docs/android-reference.md)）。
-- 上游参考：[3beuml/ZZUPocket](https://github.com/3beuml/ZZUPocket)（MIT）、[Salvation7/UPCPocket-iOS](https://github.com/Salvation7/UPCPocket-iOS)（仅作功能边界与交互思路参考，网络协议、业务状态与本地缓存均按本项目 KMP + SwiftUI 架构独立实现）。
+- 上游参考：[3beuml/ZZUPocket](https://github.com/3beuml/ZZUPocket)（MIT）、[Salvation7/UPCPocket-iOS](https://github.com/Salvation7/UPCPocket-iOS)（仅作功能边界与交互思路参考）。

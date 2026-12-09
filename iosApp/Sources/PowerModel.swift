@@ -41,9 +41,9 @@ protocol PowerStorage {
 }
 
 extension PowerStorage {
-    func fetchBuildings() async -> Result<[String], PocketIssue> { .success([]) }
+    func fetchBuildings() async -> Result<[String], PocketIssue> { .failure(.closedSource) }
     func queryTangdaowan(building _: String, room _: String) async -> Result<PowerQueryResult, PocketIssue> {
-        .failure(.unexpected)
+        .failure(.closedSource)
     }
     func guzhenkouURL(studentId: String) -> URL? {
         UpcPocket.shared.power.guzhenkouUrl(studentId: studentId).flatMap(URL.init(string:))

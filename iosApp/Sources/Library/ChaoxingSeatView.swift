@@ -113,7 +113,7 @@ struct ChaoxingSeatView: View {
                 }
                 Menu {
                     Button("打开学校页面", systemImage: "safari") {
-                        openOfficial(model.officialURL)
+                        if let url = model.officialURL { openOfficial(url) }
                     }
                     if model.hasSession {
                         Button("退出超星登录", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
@@ -228,7 +228,7 @@ struct ChaoxingSeatView: View {
                         .disabled(model.authBusy || account.isChanging)
                     }
                     Button("打开学校页面") {
-                        openOfficial(model.officialURL)
+                        if let url = model.officialURL { openOfficial(url) }
                     }
                     .pocketSecondaryButton()
                 }
@@ -334,7 +334,7 @@ private struct ChaoxingRoomDetailView: View {
                 .accessibilityLabel("刷新占用状态")
 
                 Button {
-                    openOfficial(model.officialURL)
+                    if let url = model.officialURL { openOfficial(url) }
                 } label: {
                     Image(systemName: "safari")
                 }
@@ -392,7 +392,7 @@ private struct ChaoxingRoomDetailView: View {
                         .font(.subheadline)
                     HStack(spacing: 10) {
                         Button("前往学校页面核对记录") {
-                            openOfficial(model.officialURL)
+                            if let url = model.officialURL { openOfficial(url) }
                         }
                         .pocketPrimaryButton()
 
@@ -415,7 +415,7 @@ private struct ChaoxingRoomDetailView: View {
                     Text(statusMessage).font(.subheadline)
                     if model.reservationSucceeded || model.interactionRequired {
                         Button(model.interactionRequired ? "前往学校页面完成验证" : "前往学校页面核对记录") {
-                            openOfficial(model.officialURL)
+                            if let url = model.officialURL { openOfficial(url) }
                         }
                         .pocketSecondaryButton()
                     }
@@ -628,7 +628,7 @@ private struct ChaoxingRoomDetailView: View {
                 let openOfficialOnly = model.reservationUnknown || model.reservationSucceeded || model.interactionRequired
                 Button {
                     if openOfficialOnly {
-                        openOfficial(model.officialURL)
+                        if let url = model.officialURL { openOfficial(url) }
                     } else {
                         confirmPresented = true
                     }

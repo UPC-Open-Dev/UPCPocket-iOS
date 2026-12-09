@@ -3,7 +3,7 @@ import UPCPocketKit
 @testable import UPCPocket
 
 final class DirectoryTests: XCTestCase {
-    func testBundledDirectoryLoadsFiltersAndResolvesMapTargets() throws {
+    func testBundledDirectoryLoadsFiltersAndKeepsMapReferences() throws {
         let dirURL = try XCTUnwrap(Bundle.main.url(forResource: "DirectoryData", withExtension: "json"))
         let dirRaw = try String(contentsOf: dirURL, encoding: .utf8)
         let directory = try XCTUnwrap(CampusDirectory.companion.parse(raw: dirRaw))
@@ -23,19 +23,8 @@ final class DirectoryTests: XCTestCase {
         XCTAssertTrue(directory.search(campus: "tdw", keyword: "普通话水平测试").contains { $0.phones.isEmpty })
         XCTAssertTrue(directory.search(campus: "tdw", keyword: "不可能匹配的关键词").isEmpty)
 
-        let mapURL = try XCTUnwrap(
-            Bundle.main.url(forResource: "campus_map", withExtension: "json", subdirectory: "CampusMapResources")
-        )
-        let campusMap = try XCTUnwrap(CampusMap.companion.parse(raw: String(contentsOf: mapURL, encoding: .utf8)).value)
-
         let mappedOffices = allOffices.filter { $0.mapTarget != nil }
         XCTAssertEqual(mappedOffices.count, 72)
-        for office in mappedOffices {
-            let target = try XCTUnwrap(office.mapTarget)
-            XCTAssertNotNil(
-                campusMap.resolvePlace(campus: target.campus, placeId: target.placeId),
-                "Expected valid map place for \(office.id) -> \(target.campus)/\(target.placeId)"
-            )
-        }
+        XCTAssertTrue(mappedOffices.allSatisfy { !($0.mapTarget?.placeId.isEmpty ?? true) })
     }
 }

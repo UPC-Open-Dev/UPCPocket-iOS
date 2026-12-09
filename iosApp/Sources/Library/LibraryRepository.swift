@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 enum LibraryIssue: LocalizedError, Equatable {
@@ -190,338 +189,61 @@ struct LibraryBooking: Hashable, Codable {
 
 @MainActor
 struct LibraryRepository {
-    typealias Transport = @MainActor (URLRequest) async throws -> (Data, HTTPURLResponse)
-
-    private let transport: Transport
-    private let account: SchoolAccountAuthorizationToken?
-    private let page: SchoolAccountAuthorizationToken?
-    private static let host = "libspace.upc.edu.cn"
-    private static let limit = 2 * 1024 * 1024
-    // Public request-signing configuration from libseat's client, also used by Android UpcLibrarySigning.
-    private static let signingKey = SymmetricKey(data: Data([0x6c, 0x65, 0x6f, 0x73, 0x33, 0x63, 0x72, 0x33, 0x74]))
-
-    init(transport: Transport? = nil) {
-        self.init(transport: transport ?? Self.send, account: nil, page: nil)
-    }
-
-    private init(transport: @escaping Transport, account: SchoolAccountAuthorizationToken?, page: SchoolAccountAuthorizationToken?) {
-        self.transport = transport
-        self.account = account
-        self.page = page
-    }
-
-    func scoped(account: SchoolAccountAuthorizationToken, page: SchoolAccountAuthorizationToken) -> Self {
-        Self(transport: transport, account: account, page: page)
-    }
-
-    private func checkAuthorization() throws {
-        try Task.checkCancellation()
-        guard account?.isValid() != false, page?.isValid() != false else { throw CancellationError() }
-    }
+    func scoped(account: SchoolAccountAuthorizationToken, page: SchoolAccountAuthorizationToken) -> Self { self }
 
     func authenticate(_ token: String, alreadySeatToken: Bool) async throws -> LibrarySession {
-        let seatToken: String
-        if alreadySeatToken {
-            seatToken = token
-        } else {
-            let body = try await request("POST", ["rest", "ssoAuth"], token: token, form: ["token": token])
-            seatToken = try Self.required(body as? [String: Any], "token")
-        }
-        guard let user = try await request("GET", ["rest", "v2", "user"], token: seatToken) as? [String: Any] else {
-            throw LibraryIssue.invalidResponse
-        }
-        let username = try Self.required(user, "username")
-        return LibrarySession(
-            user: LibraryUser(id: try Self.required(user, "id"), username: username, name: Self.text(user["name"]) ?? username),
-            token: seatToken
-        )
+        throw PocketIssue.closedSource
     }
 
     func filters(_ token: String) async throws -> LibraryFilters {
-        guard let body = try await request("GET", ["rest", "v2", "free", "filters"], token: token) as? [String: Any],
-              let dates = body["dates"] as? [String], !dates.isEmpty,
-              let buildings = body["buildings"] as? [Any], !buildings.isEmpty,
-              dates.allSatisfy({ CampusClock.date($0) != nil }) else { throw LibraryIssue.invalidResponse }
-        let parsed = try buildings.map { entry -> LibraryBuilding in
-            if let pair = entry as? [Any], pair.count >= 2,
-               let id = Self.text(pair[0]), let name = Self.text(pair[1]) {
-                return LibraryBuilding(id: id, name: name)
-            }
-            return LibraryBuilding(id: try Self.required(entry as? [String: Any], "id"),
-                                   name: try Self.required(entry as? [String: Any], "name"))
-        }
-        guard Set(parsed.map(\.id)).count == parsed.count else { throw LibraryIssue.invalidResponse }
-        return LibraryFilters(dates: Array(Set(dates)).sorted(), buildings: parsed)
+        throw PocketIssue.closedSource
     }
 
     func rooms(_ token: String, building: String, date: String) async throws -> [LibraryRoom] {
-        guard let rooms = try await request("GET", ["rest", "v2", "room", "stats2", building, date], token: token) as? [[String: Any]] else {
-            throw LibraryIssue.invalidResponse
-        }
-        let parsed = try rooms.map { room in
-            LibraryRoom(id: try Self.required(room, "roomId", "id"), name: try Self.required(room, "room", "roomName", "name"),
-                        floor: Self.text(room["floor"]).flatMap(Int.init))
-        }
-        guard Set(parsed.map(\.id)).count == parsed.count else { throw LibraryIssue.invalidResponse }
-        return parsed
+        throw PocketIssue.closedSource
     }
 
     func layout(_ token: String, room: String, date: String) async throws -> LibraryLayout {
-        try Self.parseLayout(await request("GET", ["rest", "v2", "room", "layoutByDate", room, date], token: token))
+        throw PocketIssue.closedSource
     }
 
     static func parseLayout(_ data: Any) throws -> LibraryLayout {
-        guard let body = data as? [String: Any], let rows = text(body["rows"]).flatMap(Int.init),
-              let columns = text(body["cols"]).flatMap(Int.init), (1...200).contains(rows), (1...200).contains(columns),
-              let cells = body["layout"] as? [String: [String: Any]] else { throw LibraryIssue.invalidResponse }
-        let seats = try cells.compactMap { key, cell -> LibrarySeat? in
-            guard (text(cell["type"]) ?? "seat").lowercased() == "seat" else { return nil }
-            let position = Int(key)
-            let parts = key.split(separator: "_").compactMap { Int($0) }
-            guard let row = text(cell["row"]).flatMap(Int.init) ?? position.map({ $0 / 1000 }) ?? parts.first,
-                  let column = text(cell["col"]).flatMap(Int.init) ?? position.map({ $0 % 1000 }) ?? (parts.count == 2 ? parts[1] : nil),
-                  (0...rows).contains(row), (0...columns).contains(column) else { throw LibraryIssue.invalidResponse }
-            return LibrarySeat(id: try required(cell, "id"), name: try required(cell, "name"), row: row, column: column,
-                               enabled: flag(cell["enabled"]) == true, campusOnly: flag(cell["local"]) == true,
-                               status: text(cell["status"])?.uppercased() ?? "")
-        }
-        let positions = Set(seats.map { $0.row * 1000 + $0.column })
-        guard !seats.isEmpty, positions.count == seats.count, Set(seats.map(\.id)).count == seats.count
-        else { throw LibraryIssue.invalidResponse }
-        return LibraryLayout(rows: rows, columns: columns, seats: seats.sorted { ($0.row, $0.column) < ($1.row, $1.column) })
+        throw PocketIssue.closedSource
     }
 
     func startTimes(_ token: String, seat: String, date: String) async throws -> [LibraryTime] {
-        try Self.times(await request("GET", ["rest", "v2", "startTimesForSeat", seat, date], token: token), "startTimes")
+        throw PocketIssue.closedSource
     }
 
     func endTimes(_ token: String, seat: String, date: String, start: String) async throws -> [LibraryTime] {
-        try Self.times(await request("GET", ["rest", "v2", "endTimesForSeat", seat, date, start], token: token), "endTimes")
+        throw PocketIssue.closedSource
     }
 
     func reservations(_ token: String, timeout: TimeInterval = 20) async throws -> [LibraryReservation] {
-        let body = try await request("GET", ["rest", "v2", "user", "reservations"], token: token,
-                                     timeout: timeout, requiresData: true)
-        if body is NSNull { return [] }
-        return try Self.reservationRows(body)
+        throw PocketIssue.closedSource
     }
 
     func history(_ token: String, page: Int) async throws -> LibraryHistoryPage {
-        let size = 50
-        let pageNumber = String(page)
-        let body = try await request("GET", ["rest", "v2", "history", pageNumber, String(size)], token: token,
-                                     query: ["page": pageNumber, "pageSize": String(size)])
-        return try Self.parseHistory(body, size: size)
+        throw PocketIssue.closedSource
     }
 
     static func parseHistory(_ body: Any, size: Int = 50) throws -> LibraryHistoryPage {
-        if body is NSNull { return LibraryHistoryPage(records: [], total: 0) }
-        if let rows = body as? [[String: Any]] {
-            let parsed = try reservationRows(rows)
-            guard parsed.count <= size else { throw LibraryIssue.invalidResponse }
-            return LibraryHistoryPage(records: parsed, total: parsed.count)
-        }
-        guard let object = body as? [String: Any] else { throw LibraryIssue.invalidResponse }
-        let raw = object["reservations"] ?? object["records"] ?? object["list"]
-        if raw == nil || raw is NSNull {
-            let total = Self.text(object["count"] ?? object["total"] ?? object["totalCount"]).flatMap(Int.init)
-            guard total == nil || total == 0 else { throw LibraryIssue.invalidResponse }
-            return LibraryHistoryPage(records: [], total: 0)
-        }
-        guard let rows = raw as? [[String: Any]] else { throw LibraryIssue.invalidResponse }
-        let parsed = try reservationRows(rows)
-        let reported = Self.text(object["count"] ?? object["total"] ?? object["totalCount"]).flatMap(Int.init)
-        guard parsed.count <= size, reported == nil || reported! >= 0 else { throw LibraryIssue.invalidResponse }
-        // Some deployments report a page-local or stale count. Showing the rows
-        // that were actually returned is safer than failing the whole list.
-        return LibraryHistoryPage(records: parsed, total: max(reported ?? parsed.count, parsed.count))
-    }
-
-    private static func reservationRows(_ body: Any) throws -> [LibraryReservation] {
-        guard let rows = body as? [[String: Any]] else { throw LibraryIssue.invalidResponse }
-        let parsed = try rows.map { row in
-            LibraryReservation(id: try required(row, "id"), date: try required(row, "date", "onDate"),
-                               begin: try required(row, "begin"), end: try required(row, "end"),
-                               location: try required(row, "location", "loc"), status: text(row["stat"] ?? row["status"])?.uppercased() ?? "",
-                               seatID: text(row["seatId"]), roomID: text(row["roomId"]),
-                               roomName: text(row["roomName"] ?? row["room"]),
-                               seatName: text(row["seatName"] ?? row["seatNo"]))
-        }
-        guard Set(parsed.map(\.id)).count == parsed.count else { throw LibraryIssue.invalidResponse }
-        return parsed
+        throw PocketIssue.closedSource
     }
 
     func requiresCaptcha(_ token: String) async throws -> Bool {
-        let body = try await request("GET", ["rest", "v2", "settings"], token: token, tokenInQuery: false)
-        guard let response = body as? [String: Any], let enabled = Self.flag(response["isCaptchaOpen"]) else {
-            throw LibraryIssue.invalidResponse
-        }
-        return enabled
+        throw PocketIssue.closedSource
     }
 
     func reserve(_ session: LibrarySession, booking: LibraryBooking) async throws {
-        _ = try await request("POST", ["rest", "v2", "freeBook"], token: session.token, form: [
-            "startTime": booking.start.id == "now" ? "-1" : booking.start.id, "endTime": booking.end.id,
-            "seat": booking.seat.id, "date": booking.date, "userId": session.user.id,
-            "username": session.user.username, "authid": ""
-        ], write: true)
+        throw PocketIssue.closedSource
     }
 
     func cancel(_ token: String, reservation: String) async throws {
-        _ = try await request("GET", ["rest", "v2", "cancel", reservation], token: token, write: true)
-    }
-
-    private func request(_ method: String, _ path: [String], token: String, form: [String: String]? = nil,
-                         tokenInQuery: Bool = true, query: [String: String] = [:], write: Bool = false,
-                         timeout: TimeInterval = 20, requiresData: Bool = false) async throws -> Any {
-        try checkAuthorization()
-        guard !token.isEmpty, token.utf8.count <= 4096,
-              token.utf8.allSatisfy({ (33...126).contains($0) }),
-              path.allSatisfy(Self.isPathComponent) else { throw LibraryIssue.invalidResponse }
-        var parts = URLComponents()
-        parts.scheme = "https"
-        parts.host = Self.host
-        parts.path = "/" + path.joined(separator: "/")
-        var query = query
-        if tokenInQuery { query["token"] = token }
-        if !query.isEmpty { parts.percentEncodedQuery = Self.formEncode(query) }
-        guard let url = parts.url else { throw LibraryIssue.invalidResponse }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
-        request.httpMethod = method
-        let id = UUID().uuidString.lowercased()
-        let timestamp = Int64(Date.now.timeIntervalSince1970 * 1000)
-        for (key, value) in [
-            "Authorization": token, "Accept": "application/json", "loginType": "PC",
-            "X-request-id": id, "X-request-date": String(timestamp),
-            "X-hmac-request-key": Self.sign(method: method, id: id, timestamp: timestamp),
-            "Cache-Control": "no-store"
-        ] { request.setValue(value, forHTTPHeaderField: key) }
-        if let form {
-            request.httpBody = Data(Self.formEncode(form).utf8)
-            request.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")
-        }
-
-        let (bytes, response): (Data, HTTPURLResponse)
-        do {
-            if !write, let account, let page {
-                let prepared = request
-                (bytes, response) = try await account.authorizedRead {
-                    try await page.authorizedRead { try await transport(prepared) }
-                }
-            } else {
-                (bytes, response) = try await transport(request)
-            }
-            try checkAuthorization()
-        } catch {
-            if write { throw LibraryIssue.writeUnknown }
-            if error is CancellationError { throw error }
-            throw (error as? LibraryIssue) ?? LibraryIssue.unavailable
-        }
-        if [401, 403].contains(response.statusCode) { throw LibraryIssue.signInRequired }
-        guard (200..<300).contains(response.statusCode), bytes.count <= Self.limit else {
-            throw write ? LibraryIssue.writeUnknown : LibraryIssue.unavailable
-        }
-        let requireSuccess = path == ["rest", "ssoAuth"]
-        return try Self.parseEnvelope(bytes, write: write, requiresData: requiresData, requireExplicitSuccess: requireSuccess)
+        throw PocketIssue.closedSource
     }
 
     static func parseEnvelope(_ bytes: Data, write: Bool, requiresData: Bool = false, requireExplicitSuccess: Bool = false) throws -> Any {
-        let unconfirmed: LibraryIssue = write ? .writeUnknown : .invalidResponse
-        guard let root = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { throw unconfirmed }
-        let code = text(root["code"]).flatMap(Int.init)
-        if code == 12 { throw LibraryIssue.signInRequired }
-        let status = text(root["status"])?.lowercased()
-        if flag(root["status"]) == false || flag(root["success"]) == false || ["fail", "error", "failure"].contains(status ?? "") {
-            throw LibraryIssue.rejected(text(root["message"]).map { String($0.prefix(160)) } ?? "图书馆拒绝了这项操作。")
-        }
-        if let code, ![0, 200].contains(code) {
-            if write { throw unconfirmed }
-            throw LibraryIssue.rejected(text(root["message"]).map { String($0.prefix(160)) } ?? "图书馆拒绝了这项操作。")
-        }
-        let confirmed = flag(root["status"]) == true || flag(root["success"]) == true || status == "success" || code == 0 || code == 200
-        guard confirmed || (!requireExplicitSuccess && !write && root["data"] != nil) else { throw unconfirmed }
-        if let data = root["data"] { return data }
-        if requiresData { throw unconfirmed }
-        return NSNull()
-    }
-
-    static func sign(method: String, id: String, timestamp: Int64) -> String {
-        let message = Data("seat::\(id)::\(timestamp)::\(method)".utf8)
-        return HMAC<SHA256>.authenticationCode(for: message, using: signingKey)
-            .map { String(format: "%02x", $0) }.joined()
-    }
-
-    private static func formEncode(_ fields: [String: String]) -> String {
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        func escape(_ value: String) -> String {
-            value.addingPercentEncoding(withAllowedCharacters: allowed)?.replacingOccurrences(of: "%20", with: "+") ?? ""
-        }
-        return fields.sorted { $0.key < $1.key }.map { "\(escape($0.key))=\(escape($0.value))" }.joined(separator: "&")
-    }
-
-    private static func isPathComponent(_ value: String) -> Bool {
-        !value.isEmpty && value.utf8.count <= 80 && value != "." && value != ".."
-            && value.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 58, 95].contains($0) }
-    }
-
-    private static func text(_ value: Any?) -> String? {
-        let raw = (value as? String) ?? (value as? NSNumber)?.stringValue
-        guard let raw, !raw.isEmpty else { return nil }
-        return raw
-    }
-
-    private static func required(_ object: [String: Any]?, _ keys: String...) throws -> String {
-        for key in keys {
-            if let value = text(object?[key]), !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return value
-            }
-        }
-        throw LibraryIssue.invalidResponse
-    }
-
-    private static func flag(_ input: Any?) -> Bool? {
-        switch text(input)?.lowercased() {
-        case "true", "1": true
-        case "false", "0": false
-        default: nil
-        }
-    }
-
-    private static func times(_ value: Any, _ key: String) throws -> [LibraryTime] {
-        guard let rows = (value as? [String: Any])?[key] as? [[String: Any]] else { throw LibraryIssue.invalidResponse }
-        let parsed = try rows.map { row in
-            let id = try required(row, "id")
-            return LibraryTime(id: id, label: text(row["value"]) ?? id)
-        }
-        guard Set(parsed.map(\.id)).count == parsed.count else { throw LibraryIssue.invalidResponse }
-        return parsed
-    }
-
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieStorage = nil
-        config.urlCache = nil
-        config.timeoutIntervalForResource = 25
-        return URLSession(configuration: config, delegate: LibraryNoRedirect(), delegateQueue: nil)
-    }()
-
-    private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (stream, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else { throw LibraryIssue.invalidResponse }
-        guard http.expectedContentLength <= limit else { throw LibraryIssue.invalidResponse }
-        var data = Data()
-        for try await byte in stream {
-            guard data.count < limit else { throw LibraryIssue.invalidResponse }
-            data.append(byte)
-        }
-        return (data, http)
-    }
-}
-
-private final class LibraryNoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
+        throw PocketIssue.closedSource
     }
 }

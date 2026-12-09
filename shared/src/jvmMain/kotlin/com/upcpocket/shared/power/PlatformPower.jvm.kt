@@ -1,6 +1,5 @@
 package com.upcpocket.shared.power
 
-import com.upcpocket.shared.network.platformHttpClient
 import kotlin.time.Clock
 
 internal actual fun platformPowerRepository(): PowerRepository = PowerRepository(
@@ -11,5 +10,4 @@ internal actual fun platformPowerRepository(): PowerRepository = PowerRepository
         override suspend fun clear() { value = null }
     },
     Clock.System,
-    TangdaowanPowerClient(platformHttpClient()),
 )

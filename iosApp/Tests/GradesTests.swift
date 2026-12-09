@@ -85,18 +85,18 @@ final class GradesTests: XCTestCase {
                                credential: { account.hasSavedAccount ? try account.credentialForLogin() : nil })
     }
 
-    func testServiceSearchAndOfficialPin() throws {
+    func testServiceSearchAndLocalGradesPin() throws {
         let suite = "GradesTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(["scores"], forKey: "pinnedCampusServices")
         let directory = ServiceDirectory(defaults: defaults)
-        XCTAssertEqual(directory.pinned.map(\.id), ["scores"])
-        let grades = try XCTUnwrap(directory.filtered(category: .study, query: "成绩查询").first)
+        XCTAssertTrue(directory.pinned.isEmpty)
+        let grades = try XCTUnwrap(directory.filtered(category: .study, query: "成绩").first)
         XCTAssertEqual(grades.id, "grades")
         guard case .grades = grades.route else { return XCTFail("应打开原生成绩") }
         directory.togglePin(grades)
-        XCTAssertEqual(directory.pinned.map(\.id), ["scores", "grades"])
+        XCTAssertEqual(directory.pinned.map(\.id), ["grades"])
     }
 
     func testLateBeginIsEndedAfterClear() async {

@@ -51,7 +51,7 @@ struct StationGuide {
 
 @MainActor struct StationKitService: StationService {
     private var repository: EStationRepository { UpcPocket.shared.eStation }
-    var officialURL: URL { URL(string: repository.officialPortalUrl)! }
+    var officialURL: URL { URL(string: "https://www.upc.edu.cn/")! }
     func loadCatalog() async -> Result<any StationCatalog, PocketIssue> {
         do {
             let result = try await repository.loadCatalog()

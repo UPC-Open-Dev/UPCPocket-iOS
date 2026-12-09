@@ -1,5 +1,4 @@
 import SwiftUI
-import UPCPocketKit
 
 enum LibraryBranch: CaseIterable, Identifiable {
     case tangdaowan, guzhenkouEast, qiushi
@@ -14,47 +13,20 @@ enum LibraryBranch: CaseIterable, Identifiable {
         }
     }
 
-    var reservationURL: URL {
-        switch self {
-        case .tangdaowan:
-            URL(string: CampusGuideBridge.shared.tangdaowanLibrarySeats)!
-        case .guzhenkouEast:
-            URL(string: CampusGuideBridge.shared.guzhenkouEastLibrarySeats)!
-        case .qiushi:
-            URL(string: CampusGuideBridge.shared.qiushiLibrarySeats)!
-        }
-    }
+    var reservationURL: URL? { nil }
 }
 
 struct LibraryBranchesView: View {
-    let model: LibraryModel
-    let chaoxing: ChaoxingModel
-    let open: (URL) -> Void
-
     var body: some View {
         PageScroll(maxWidth: 600) {
             VStack(spacing: 12) {
                 ForEach(LibraryBranch.allCases) { branch in
-                    switch branch {
-                    case .tangdaowan:
-                        NavigationLink {
-                            LibraryView(model: model, openOfficial: { open(branch.reservationURL) })
-                        } label: {
-                            branchCard(branch, icon: "chevron.right")
-                        }
-                        .buttonStyle(.plain)
-                    case .guzhenkouEast, .qiushi:
-                        NavigationLink {
-                            ChaoxingSeatView(
-                                model: chaoxing,
-                                initialKind: branch == .guzhenkouEast ? .seat : .seatengine,
-                                openOfficial: open
-                            )
-                        } label: {
-                            branchCard(branch, icon: "chevron.right")
-                        }
-                        .buttonStyle(.plain)
+                    NavigationLink {
+                        ClosedSourcePage(title: branch.name)
+                    } label: {
+                        branchCard(branch, icon: "chevron.right")
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }

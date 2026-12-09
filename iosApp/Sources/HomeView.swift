@@ -606,14 +606,11 @@ struct HomeView: View {
                             guard let reading else { return "尚无本机记录" }
                             return reading.isQueried ? "校方实时查询" : "本机手工记录"
                         }
-                        return "古镇口西区查询"
+                        return "古镇口西区 · 在线查询已闭源"
                     }()
                     accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",
                                 detail: powerDetail,
                                 icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
-                }
-                if let card, case .cardBalance(let portal) = card.route {
-                    accountTile("校园卡官网", value: "官方入口", detail: "查看学校流水页", icon: "safari", color: card.tint) { openOfficial(portal) }
                 }
                 let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
                 accountTile("待办事项", value: planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",

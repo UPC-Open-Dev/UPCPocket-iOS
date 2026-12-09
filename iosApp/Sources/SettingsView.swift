@@ -57,10 +57,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("课表会话", icon: "person.crop.circle", color: appearance.resolvedAccentColor)
                         LabeledContent("状态", value: timetable.session.description)
-                        if timetable.session == .signedOut {
-                            Button("使用校方网页登录") { Task { await timetable.beginLogin(account: account, useSavedCredentials: false) } }
-                                .pocketPrimaryButton().disabled(!timetable.allowsWeekActions)
-                        }
+                        Text("校园课表在线同步已按安全要求闭源。").font(.subheadline).foregroundStyle(.secondary)
                         if timetable.session == .cleanupRequired {
                             Button("重试清除缓存", role: .destructive) { Task { await timetable.signOut() } }
                         } else {
@@ -70,7 +67,7 @@ struct SettingsView: View {
                         if let issue = timetable.notice {
                             Text("\(issue.title)。\(issue.detail)").font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Text("已同步的教学周保存在本机。退出登录后会清除这些课程，保存的学校账号不会删除。")
+                        Text("清理会移除已缓存的校园课表。本机导入课表与已保存的学校账号仍可使用。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -114,7 +111,7 @@ struct SettingsView: View {
         .confirmationDialog("退出登录并清除课表缓存？", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("退出并清除", role: .destructive) { Task { await timetable.signOut() } }
             Button("取消", role: .cancel) {}
-        } message: { Text("再次查看课表时，需要登录并重新同步所需教学周。") }
+        } message: { Text("此操作会删除已有校园课表缓存，本机导入的课表可以继续查看。") }
     }
 
     private var accountSummary: String {
