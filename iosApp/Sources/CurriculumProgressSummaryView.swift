@@ -69,21 +69,31 @@ struct CurriculumProgressSummaryView: View {
             }
 
             if showSelectionButton, let onOpenTargetSelection {
-                HStack(spacing: 12) {
-                    Button(targetStore.target == nil ? "选择培养方案目标" : "更换培养方案目标", action: onOpenTargetSelection)
-                        .pocketSecondaryButton()
-                    if let target = targetStore.target,
-                       let activeCatalog,
-                       let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId),
-                       let onOpenMajorDetail {
-                        Button("查看目标方案") { onOpenMajorDetail(entry) }
-                            .pocketSecondaryButton()
-                    }
+                ViewThatFits(in: .horizontal) {
+                    selectionButtons(onOpenTargetSelection: onOpenTargetSelection, vertical: false)
+                    selectionButtons(onOpenTargetSelection: onOpenTargetSelection, vertical: true)
                 }
             }
         }
         .task(id: targetKey) {
             await loadTargetDetail()
+        }
+    }
+
+    private func selectionButtons(onOpenTargetSelection: @escaping () -> Void, vertical: Bool) -> some View {
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Button(targetStore.target == nil ? "选择培养方案目标" : "更换培养方案目标", action: onOpenTargetSelection)
+                .fixedSize(horizontal: !vertical, vertical: false)
+                .pocketSecondaryButton()
+            if let target = targetStore.target,
+               let activeCatalog,
+               let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId),
+               let onOpenMajorDetail {
+                Button("查看目标方案") { onOpenMajorDetail(entry) }
+                    .fixedSize(horizontal: !vertical, vertical: false)
+                    .pocketSecondaryButton()
+            }
         }
     }
 

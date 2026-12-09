@@ -6,6 +6,14 @@ import kotlin.test.assertNull
 
 class CampusDirectoryTest {
     private val raw = """{"offices":[{"id":"a","unit":"教务处","aliases":["教务"],"name":"学籍科","campus":"tdw","address":"办公楼","phones":[{"number":"0532-86981600"}],"sources":["https://jwc.upc.edu.cn/list.htm"]},{"id":"b","unit":"学院","name":"办公室","campus":"gzk","phones":[{"number":"86981601"}],"sources":["https://upol.upc.edu.cn/"]}]}"""
+    @Test fun groupsUnitsAndKeepsSchoolWideOffices() {
+        val data = """{"units":[{"id":"college","name":"学院","college":true},{"id":"office","name":"教务处"}],"offices":[{"id":"a","unitId":"college","unit":"学院","name":"办公室","campus":"all","address":"办公楼","sources":["https://jwc.upc.edu.cn/"]},{"id":"b","unitId":"office","unit":"教务处","name":"学籍科","campus":"tdw","address":"办公楼","sources":["https://jwc.upc.edu.cn/"]}]}"""
+        val directory = CampusDirectory.parse(data)!!
+        assertEquals(listOf("college", "office"), directory.unitsForCampus("all").map { it.id })
+        assertEquals(listOf("college"), directory.unitsForCampus("gzk").map { it.id })
+        assertEquals(listOf("a"), directory.officesForUnit("college", "all").map { it.id })
+        assertNull(CampusDirectory.parse(data.replace("\"unitId\":\"college\"", "\"unitId\":\"unknown\"")))
+    }
     @Test fun filtersByCampusAndAllTerms() {
         val directory = CampusDirectory.parse(raw)!!
         assertEquals(listOf("a"), directory.search("tdw", "教务 81600").map { it.id })
@@ -31,6 +39,7 @@ class CampusDirectoryTest {
         val directory = CampusDirectory.parse(extended)!!
         assertEquals(listOf("all1", "hot1", "duty1"), directory.search("tdw", "").map { it.id })
         assertEquals(listOf("all1"), directory.search("gzk", "").map { it.id })
+        assertEquals(listOf("all1", "hot1", "duty1"), directory.search("all", "").map { it.id })
         assertEquals(listOf("hot1"), directory.search("tdw", "400-640-1953 培训").map { it.id })
         assertEquals(listOf("duty1"), directory.search("tdw", "普通话测试").map { it.id })
     }

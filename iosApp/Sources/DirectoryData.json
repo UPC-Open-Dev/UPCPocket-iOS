@@ -33,7 +33,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "admissions"
     },
     {
       "id": "language-578675b9ba",
@@ -52,7 +53,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "普通话水平测试报名、考试安排、成绩与证书相关通知",
-      "category": "普通话测试"
+      "category": "普通话测试",
+      "unitId": "language"
     },
     {
       "id": "administration-019fa844ba",
@@ -83,7 +85,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "administration"
     },
     {
       "id": "security-9839f08f47",
@@ -106,7 +109,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "校门管理、校园出入秩序及访客事项咨询",
-      "category": "校园出入"
+      "category": "校园出入",
+      "unitId": "security"
     },
     {
       "id": "security-ba1f8bf70d",
@@ -134,7 +138,8 @@
         "campus": "tdw",
         "placeId": "activities",
         "name": "大学生活动中心"
-      }
+      },
+      "unitId": "security"
     },
     {
       "id": "education-development-83a6562d31",
@@ -161,7 +166,8 @@
         "campus": "tdw",
         "placeId": "training",
         "name": "留培楼"
-      }
+      },
+      "unitId": "education-development"
     },
     {
       "id": "education-development-461d144b6a",
@@ -187,7 +193,8 @@
         "campus": "tdw",
         "placeId": "training-building",
         "name": "培训楼"
-      }
+      },
+      "unitId": "education-development"
     },
     {
       "id": "archives-1b70258c77",
@@ -215,7 +222,8 @@
         "campus": "tdw",
         "placeId": "library",
         "name": "图书馆"
-      }
+      },
+      "unitId": "archives"
     },
     {
       "id": "graduate-school-c07b2006a0",
@@ -248,7 +256,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "graduate-school"
     },
     {
       "id": "academic-affairs-eb873ff7d4",
@@ -277,7 +286,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "academic-affairs"
     },
     {
       "id": "academic-affairs-16830f7cf1",
@@ -307,7 +317,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "academic-affairs"
     },
     {
       "id": "employment-56b3e69c8e",
@@ -337,7 +348,8 @@
         "campus": "tdw",
         "placeId": "employment-center",
         "name": "学生就业指导中心"
-      }
+      },
+      "unitId": "employment"
     },
     {
       "id": "employment-fb99969484",
@@ -364,7 +376,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "办理毕业生就业手续",
-      "category": "就业"
+      "category": "就业",
+      "unitId": "employment"
     },
     {
       "id": "employment-c6332814ee",
@@ -391,7 +404,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "办理毕业生就业手续",
-      "category": "就业"
+      "category": "就业",
+      "unitId": "employment"
     },
     {
       "id": "student-affairs-69874d66e2",
@@ -421,7 +435,8 @@
         "campus": "tdw",
         "placeId": "hospital",
         "name": "校医院"
-      }
+      },
+      "unitId": "student-affairs"
     },
     {
       "id": "student-affairs-c4a7808936",
@@ -452,7 +467,8 @@
         "campus": "tdw",
         "placeId": "activities",
         "name": "大学生活动中心"
-      }
+      },
+      "unitId": "student-affairs"
     },
     {
       "id": "student-affairs-a479f44cf9",
@@ -479,7 +495,8 @@
         "campus": "gzk",
         "placeId": "osm-w1510504265",
         "name": "学3"
-      }
+      },
+      "unitId": "student-affairs"
     },
     {
       "id": "international-cooperation-47d6801e39",
@@ -518,7 +535,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "international-cooperation"
     },
     {
       "id": "student-union-d781d0f34b",
@@ -547,7 +565,8 @@
         "campus": "tdw",
         "placeId": "activities",
         "name": "大学生活动中心"
-      }
+      },
+      "unitId": "student-union"
     },
     {
       "id": "venues-25e3af229c",
@@ -575,7 +594,8 @@
         "campus": "tdw",
         "placeId": "sport",
         "name": "体育馆"
-      }
+      },
+      "unitId": "venues"
     },
     {
       "id": "finance-4306883d88",
@@ -602,7 +622,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "finance"
     },
     {
       "id": "geosciences-f15050b16a",
@@ -630,7 +651,8 @@
         "campus": "tdw",
         "placeId": "engineering-c",
         "name": "工科楼C座"
-      }
+      },
+      "unitId": "geosciences"
     },
     {
       "id": "geosciences-61bbc690c9",
@@ -660,7 +682,8 @@
         "campus": "tdw",
         "placeId": "engineering-c",
         "name": "工科楼C座"
-      }
+      },
+      "unitId": "geosciences"
     },
     {
       "id": "geosciences-41f6febd03",
@@ -687,7 +710,8 @@
         "campus": "tdw",
         "placeId": "engineering-c",
         "name": "工科楼C座"
-      }
+      },
+      "unitId": "geosciences"
     },
     {
       "id": "geosciences-8255e7683e",
@@ -715,7 +739,8 @@
         "campus": "tdw",
         "placeId": "engineering-c",
         "name": "工科楼C座"
-      }
+      },
+      "unitId": "geosciences"
     },
     {
       "id": "petroleum-6a6f4b145b",
@@ -743,7 +768,8 @@
         "campus": "tdw",
         "placeId": "engineering-b",
         "name": "工科楼B座"
-      }
+      },
+      "unitId": "petroleum"
     },
     {
       "id": "petroleum-f7e42a48e4",
@@ -770,7 +796,8 @@
         "campus": "tdw",
         "placeId": "engineering-b",
         "name": "工科楼B座"
-      }
+      },
+      "unitId": "petroleum"
     },
     {
       "id": "petroleum-2d875b91b5",
@@ -797,7 +824,8 @@
         "campus": "tdw",
         "placeId": "engineering-b",
         "name": "工科楼B座"
-      }
+      },
+      "unitId": "petroleum"
     },
     {
       "id": "petroleum-e89df24410",
@@ -825,7 +853,8 @@
         "campus": "tdw",
         "placeId": "engineering-b",
         "name": "工科楼B座"
-      }
+      },
+      "unitId": "petroleum"
     },
     {
       "id": "chemistry-61bc2e94f7",
@@ -849,7 +878,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "化学、化工、应用化学、环境与能源化工教学科研",
-      "category": "学生事务"
+      "category": "学生事务",
+      "unitId": "chemistry"
     },
     {
       "id": "chemistry-7e05ae9dba",
@@ -872,7 +902,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科教育事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "unitId": "chemistry"
     },
     {
       "id": "chemistry-5ee4e9cc44",
@@ -890,7 +921,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "unitId": "chemistry"
     },
     {
       "id": "chemistry-1298096323",
@@ -912,7 +944,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "unitId": "chemistry"
     },
     {
       "id": "chemistry-6691e17f8f",
@@ -935,7 +968,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生教育事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "chemistry"
     },
     {
       "id": "mechanical-d97be22783",
@@ -958,7 +992,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "机械、智能制造、车辆和工业设计、安全及船舶海洋工程教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "unitId": "mechanical"
     },
     {
       "id": "mechanical-ef86ae9f6e",
@@ -980,7 +1015,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "unitId": "mechanical"
     },
     {
       "id": "mechanical-8b6ed57fdf",
@@ -1002,7 +1038,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "unitId": "mechanical"
     },
     {
       "id": "mechanical-d55ad71a13",
@@ -1025,7 +1062,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生教育与教学事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "mechanical"
     },
     {
       "id": "pipeline-civil-84262ee4d2",
@@ -1053,7 +1091,8 @@
         "campus": "tdw",
         "placeId": "engineering-d",
         "name": "工科楼D座"
-      }
+      },
+      "unitId": "pipeline-civil"
     },
     {
       "id": "pipeline-civil-0ae12d8d4f",
@@ -1080,7 +1119,8 @@
         "campus": "tdw",
         "placeId": "engineering-d",
         "name": "工科楼D座"
-      }
+      },
+      "unitId": "pipeline-civil"
     },
     {
       "id": "pipeline-civil-f1e571ef4f",
@@ -1107,7 +1147,8 @@
         "campus": "tdw",
         "placeId": "engineering-d",
         "name": "工科楼D座"
-      }
+      },
+      "unitId": "pipeline-civil"
     },
     {
       "id": "pipeline-civil-004333694a",
@@ -1135,7 +1176,8 @@
         "campus": "tdw",
         "placeId": "engineering-d",
         "name": "工科楼D座"
-      }
+      },
+      "unitId": "pipeline-civil"
     },
     {
       "id": "materials-cde25f7145",
@@ -1159,7 +1201,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "材料科学、材料成型、材料物理化学及新能源材料教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "unitId": "materials"
     },
     {
       "id": "materials-d1208d49d8",
@@ -1184,7 +1227,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "unitId": "materials"
     },
     {
       "id": "materials-950c48b9a5",
@@ -1206,7 +1250,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "unitId": "materials"
     },
     {
       "id": "materials-ba6416e97a",
@@ -1232,7 +1277,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生教学事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "materials"
     },
     {
       "id": "new-energy-88e270fc18",
@@ -1255,7 +1301,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "化工装备、能源动力、电气及储能相关教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "unitId": "new-energy"
     },
     {
       "id": "new-energy-e371d14741",
@@ -1277,7 +1324,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "unitId": "new-energy"
     },
     {
       "id": "new-energy-b3e49ccb41",
@@ -1299,7 +1347,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "unitId": "new-energy"
     },
     {
       "id": "new-energy-e9f6e7f7e2",
@@ -1322,7 +1371,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "new-energy"
     },
     {
       "id": "ocean-space-a76ee39237",
@@ -1347,7 +1397,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "测绘遥感、电子信息、通信和海洋信息教学科研",
-      "category": "学院综合"
+      "category": "学院综合",
+      "unitId": "ocean-space"
     },
     {
       "id": "ocean-space-07b75d0466",
@@ -1365,7 +1416,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "本科课程与教学事务",
-      "category": "本科教学"
+      "category": "本科教学",
+      "unitId": "ocean-space"
     },
     {
       "id": "ocean-space-cc8dcc0686",
@@ -1387,7 +1439,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院团委及学生事务",
-      "category": "学生事务"
+      "category": "学生事务",
+      "unitId": "ocean-space"
     },
     {
       "id": "ocean-space-bf03c62a29",
@@ -1415,7 +1468,8 @@
         "campus": "gzk",
         "placeId": "osm-w1359338290",
         "name": "国家工程实验楼"
-      }
+      },
+      "unitId": "ocean-space"
     },
     {
       "id": "ocean-space-2aba9ec813",
@@ -1434,7 +1488,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生教学事务",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "ocean-space"
     },
     {
       "id": "control-5e7ecc3ffd",
@@ -1462,7 +1517,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "control"
     },
     {
       "id": "control-7184577410",
@@ -1489,7 +1545,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "control"
     },
     {
       "id": "control-db9b34b829",
@@ -1516,7 +1573,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "control"
     },
     {
       "id": "control-e4de996d78",
@@ -1544,7 +1602,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "control"
     },
     {
       "id": "control-15a0dbbd42",
@@ -1571,7 +1630,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "control"
     },
     {
       "id": "computing-0a238300f6",
@@ -1604,7 +1664,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "computing"
     },
     {
       "id": "computing-8de35cb9f7",
@@ -1633,7 +1694,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "computing"
     },
     {
       "id": "computing-e94cf4963a",
@@ -1662,7 +1724,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "computing"
     },
     {
       "id": "computing-1fa42ee584",
@@ -1692,7 +1755,8 @@
         "campus": "tdw",
         "placeId": "engineering",
         "name": "工科楼E座"
-      }
+      },
+      "unitId": "computing"
     },
     {
       "id": "science-2125a0241a",
@@ -1717,7 +1781,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "science"
     },
     {
       "id": "science-b26f2dc7d9",
@@ -1742,7 +1807,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "science"
     },
     {
       "id": "science-aa67c96814",
@@ -1766,7 +1832,8 @@
         "campus": "tdw",
         "placeId": "foundation-lab",
         "name": "基础实验楼"
-      }
+      },
+      "unitId": "science"
     },
     {
       "id": "science-70d0d27d02",
@@ -1790,7 +1857,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "science"
     },
     {
       "id": "science-04c344b8ea",
@@ -1815,7 +1883,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "science"
     },
     {
       "id": "economics-ef2a1d5d43",
@@ -1846,7 +1915,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "economics"
     },
     {
       "id": "economics-a9a1921ab8",
@@ -1874,7 +1944,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "economics"
     },
     {
       "id": "economics-353f5ad05f",
@@ -1896,7 +1967,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "学院科研事务",
-      "category": "科研"
+      "category": "科研",
+      "unitId": "economics"
     },
     {
       "id": "economics-2b16e7a6b2",
@@ -1923,7 +1995,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "economics"
     },
     {
       "id": "economics-c7f45dcd7c",
@@ -1946,7 +2019,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "economics"
     },
     {
       "id": "economics-80d915b32c",
@@ -1968,7 +2042,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "economics"
     },
     {
       "id": "foreign-languages-cd28f55509",
@@ -1999,7 +2074,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "foreign-languages"
     },
     {
       "id": "foreign-languages-70089c0f8e",
@@ -2027,7 +2103,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "foreign-languages"
     },
     {
       "id": "foreign-languages-d069e86d1e",
@@ -2054,7 +2131,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "foreign-languages"
     },
     {
       "id": "foreign-languages-ddc150fb00",
@@ -2077,7 +2155,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生咨询",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "foreign-languages"
     },
     {
       "id": "humanities-law-edb56e5adc",
@@ -2108,7 +2187,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "humanities-law"
     },
     {
       "id": "humanities-law-c4ddd20f0e",
@@ -2135,7 +2215,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "humanities-law"
     },
     {
       "id": "humanities-law-94a83fd13f",
@@ -2161,7 +2242,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "humanities-law"
     },
     {
       "id": "humanities-law-2af99f8414",
@@ -2183,7 +2265,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "研究生招生咨询",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "humanities-law"
     },
     {
       "id": "marxism-c4f4d4ab68",
@@ -2211,7 +2294,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "marxism"
     },
     {
       "id": "marxism-0f6d50fdc9",
@@ -2238,7 +2322,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "marxism"
     },
     {
       "id": "marxism-890636bb13",
@@ -2265,7 +2350,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "marxism"
     },
     {
       "id": "marxism-e45fad2a8f",
@@ -2293,7 +2379,8 @@
         "campus": "tdw",
         "placeId": "liberalarts",
         "name": "文理楼"
-      }
+      },
+      "unitId": "marxism"
     },
     {
       "id": "physical-education-04a53aef4f",
@@ -2317,7 +2404,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "公共体育教学、体质测试、训练竞赛、体育人才培养与场馆管理",
-      "category": "学院综合"
+      "category": "学院综合",
+      "unitId": "physical-education"
     },
     {
       "id": "physical-education-44830925a3",
@@ -2341,7 +2429,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "古镇口校区体育教学部联系点",
-      "category": "学院综合"
+      "category": "学院综合",
+      "unitId": "physical-education"
     },
     {
       "id": "physical-education-9ba2b1d10e",
@@ -2370,7 +2459,8 @@
         "campus": "tdw",
         "placeId": "sport",
         "name": "体育馆"
-      }
+      },
+      "unitId": "physical-education"
     },
     {
       "id": "physical-education-54c3343491",
@@ -2392,7 +2482,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "体育专项"
+      "category": "体育专项",
+      "unitId": "physical-education"
     },
     {
       "id": "physical-education-d71c2d2eb2",
@@ -2419,7 +2510,8 @@
         "campus": "tdw",
         "placeId": "sport",
         "name": "体育馆"
-      }
+      },
+      "unitId": "physical-education"
     },
     {
       "id": "physical-education-c37445046d",
@@ -2442,7 +2534,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "研究生业务"
+      "category": "研究生业务",
+      "unitId": "physical-education"
     },
     {
       "id": "guanghua-energy-4b21f0339b",
@@ -2472,7 +2565,8 @@
         "campus": "tdw",
         "placeId": "yifu-building",
         "name": "逸夫楼"
-      }
+      },
+      "unitId": "guanghua-energy"
     },
     {
       "id": "guanghua-energy-857cf01ec8",
@@ -2499,7 +2593,8 @@
         "campus": "tdw",
         "placeId": "yifu-building",
         "name": "逸夫楼"
-      }
+      },
+      "unitId": "guanghua-energy"
     },
     {
       "id": "guanghua-energy-7ae1a70ac3",
@@ -2525,7 +2620,8 @@
         "campus": "tdw",
         "placeId": "yifu-building",
         "name": "逸夫楼"
-      }
+      },
+      "unitId": "guanghua-energy"
     },
     {
       "id": "guanghua-energy-b069a17ad9",
@@ -2551,7 +2647,8 @@
         "campus": "tdw",
         "placeId": "yifu-building",
         "name": "逸夫楼"
-      }
+      },
+      "unitId": "guanghua-energy"
     },
     {
       "id": "huicui-354389da87",
@@ -2580,7 +2677,8 @@
         "campus": "tdw",
         "placeId": "admin",
         "name": "行政楼"
-      }
+      },
+      "unitId": "huicui"
     },
     {
       "id": "engineering-talent-73b88f9832",
@@ -2604,7 +2702,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "研究生培养"
+      "category": "研究生培养",
+      "unitId": "engineering-talent"
     },
     {
       "id": "engineering-talent-c11fe2ff40",
@@ -2628,7 +2727,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "统筹卓越工程师招生培养与学位制度、校企协同和培养资源",
-      "category": "研究生培养"
+      "category": "研究生培养",
+      "unitId": "engineering-talent"
     },
     {
       "id": "international-education-f00ec7a61c",
@@ -2656,7 +2756,8 @@
         "campus": "tdw",
         "placeId": "training",
         "name": "留培楼"
-      }
+      },
+      "unitId": "international-education"
     },
     {
       "id": "international-education-db3cc88bcc",
@@ -2687,7 +2788,8 @@
         "campus": "tdw",
         "placeId": "training",
         "name": "留培楼"
-      }
+      },
+      "unitId": "international-education"
     },
     {
       "id": "international-education-4b84509ec5",
@@ -2717,7 +2819,8 @@
         "campus": "tdw",
         "placeId": "training",
         "name": "留培楼"
-      }
+      },
+      "unitId": "international-education"
     },
     {
       "id": "international-education-9ec1990e00",
@@ -2744,7 +2847,8 @@
         "campus": "tdw",
         "placeId": "training",
         "name": "留培楼"
-      }
+      },
+      "unitId": "international-education"
     },
     {
       "id": "international-education-6a2c75fe72",
@@ -2774,7 +2878,8 @@
         "campus": "tdw",
         "placeId": "training",
         "name": "留培楼"
-      }
+      },
+      "unitId": "international-education"
     },
     {
       "id": "distance-education-5f56fbbc83",
@@ -2804,7 +2909,8 @@
         "campus": "tdw",
         "placeId": "training-building",
         "name": "培训楼"
-      }
+      },
+      "unitId": "distance-education"
     },
     {
       "id": "distance-education-39d677c6ee",
@@ -2837,7 +2943,8 @@
         "campus": "tdw",
         "placeId": "training-building",
         "name": "培训楼"
-      }
+      },
+      "unitId": "distance-education"
     },
     {
       "id": "distance-education-dba166368d",
@@ -2859,7 +2966,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "学历继续教育"
+      "category": "学历继续教育",
+      "unitId": "distance-education"
     },
     {
       "id": "distance-education-f73a4a6f09",
@@ -2881,7 +2989,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "学历继续教育"
+      "category": "学历继续教育",
+      "unitId": "distance-education"
     },
     {
       "id": "distance-education-1943940b00",
@@ -2903,7 +3012,8 @@
       ],
       "checkedOn": "2026-11-21",
       "duties": "",
-      "category": "学历继续教育"
+      "category": "学历继续教育",
+      "unitId": "distance-education"
     },
     {
       "id": "continuing-education-647574959e",
@@ -2932,7 +3042,327 @@
         "campus": "tdw",
         "placeId": "training-building",
         "name": "培训楼"
-      }
+      },
+      "unitId": "continuing-education"
+    }
+  ],
+  "units": [
+    {
+      "id": "admissions",
+      "name": "本科招生办公室",
+      "college": false,
+      "aliases": [
+        "本科招生办",
+        "招生办"
+      ]
+    },
+    {
+      "id": "language",
+      "name": "语言文字工作委员会办公室",
+      "college": false,
+      "aliases": [
+        "语委办",
+        "普通话"
+      ]
+    },
+    {
+      "id": "administration",
+      "name": "党委办公室、校长办公室",
+      "college": false,
+      "aliases": [
+        "校办",
+        "学校办公室",
+        "党办",
+        "校长办公室"
+      ]
+    },
+    {
+      "id": "security",
+      "name": "保卫处",
+      "college": false,
+      "aliases": [
+        "保卫部"
+      ]
+    },
+    {
+      "id": "education-development",
+      "name": "教育发展中心",
+      "college": false
+    },
+    {
+      "id": "archives",
+      "name": "档案与校史馆",
+      "college": false,
+      "aliases": [
+        "档案馆",
+        "校史馆"
+      ]
+    },
+    {
+      "id": "graduate-school",
+      "name": "研究生院",
+      "college": false,
+      "aliases": [
+        "研招办",
+        "研究生招生办"
+      ]
+    },
+    {
+      "id": "academic-affairs",
+      "name": "教务处",
+      "college": false,
+      "aliases": [
+        "运行科",
+        "学籍科",
+        "教务"
+      ]
+    },
+    {
+      "id": "employment",
+      "name": "学生就业指导中心",
+      "college": false,
+      "aliases": [
+        "就业中心",
+        "就业指导中心"
+      ]
+    },
+    {
+      "id": "student-affairs",
+      "name": "党委学生工作部",
+      "college": false,
+      "aliases": [
+        "学工部",
+        "学工处",
+        "学生工作处"
+      ]
+    },
+    {
+      "id": "international-cooperation",
+      "name": "国际合作与交流处",
+      "college": false,
+      "aliases": [
+        "外事处",
+        "国际处"
+      ]
+    },
+    {
+      "id": "student-union",
+      "name": "校团委",
+      "college": false,
+      "aliases": [
+        "团委"
+      ]
+    },
+    {
+      "id": "venues",
+      "name": "体育场馆管理中心",
+      "college": false,
+      "aliases": [
+        "体育场馆",
+        "场馆中心"
+      ]
+    },
+    {
+      "id": "finance",
+      "name": "财务处",
+      "college": false,
+      "aliases": [
+        "财务",
+        "财务科"
+      ]
+    },
+    {
+      "id": "geosciences",
+      "name": "地球科学与技术学院",
+      "college": true,
+      "aliases": [
+        "地学院",
+        "地球学院"
+      ]
+    },
+    {
+      "id": "petroleum",
+      "name": "石油工程学院",
+      "college": true,
+      "aliases": [
+        "石工学院",
+        "石工"
+      ]
+    },
+    {
+      "id": "chemistry",
+      "name": "化学化工学院",
+      "college": true,
+      "aliases": [
+        "化工学院",
+        "化学院"
+      ]
+    },
+    {
+      "id": "mechanical",
+      "name": "机电工程学院",
+      "college": true,
+      "aliases": [
+        "机电学院",
+        "机电"
+      ]
+    },
+    {
+      "id": "pipeline-civil",
+      "name": "储运与建筑工程学院",
+      "college": true,
+      "aliases": [
+        "储建学院",
+        "储建"
+      ]
+    },
+    {
+      "id": "materials",
+      "name": "材料科学与工程学院",
+      "college": true,
+      "aliases": [
+        "材料学院",
+        "材料"
+      ]
+    },
+    {
+      "id": "new-energy",
+      "name": "石大山能新能源学院",
+      "college": true,
+      "aliases": [
+        "新能源学院",
+        "山能学院"
+      ]
+    },
+    {
+      "id": "ocean-space",
+      "name": "海洋与空间信息学院",
+      "college": true,
+      "aliases": [
+        "海空学院",
+        "海洋学院"
+      ]
+    },
+    {
+      "id": "control",
+      "name": "控制科学与工程学院",
+      "college": true,
+      "aliases": [
+        "控制学院",
+        "信控学院"
+      ]
+    },
+    {
+      "id": "computing",
+      "name": "青岛软件学院、计算机科学与技术学院",
+      "college": true,
+      "aliases": [
+        "青岛软件学院",
+        "计算机科学与技术学院",
+        "计科学院",
+        "计算机学院"
+      ]
+    },
+    {
+      "id": "science",
+      "name": "理学院",
+      "college": true
+    },
+    {
+      "id": "economics",
+      "name": "经济管理学院",
+      "college": true,
+      "aliases": [
+        "经管学院",
+        "经管"
+      ]
+    },
+    {
+      "id": "foreign-languages",
+      "name": "外国语学院",
+      "college": true,
+      "aliases": [
+        "外院",
+        "外语学院"
+      ]
+    },
+    {
+      "id": "humanities-law",
+      "name": "文法学院",
+      "college": true,
+      "aliases": [
+        "文法"
+      ]
+    },
+    {
+      "id": "marxism",
+      "name": "马克思主义学院",
+      "college": true,
+      "aliases": [
+        "马院",
+        "马克思学院"
+      ]
+    },
+    {
+      "id": "physical-education",
+      "name": "体育教学部",
+      "college": false,
+      "aliases": [
+        "体育部",
+        "体教部"
+      ]
+    },
+    {
+      "id": "guanghua-energy",
+      "name": "光华能源学院",
+      "college": true,
+      "aliases": [
+        "光华学院"
+      ]
+    },
+    {
+      "id": "huicui",
+      "name": "荟萃学院",
+      "college": true,
+      "aliases": [
+        "荟萃"
+      ]
+    },
+    {
+      "id": "engineering-talent",
+      "name": "卓越工程师学院",
+      "college": true,
+      "aliases": [
+        "卓工学院",
+        "卓工"
+      ]
+    },
+    {
+      "id": "international-education",
+      "name": "国际教育学院",
+      "college": true,
+      "aliases": [
+        "国教学院",
+        "国际留学生"
+      ]
+    },
+    {
+      "id": "distance-education",
+      "name": "远程教育学院",
+      "college": true,
+      "aliases": [
+        "远教学院",
+        "远程教育"
+      ]
+    },
+    {
+      "id": "continuing-education",
+      "name": "继续教育学院",
+      "college": true,
+      "aliases": [
+        "继续教育",
+        "继教学院"
+      ]
     }
   ]
 }

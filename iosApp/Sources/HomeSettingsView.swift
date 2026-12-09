@@ -186,13 +186,15 @@ struct HomeSettingsView: View {
 
                 ForEach(Array(prefs.moduleOrder.enumerated()), id: \.element) { index, module in
                     if index > 0 { Divider() }
-                    HStack(spacing: 10) {
-                        PocketIconBadge(icon: module.icon, tint: accent, size: 32)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(module.label).font(.subheadline.weight(.semibold))
-                            Text(module.subtitle).font(.caption).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 10) {
+                            PocketIconBadge(icon: module.icon, tint: accent, size: 32)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(module.label).font(.subheadline.weight(.semibold))
+                                Text(module.subtitle).font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        Spacer(minLength: 4)
                         HStack(spacing: 4) {
                             Button {
                                 PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
@@ -219,20 +221,20 @@ struct HomeSettingsView: View {
                             .pocketSecondaryButton()
                             .disabled(index == prefs.moduleOrder.count - 1)
                             .accessibilityLabel("下移\(module.label)")
-                        }
-
-                        Toggle("", isOn: Binding(
-                            get: { prefs.isModuleVisible(module) },
-                            set: { visible in
-                                PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                                    prefs.setModuleVisible(module, visible: visible)
+                            Spacer(minLength: 8)
+                            Toggle("", isOn: Binding(
+                                get: { prefs.isModuleVisible(module) },
+                                set: { visible in
+                                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                                        prefs.setModuleVisible(module, visible: visible)
+                                    }
+                                    PocketHaptics.selection()
                                 }
-                                PocketHaptics.selection()
-                            }
-                        ))
-                        .labelsHidden()
-                        .tint(accent)
-                        .accessibilityLabel("显示\(module.label)")
+                            ))
+                            .labelsHidden()
+                            .tint(accent)
+                            .accessibilityLabel("显示\(module.label)")
+                        }
                     }
                 }
             }

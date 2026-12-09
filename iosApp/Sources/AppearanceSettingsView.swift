@@ -168,6 +168,16 @@ struct AppearanceSettingsView: View {
 
                 Divider()
 
+                sectionTitle("字体大小", icon: "textformat.size", color: appearance.resolvedAccentColor)
+                Picker("字体大小", selection: $settings.textSize) {
+                    ForEach(AppearanceTextSize.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("系统辅助功能大字号始终保留。")
+                    .font(.caption).foregroundStyle(.secondary)
+
+                Divider()
+
                 sectionTitle("表面样式", icon: "square.on.square", color: appearance.resolvedAccentColor)
                 Picker("表面样式", selection: $settings.surface) {
                     ForEach(AppearanceSurface.allCases) { Text($0.title).tag($0) }
