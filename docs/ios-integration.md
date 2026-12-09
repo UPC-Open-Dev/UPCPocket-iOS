@@ -32,7 +32,7 @@ tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C
 
 在 Xcode 的应用 target 中加入 `iosApp/Frameworks/UPCPocketKit.xcframework` 或本地构建的框架。静态链接时选择 **Do Not Embed**，在 Swift 中使用 `import UPCPocketKit`。同一次构建链接一种配置。导出通过 Kotlin/Native 的 Objective-C 桥接。 [XCFramework 构建](https://kotlinlang.org/docs/multiplatform/multiplatform-build-native-binaries.html) · [Swift 互操作](https://kotlinlang.org/docs/native-objc-interop.html)
 
-当前固定 Kotlin 2.3.10 和 UPCPocketCore 0.4.1。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [准备脚本](../scripts/prepare-ios.sh) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
+当前固定 Kotlin 2.3.10 和 UPCPocketCore 0.4.1。 公开版默认使用独立的公开源码集，SwiftUI 工程由共享配置和公开版入口组合生成。`shared/build.gradle.kts` 将框架下限显式设为 **iOS 15.0**。`iosApp` 使用 Observation 和 SwiftUI，应用 target 的部署下限为 **iOS/iPadOS 17.0**，`TARGETED_DEVICE_FAMILY` 为 `1,2`。 [App 工程配置](../iosApp/project.yml) · [准备脚本](../scripts/prepare-ios.sh) · [Xcode 系统要求](https://developer.apple.com/xcode/system-requirements/)
 
 `schedule` 和 `campus` 通过版本目录的 `upcpocket-core` 固定为 `0.4.1`，Maven 地址固定在分发提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`。Core 保留课表日期、教学周、节次、作息、通讯录搜索及公开学习平台入口。校内操作继续由公开版共享层返回 `CLOSED_SOURCE`。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1) · [对应源码](https://github.com/dlam12138/UPCPocketCore/tree/d99f85177e849d02fa8b92d3f00f0637e805d3aa) · [Maven 分发来源](https://raw.githubusercontent.com/dlam12138/UPCPocketCore/5eaf49d67d4d463144094b24e5321ea8f69c41f9/SOURCE.txt)
 

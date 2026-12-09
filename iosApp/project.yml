@@ -10,3 +10,7 @@ targets:
   UPCPocketTests:
     sources:
       - path: Tests/PublicEdition
+  UPCPocketUITests:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PUBLIC_EDITION

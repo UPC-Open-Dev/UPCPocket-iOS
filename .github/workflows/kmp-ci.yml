@@ -120,6 +120,12 @@ jobs:
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/UPCPocketDerivedData" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          for spec in iosApp/project.yml iosApp/project.shared.yml; do
+            if grep -E 'NSAppTransportSecurity|NSLocationWhenInUseUsageDescription|NSLocationAlwaysAndWhenInUseUsageDescription|CampusMapResources|ZhuoyueFloor' "$spec"; then
+              echo "Unexpected private configuration in $spec" >&2
+              exit 1
+            fi
+          done
           app="$RUNNER_TEMP/UPCPocketDerivedData/Build/Products/Release-iphoneos/UPCPocket.app"
           appex="$app/PlugIns/UPCPocketWidgets.appex"
           test -d "$appex"
