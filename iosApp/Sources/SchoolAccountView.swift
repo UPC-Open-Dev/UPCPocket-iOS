@@ -37,7 +37,7 @@ struct SchoolAccountView: View {
                         case .corrupted: Text("本机账号数据损坏，无法读取。")
                         case .unavailable: Text(account.keychainFailure.message)
                         }
-                        Text("账号和密码只保存在本机钥匙串。保存不代表验证成功，各业务使用时仍需授权。")
+                        Text("账号和密码保存在本机钥匙串。公开版保留已有账号数据的管理功能，校内认证已闭源。")
                             .font(.subheadline).foregroundStyle(.secondary)
                         if account.status == .unavailable {
                             Button("重试读取") { account.restore() }.disabled(isBusy)
@@ -204,7 +204,7 @@ struct SchoolAccountView: View {
         let submittedUsername = username
         let submittedPassword = password
         let submittedConfirmation = confirmation
-        perform(success: "已保存在本机，尚未验证。返回课表后，点刷新课表。", clearUsername: true) {
+        perform(success: "账号已保存在本机。", clearUsername: true) {
             try await account.save(username: submittedUsername, password: submittedPassword,
                                    confirmation: submittedConfirmation, timetable: timetable,
                                    expectedRevision: revision)

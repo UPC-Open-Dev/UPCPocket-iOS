@@ -44,80 +44,22 @@ extension StationPersonalService {
     func cancelRequests(_ login: StationPersonalLogin) { }
 }
 
-@MainActor private final class StationPersonalHandle {
-    let repository: EStationPersonalRepository
-    let login: EStationPersonalLogin
-    init(repository: EStationPersonalRepository, login: EStationPersonalLogin) {
-        self.repository = repository
-        self.login = login
-    }
-}
-
 @MainActor final class StationPersonalKitService: StationPersonalService {
-    func begin() async -> Result<StationPersonalLogin, PocketIssue> {
-        let repository = UpcPocket.shared.createEStationPersonalRepository()
-        do {
-            let token = try await repository.beginLogin()
-            guard let url = URL(string: token.loginUrl), token.allowsNavigation(url: url.absoluteString) else {
-                try? await repository.end(login: token)
-                return .failure(.invalidResponse)
-            }
-            let web = SchoolLogin(url: url, allowsNavigation: { token.allowsNavigation(url: $0) },
-                                  isLandingPage: { token.isLandingPage(url: $0) },
-                                  complete: { _, _ in .failure(.unexpected) }, cancel: {})
-            return .success(StationPersonalLogin(id: UUID(), web: web, handle: StationPersonalHandle(repository: repository, login: token)))
-        } catch { return .failure(.unexpected) }
-    }
+    func begin() async -> Result<StationPersonalLogin, PocketIssue> { .failure(.closedSource) }
+
     func complete(_ login: StationPersonalLogin, landing: String, cookies: [HTTPCookie]) async -> Result<Void, PocketIssue> {
-        guard let handle = login.handle as? StationPersonalHandle else { return .failure(.invalidInput) }
-        let business = cookies.compactMap { cookie -> EStationWebCookie? in
-            guard cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() == "service.upc.edu.cn" else { return nil }
-            let expiration = cookie.expiresDate.map { Int64($0.timeIntervalSince1970 * 1000) } ?? Int64.max
-            return EStationWebCookie(name: cookie.name, value: cookie.value, domain: cookie.domain,
-                                     path: cookie.path, expiresAtEpochMillis: expiration)
-        }
-        do {
-            let result = try await handle.repository.completeLogin(login: handle.login, landingUrl: landing, cookies: business)
-            return result.value == nil ? .failure(PocketIssue(sharedCode: result.error?.name)) : .success(())
-        } catch { return .failure(.unexpected) }
+        .failure(.closedSource)
     }
-    func saved(_ login: StationPersonalLogin, credential: SchoolAccountCredential, token: SchoolAccountAuthorizationToken) async -> Result<Void, PocketIssue> {
-        guard let handle = login.handle as? StationPersonalHandle, let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-        do {
-            let result = try await handle.repository.completeSavedLogin(login: handle.login, username: credential.username, password: credential.password, authorization: gate)
-            return result.value == nil ? .failure(PocketIssue(sharedCode: result.error?.name)) : .success(())
-        } catch { return .failure(.unexpected) }
-    }
-    func completeAuthorized(_ login: StationPersonalLogin, landing: String, cookies: [HTTPCookie], token: SchoolAccountAuthorizationToken) async -> Result<Void, PocketIssue> {
-        guard let handle = login.handle as? StationPersonalHandle, let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-        let scoped = cookies.compactMap { cookie -> EStationWebCookie? in
-            guard cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() == "service.upc.edu.cn" else { return nil }
-            return EStationWebCookie(name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path, expiresAtEpochMillis: cookie.expiresDate.map { Int64($0.timeIntervalSince1970 * 1000) } ?? Int64.max)
-        }
-        do {
-            let result = try await handle.repository.completeAuthorizedLogin(login: handle.login, landingUrl: landing, cookies: scoped, authorization: gate)
-            return result.value == nil ? .failure(PocketIssue(sharedCode: result.error?.name)) : .success(())
-        } catch { return .failure(.unexpected) }
-    }
-    func cancelRequests(_ login: StationPersonalLogin) { (login.handle as? StationPersonalHandle)?.login.cancelRequests() }
+
     func page(_ login: StationPersonalLogin, section: StationPersonalSection, number: Int) async -> Result<StationPersonalPage, PocketIssue> {
-        guard let handle = login.handle as? StationPersonalHandle, (1...50).contains(number) else { return .failure(.invalidInput) }
-        do {
-            let result = try await handle.repository.loadPage(login: handle.login, section: section == .pending ? .pending : .applications, page: Int32(number))
-            guard let page = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-            return .success(StationPersonalPage(items: page.items.map {
-                StationPersonalItem(id: $0.rowKey, title: $0.title, status: $0.status, currentNode: $0.currentNode,
-                                    createdAt: $0.createdAt, thirdParty: $0.thirdParty,
-                                    progress: $0.progressPercent.map { Int($0.intValue) }, nodes: $0.nodeCount.map { Int($0.intValue) })
-            }, page: Int(page.page), total: Int(page.total), hasMore: page.hasMore,
-               pageInRange: page.pageInRange, completeForPage: page.completeForPage))
-        } catch { return .failure(.unexpected) }
+        .failure(.closedSource)
     }
-    func end(_ login: StationPersonalLogin) async {
-        if let handle = login.handle as? StationPersonalHandle {
-            try? await handle.repository.end(login: handle.login)
-        }
+
+    func saved(_ login: StationPersonalLogin, credential: SchoolAccountCredential, token: SchoolAccountAuthorizationToken) async -> Result<Void, PocketIssue> {
+        .failure(.closedSource)
     }
+
+    func end(_ login: StationPersonalLogin) {}
 }
 
 @MainActor @Observable final class EStationPersonalModel {

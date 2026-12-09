@@ -25,10 +25,8 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-        excludes: [CampusMapResources, CurriculumResources]
+        excludes: [CurriculumResources]
       - path: WidgetShared
-      - path: Sources/CampusMapResources
-        type: folder
       - path: Sources/CurriculumResources
         type: folder
       - path: ../LICENSE
@@ -44,13 +42,6 @@ targets:
             CFBundleURLName: com.upcpocket.ios
             CFBundleURLSchemes:
               - upcpocket
-        NSAppTransportSecurity:
-          NSExceptionDomains:
-            dfcz.upc.edu.cn:
-              NSExceptionAllowsInsecureHTTPLoads: true
-            jhzf.upc.edu.cn:
-              NSExceptionAllowsInsecureHTTPLoads: true
-        NSLocationWhenInUseUsageDescription: 在校园地图上显示你的当前位置，帮助选择路线起点。
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.upcpocket.ios

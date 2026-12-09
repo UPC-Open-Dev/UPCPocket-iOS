@@ -12,6 +12,7 @@ enum class PocketError {
     PROTOCOL,
     RESPONSE_TOO_LARGE,
     STORAGE,
+    CLOSED_SOURCE,
 }
 
 class PocketResult<T : Any> internal constructor(val value: T?, val error: PocketError?)
@@ -25,3 +26,5 @@ internal inline fun <T : Any> pocketResult(block: () -> T): PocketResult<T> = tr
 } catch (failure: PocketFailure) {
     PocketResult(null, failure.error)
 }
+
+internal fun <T : Any> closedSourceResult(): PocketResult<T> = PocketResult(null, PocketError.CLOSED_SOURCE)

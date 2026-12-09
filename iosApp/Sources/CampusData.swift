@@ -261,7 +261,7 @@ enum LoadPhase<Value> {
     }
 }
 
-enum PocketIssue: String, Error {
+enum PocketIssue: String, LocalizedError {
     case invalidInput = "INVALID_INPUT"
     case authRequired = "AUTH_REQUIRED"
     case loginInProgress = "LOGIN_IN_PROGRESS"
@@ -273,6 +273,7 @@ enum PocketIssue: String, Error {
     case invalidResponse = "PROTOCOL"
     case responseTooLarge = "RESPONSE_TOO_LARGE"
     case storage = "STORAGE"
+    case closedSource = "CLOSED_SOURCE"
     case blockedPage
     case webConnection
     case unexpected
@@ -281,8 +282,11 @@ enum PocketIssue: String, Error {
         self = sharedCode.flatMap(Self.init(rawValue:)) ?? .unexpected
     }
 
+    var errorDescription: String? { detail }
+
     var title: String {
         switch self {
+        case .closedSource: "公开版暂不提供"
         case .invalidInput: "请检查查询条件"
         case .authRequired: "需要校园登录"
         case .loginInProgress: "正在处理校园登录"
@@ -301,6 +305,7 @@ enum PocketIssue: String, Error {
 
     var detail: String {
         switch self {
+        case .closedSource: "该校内接口实现已按安全要求闭源，公开仓库仅保留接口骨架与本地离线功能。"
         case .invalidInput: "核对日期、周次或节次后重试。"
         case .authRequired: "完成校方统一认证后，即可同步课表。"
         case .loginInProgress: "请先完成或关闭校园登录，再重试。"

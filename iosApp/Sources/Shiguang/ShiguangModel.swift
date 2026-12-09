@@ -28,7 +28,7 @@ struct ActivityAttempt {
     var canContinueOfficial: @MainActor () -> Bool = { false }
     let cancel: @MainActor () -> Void
     let end: @MainActor () async -> Void
-    var webURL: URL = ShiguangWebPolicy.entry
+    var webURL: URL?
     var allowsWeb: @MainActor (String) -> Bool = { URL(string: $0).map(ShiguangWebPolicy.allowsCAS) ?? false }
     var isWebCallback: @MainActor (String) -> Bool = { URL(string: $0).map { ShiguangWebPolicy.callback($0, method: "GET", mainFrame: true) } ?? false }
 }
@@ -78,7 +78,7 @@ struct ActivityAttempt {
                                                    fields: ActivityField.visible(value.fields, detail: true)))
                 } catch { return .failure(.unexpected) }
             }, canContinueOfficial: { login.canContinueOfficial() }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) },
-               webURL: URL(string: login.loginUrl) ?? ShiguangWebPolicy.entry,
+               webURL: login.loginUrl.isEmpty ? nil : URL(string: login.loginUrl),
                allowsWeb: { login.allowsWebNavigation(url: $0) },
                isWebCallback: { login.isWebCallback(url: $0) }))
         } catch { return .failure(.unexpected) }

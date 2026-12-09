@@ -4,9 +4,9 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(URL, CampusChoice), web(URL)
+    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(CampusChoice), web(URL)
     case grades, eStation, learningPlatforms, jwxtExams, shiguang
-    case cardBalance(URL)
+    case cardBalance
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -68,7 +68,9 @@ final class ServiceDirectory {
     }
 
     var learningPlatforms: [[CampusService]] {
-        Self.platformIDs.map { group in group.compactMap { id in services.first { $0.id == id } } }
+        Self.platformIDs.map { group in
+            group.compactMap { id in services.first { $0.id == id } }
+        }.filter { !$0.isEmpty }
     }
 
     private func matches(_ service: CampusService, term: String) -> Bool {
@@ -77,43 +79,41 @@ final class ServiceDirectory {
         }
     }
 
-    private static func web(_ id: String, _ title: String, _ subtitle: String, _ icon: String, _ category: ServiceCategory, _ address: String) -> CampusService {
-        CampusService(id: id, title: title, subtitle: subtitle, icon: icon, tint: .blue,
-                      route: .web(URL(string: address)!), category: category, isOfficial: true)
+    private static func web(_ id: String, _ title: String, _ subtitle: String, _ icon: String, _ category: ServiceCategory, _ address: String) -> CampusService? {
+        guard let url = URL(string: address), url.scheme == "https", url.host != nil else { return nil }
+        return CampusService(id: id, title: title, subtitle: subtitle, icon: icon, tint: .blue,
+                             route: .web(url), category: category, isOfficial: true)
     }
-    private static let catalog: [CampusService] = [
-        CampusService(id: "learning-platforms", title: "学习平台", subtitle: "四个平台 · 网页登录", icon: "graduationcap",
+    private static let catalog: [CampusService] = ([
+        CampusService(id: "learning-platforms", title: "学习平台", subtitle: "公开网页入口", icon: "graduationcap",
                       tint: .blue, route: .learningPlatforms, category: .study),
-        CampusService(id: "classrooms", title: "空闲教室", subtitle: "按日期与节次 · 两校区", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
-        CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆",
+        CampusService(id: "classrooms", title: "空闲教室", subtitle: "唐岛湾与古镇口 · 在线查询已闭源", icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
+        CampusService(id: "library", title: "图书馆座位预约", subtitle: "唐岛湾、古镇口东区、求是馆 · 在线预约已闭源",
                       icon: "book", tint: .blue, route: .library, category: .study),
         CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
-        CampusService(id: "grades", title: "成绩与学分", subtitle: "成绩查询 · 教务同步、学分与绩点", icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
-        CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 · 离线楼层图与房号搜索", icon: "map", tint: .indigo, route: .floorPlan, category: .study),
-        CampusService(id: "academic", title: "教务系统", subtitle: "考试、成绩、培养方案与教务查询", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
-        CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 离线步行与骑行路线", icon: "map", tint: .indigo, route: .campusMap, category: .campus),
+        CampusService(id: "grades", title: "成绩与学分", subtitle: "本机成绩、学分与绩点", icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
+        CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: "古镇口 · 平面图数据已闭源", icon: "map", tint: .indigo, route: .floorPlan, category: .study),
+        CampusService(id: "academic", title: "教务系统", subtitle: "考试与教务在线查询已闭源", icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
+        CampusService(id: "campusmap", title: "校园地图", subtitle: "两校区 · 地图数据已闭源", icon: "map", tint: .indigo, route: .campusMap, category: .campus),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
-        CampusService(id: "power", title: "宿舍电量", subtitle: "唐岛湾电量实时查询与本机记录", icon: "bolt.fill", tint: .orange,
-                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!, .tangdaowan), category: .life),
-        CampusService(id: "campuscard", title: "校园卡", subtitle: "实时余额 · 历史趋势", icon: "creditcard", tint: .blue,
-                      route: .cardBalance(URL(string: "https://mb-xyk.upc.edu.cn/berserker-auth/cas/redirect/wislearn?targetUrl=https%3A%2F%2Fmb-xyk.upc.edu.cn%2Fplat%2F%3Fname%3DloginTransit")!), category: .life),
+        CampusService(id: "power", title: "宿舍电量", subtitle: "本机读数与充值估算", icon: "bolt.fill", tint: .orange,
+                      route: .power(.tangdaowan), category: .life),
+        CampusService(id: "campuscard", title: "校园卡", subtitle: "离线余额与历史趋势", icon: "creditcard", tint: .blue,
+                      route: .cardBalance, category: .life),
         web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
-        web("scores", "学校成绩网页", "官方教务成绩查询", "chart.bar", .campus, CampusGuideBridge.shared.academicScores),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
-        CampusService(id: "estation", title: "e站通", subtitle: "公开办事事项与指南", icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
+        CampusService(id: "estation", title: "e站通", subtitle: "办事指南与个人办件接口已闭源", icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
-        CampusService(id: "gzkpower", title: "古镇口电费", subtitle: "西区本科生 · 学号直达校方页", icon: "bolt", tint: .orange,
-                      route: .power(URL(string: CampusGuideBridge.shared.tangdaowanPower)!, .guzhenkou), category: .life),
-        web("timetableweb", "课表网页", "官方周课表", "calendar", .study, CampusGuideBridge.shared.weeklyTimetable),
-        web("classroomweb", "空闲教室网页", "官方查询页", "door.left.hand.open", .study, CampusGuideBridge.shared.freeClassrooms),
+        CampusService(id: "gzkpower", title: "古镇口电费", subtitle: "西区本科生 · 在线查询已闭源", icon: "bolt", tint: .orange,
+                      route: .power(.guzhenkou), category: .life),
         web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, CampusGuideBridge.shared.zhidao),
         web("weizhen", "惟真学堂", "石大专属 · 智慧树", "book", .study, CampusGuideBridge.shared.weizhen),
         web("yuketang", "雨课堂", "学习平台 · 网页版", "graduationcap", .study, CampusGuideBridge.shared.yuketang),
         web("ketangpai", "课堂派", "学习平台 · 通用入口", "graduationcap", .study, CampusGuideBridge.shared.ketangpai),
         web("cloud", "石大云课堂", "学习平台 · 学校登录", "cloud", .study, CampusGuideBridge.shared.cloudClassroom),
         web("vpn", "校外访问帮助", "WebVPN 说明", "network", .study, CampusGuideBridge.shared.webVpnHelp)
-    ]
+    ] as [CampusService?]).compactMap { $0 }
 }
 
 struct ServicesView: View {

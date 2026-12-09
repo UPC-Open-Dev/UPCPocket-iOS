@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UPCPocketKit
 
 struct CardHistoryItem: Identifiable, Equatable {
     let id: String
@@ -27,37 +26,7 @@ struct CardHistoryAttempt {
 @MainActor protocol CardHistoryService { func begin() async -> Result<CardHistoryAttempt, PocketIssue> }
 
 @MainActor struct CardHistoryKitService: CardHistoryService {
-    func begin() async -> Result<CardHistoryAttempt, PocketIssue> {
-        let repo = UpcPocket.shared.createCardHistoryRepository()
-        do {
-            let login = try await repo.beginLogin()
-            guard let url = URL(string: login.loginUrl), login.allowsWebNavigation(url: url.absoluteString, method: "GET", isMainFrame: true) else {
-                login.cancelRequests(); try? await repo.end(login: login); return .failure(.invalidResponse)
-            }
-            @MainActor func rows(_ page: CardHistoryPage) -> [CardHistoryItem] {
-                page.rows.map { CardHistoryItem(id: $0.id, merchant: $0.title, time: $0.time, category: $0.category, amountFen: $0.amountFen) }
-            }
-            return .success(CardHistoryAttempt(url: url,
-                allows: { login.allowsWebNavigation(url: $0, method: $1, isMainFrame: $2) },
-                isResult: { login.isOfficialResult(url: $0, method: $1, isMainFrame: $2) },
-                upgrade: { login.upgradeWebNavigation(url: $0, method: $1, isMainFrame: $2) },
-                saved: { credential, token in
-                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-                    do {
-                        let result = try await repo.loadFirstPage(login: login, username: credential.username, password: credential.password, authorization: gate)
-                        guard let page = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                        return .success(rows(page))
-                    } catch { return .failure(.unexpected) }
-                }, official: { url, token in
-                    guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
-                    do {
-                        let result = try await repo.completeOfficialResult(login: login, resultUrl: url, authorization: gate)
-                        guard let page = result.value else { return .failure(PocketIssue(sharedCode: result.error?.name)) }
-                        return .success(rows(page))
-                    } catch { return .failure(.unexpected) }
-                }, canContinueOfficial: { login.canContinueOfficial() }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) }))
-        } catch { return .failure(.unexpected) }
-    }
+    func begin() async -> Result<CardHistoryAttempt, PocketIssue> { .failure(.closedSource) }
 }
 
 struct CardHistoryWebAttempt: Identifiable, Equatable { let id: UUID; let generation: UUID }

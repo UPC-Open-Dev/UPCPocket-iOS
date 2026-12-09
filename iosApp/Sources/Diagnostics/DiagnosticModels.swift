@@ -63,7 +63,7 @@ enum DiagnosticReason: String, Codable, CaseIterable, Sendable {
         case .upstream: self = .http
         case .invalidResponse, .responseTooLarge: self = .schema
         case .storage: self = .storage
-        case .unexpected: self = .unknown
+        case .closedSource, .unexpected: self = .unknown
         }
     }
 

@@ -25,7 +25,11 @@ struct ClassroomView: View {
         PageScroll(maxWidth: 960) {
             LazyVStack(alignment: .leading, spacing: 14) {
                 filterPanel
-                queryActionsCard(hasCurrentResult: matchingResult != nil)
+                if model.lastError == .closedSource {
+                    ClosedSourceNotice()
+                } else {
+                    queryActionsCard(hasCurrentResult: matchingResult != nil)
+                }
 
                 if let displayResult {
                     resultSummaryCard(displayResult)

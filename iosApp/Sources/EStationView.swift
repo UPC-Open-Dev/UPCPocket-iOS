@@ -440,7 +440,7 @@ private struct StationGuideView: View {
         NavigationStack {
             PageScroll {
                 VStack(alignment: .leading, spacing: 16) {
-                    Button("打开学校 e站通") { openOfficial(model.officialURL) }
+                    Button("打开学校官网") { openOfficial(model.officialURL) }
                     if model.guideLoading { ProgressView("正在加载办事指南") }
                     if let issue = model.guideIssue {
                         StatePanel(title: "指南加载失败", detail: stationIssueDetail(issue), icon: "exclamationmark.circle", actionLabel: "重试") {

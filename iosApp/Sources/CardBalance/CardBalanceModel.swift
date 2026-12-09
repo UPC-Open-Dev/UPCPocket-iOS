@@ -393,6 +393,7 @@ final class CardBalanceModel {
         case .invalidInput: "已保存的学校账号学号格式不符合一卡通查询要求。"
         case .network: "无法连接校园卡直连服务（需校内网或校外可用通道），请检查网络后重试。"
         case .timeout: "校园卡直连查询超时，请稍后重试。"
+        case .closedSource: issue.detail
         case .upstream: "校园卡接口暂不可用，也可打开校园卡官网查看。"
         case .invalidResponse, .responseTooLarge: "校园卡返回数据与当前保存账号不匹配或格式异常。"
         case .storage: "本机余额缓存写入失败，请重试。"

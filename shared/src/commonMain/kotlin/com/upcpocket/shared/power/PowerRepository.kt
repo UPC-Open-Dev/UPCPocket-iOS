@@ -1,7 +1,10 @@
 package com.upcpocket.shared.power
 
-import com.upcpocket.shared.*
-import com.upcpocket.shared.network.StudentIdFormat
+import com.upcpocket.shared.PocketError
+import com.upcpocket.shared.PocketResult
+import com.upcpocket.shared.closedSourceResult
+import com.upcpocket.shared.fail
+import com.upcpocket.shared.pocketResult
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -28,10 +31,8 @@ internal expect fun platformPowerRepository(): PowerRepository
 class PowerRepository internal constructor(
     private val store: PowerStore,
     private val clock: Clock,
-    private val client: TangdaowanPowerClient? = null,
 ) {
     private val lock = Mutex()
-    private var generation = 0
 
     suspend fun cached(): PocketResult<PowerRecord> = lock.withLock {
         pocketResult { store.read()?.also { if (!valid(it)) fail(PocketError.STORAGE) } ?: fail(PocketError.CACHE_MISSING) }
@@ -39,7 +40,6 @@ class PowerRepository internal constructor(
 
     suspend fun save(building: String, room: String, kwh: String): PocketResult<PowerRecord> = lock.withLock {
         pocketResult {
-            generation++
             val record = PowerRecord(building.trim(), room.trim(), kwh.trim(), clock.now().toEpochMilliseconds(), source = "manual")
             if (!valid(record)) fail(PocketError.INVALID_INPUT)
             store.write(record)
@@ -47,54 +47,14 @@ class PowerRepository internal constructor(
         }
     }
 
-    suspend fun fetchBuildings(): PocketResult<List<String>> = pocketResult {
-        (client ?: fail(PocketError.UPSTREAM)).fetchBuildings()
-    }
+    suspend fun fetchBuildings(): PocketResult<List<String>> = closedSourceResult()
 
-    suspend fun queryTangdaowan(building: String, room: String): PocketResult<ElectricityQueryResult> = pocketResult {
-        val cleanBuilding = building.trim()
-        val cleanRoom = room.trim()
-        if (!validText(cleanBuilding) || !validText(cleanRoom)) fail(PocketError.INVALID_INPUT)
-        val activeClient = client ?: fail(PocketError.UPSTREAM)
-        val startGeneration = lock.withLock { generation }
-        val result = activeClient.query(cleanBuilding, cleanRoom)
-        val reading = result.reading ?: return@pocketResult result
-        val resolvedBuilding = reading.building.ifBlank { cleanBuilding }
-        val resolvedRoom = reading.room.ifBlank { cleanRoom }
-        if (resolvedBuilding != cleanBuilding || resolvedRoom != cleanRoom) {
-            return@pocketResult ElectricityQueryResult(
-                reading = null,
-                candidates = listOf(ElectricityCandidate(reading.systemNo, resolvedBuilding, resolvedRoom)),
-            )
-        }
-        val record = PowerRecord(
-            building = cleanBuilding,
-            room = cleanRoom,
-            kwh = reading.kwh,
-            recordedAtEpochMillis = clock.now().toEpochMilliseconds(),
-            source = "query",
-        )
-        if (!valid(record)) fail(PocketError.PROTOCOL)
-        lock.withLock {
-            if (generation != startGeneration) fail(PocketError.SUPERSEDED)
-            store.write(record)
-        }
-        ElectricityQueryResult(
-            reading = ElectricityReading(cleanBuilding, cleanRoom, reading.systemNo, reading.kwh),
-            candidates = emptyList(),
-        )
-    }
+    suspend fun queryTangdaowan(building: String, room: String): PocketResult<ElectricityQueryResult> = closedSourceResult()
 
-    fun guzhenkouUrl(studentId: String): String? {
-        val allowed = studentId.isNotEmpty() &&
-            studentId.all { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' } &&
-            StudentIdFormat.isValid(studentId.uppercase())
-        return if (allowed) "http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=$studentId" else null
-    }
+    fun guzhenkouUrl(studentId: String): String? = null
 
     suspend fun clear(): PocketResult<Boolean> = lock.withLock {
         pocketResult {
-            generation++
             store.clear()
             true
         }
@@ -120,7 +80,7 @@ class PowerRepository internal constructor(
     private fun valid(r: PowerRecord): Boolean {
         if (!validText(r.building) || !validText(r.room) || r.recordedAtEpochMillis <= 0) return false
         return when (r.source) {
-            "query" -> ElectricityProtocol.QUERIED_KWH.matches(r.kwh)
+            "query" -> cachedQueryNumber.matches(r.kwh)
             "manual" -> number.matches(r.kwh)
             else -> false
         }
@@ -129,6 +89,7 @@ class PowerRepository internal constructor(
     private fun validText(s: String) = s.isNotBlank() && s.length <= 80 && s.none(Char::isISOControl)
 
     private companion object {
+        val cachedQueryNumber = Regex("[0-9]{1,16}(?:\\.[0-9]{1,8})?")
         val number = Regex("(?:0|[1-9][0-9]{0,6})(?:\\.[0-9]{1,3})?")
     }
 }

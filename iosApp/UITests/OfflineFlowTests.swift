@@ -70,6 +70,28 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(restore.waitForNonExistence(timeout: 10))
     }
 
+    func testOnlineClassroomAndMapEntriesShowClosedSourceState() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+
+        let classroom = app.buttons["空闲教室"]
+        XCTAssertTrue(classroom.waitForExistence(timeout: 10))
+        classroom.tap()
+        XCTAssertTrue(app.staticTexts["公开版暂不提供"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["古镇口校区"].exists || app.buttons["古镇口"].exists)
+        XCTAssertFalse(app.staticTexts["暂无教室"].exists)
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+
+        let campusCategory = app.buttons["校务与成长"]
+        XCTAssertTrue(campusCategory.waitForExistence(timeout: 10))
+        campusCategory.tap()
+        let map = app.buttons["校园地图"]
+        XCTAssertTrue(map.waitForExistence(timeout: 10))
+        map.tap()
+        XCTAssertTrue(app.staticTexts["校园地图数据与导航实现已按安全要求闭源。"].waitForExistence(timeout: 10))
+    }
+
     private func openTodoList(in app: XCUIApplication) {
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "待办事项")).firstMatch
         let homeScroll = app.scrollViews.firstMatch
