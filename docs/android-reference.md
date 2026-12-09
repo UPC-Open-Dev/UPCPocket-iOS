@@ -17,6 +17,8 @@
 | 待办、日程与专注 | 支持本机跨日日程、待办排序和一次性系统提醒，番茄钟保留暂停、补录与统计。 |
 | 首页、外观及组件 | 保留本机偏好、隐私遮罩、桌面及锁屏快照深链，以及默认关闭的本机脱敏诊断。 |
 
+办公通讯录的单位 ID、学院标记及顺序来自 Android MIT 版本的 [目录数据](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/directory/src/main/assets/campus_directory.json)；iOS 保留三条两校区通用记录的原有筛选行为。
+
 ## 已接入的离线功能
 
 V3 是早期 Web/PWA 课表导出的离线文件格式。文件或粘贴文本先通过学期和教学周校验，再由用户预览和确认写入。失败时保留上次保存的课表。 [离线导入契约](ios-integration.md#离线-v3-课表导入) · [上游 V3 文件约定](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/docs/adr/009-web-semester-timetable-import.md)

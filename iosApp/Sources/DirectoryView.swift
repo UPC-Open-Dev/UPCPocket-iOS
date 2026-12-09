@@ -39,25 +39,22 @@ private enum CampusDirectoryStore {
 }
 
 struct DirectoryView: View {
-    private enum Section: String, CaseIterable {
-        case offices = "办公单位"
-        case faculty = "教师名录"
+    private enum Section: String, CaseIterable { case offices = "办公单位", faculty = "教师名录" }
+    private enum CampusFilter: String, CaseIterable, Identifiable {
+        case all = "全部", tangdaowan = "唐岛湾", guzhenkou = "古镇口"
+        var id: Self { self }
+        var code: String { switch self { case .all: "all"; case .tangdaowan: "tdw"; case .guzhenkou: "gzk" } }
     }
-
-    @State private var campus: CampusChoice
+    @State private var campus: CampusFilter
     @State private var keyword = ""
     @State private var section = Section.offices
     @State private var directory: CampusDirectory?
     @State private var loadFailed = false
-    @State private var filteredOffices: [DirectoryOffice] = []
     private let openMapTarget: ((CampusChoice, String, String) -> Void)?
 
     init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
-        _campus = State(initialValue: preferredCampus)
-        let cached = CampusDirectoryStore.cached()
-        _directory = State(initialValue: cached)
-        let campusCode = preferredCampus == .tangdaowan ? "tdw" : "gzk"
-        _filteredOffices = State(initialValue: cached?.search(campus: campusCode, keyword: "") ?? [])
+        _campus = State(initialValue: preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou)
+        _directory = State(initialValue: CampusDirectoryStore.cached())
         self.openMapTarget = openMapTarget
     }
 
@@ -66,72 +63,79 @@ struct DirectoryView: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 Picker("通讯录类别", selection: $section) {
                     ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                if section == .faculty {
-                    FacultyDirectorySection()
-                } else {
-                    officeDirectory
-                }
+                }.pickerStyle(.segmented)
+                if section == .faculty { FacultyDirectorySection() } else { officeDirectory }
             }
         }
         .navigationTitle("校园通讯录")
         .task {
-            guard directory == nil else {
-                refreshOffices()
-                return
-            }
-            let loaded = await CampusDirectoryStore.loadAsync()
-            guard !Task.isCancelled else { return }
-            if let loaded {
-                directory = loaded
-                loadFailed = false
-                refreshOffices()
-            } else {
-                loadFailed = true
-            }
+            guard directory == nil else { return }
+            directory = await CampusDirectoryStore.loadAsync()
+            loadFailed = directory == nil
         }
-        .onChange(of: campus) { _, _ in refreshOffices() }
-        .onChange(of: keyword) { _, _ in refreshOffices() }
     }
 
-    @ViewBuilder
-    private var officeDirectory: some View {
-        PocketCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Picker("校区", selection: $campus) {
-                    ForEach(CampusChoice.allCases) { Text($0.name).tag($0) }
-                }.pickerStyle(.segmented)
-                TextField("搜索单位、窗口、地址或电话", text: $keyword)
-                    .textFieldStyle(.roundedBorder)
-                Text("离线办公电话 · 信息可能变更，请以官网为准")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        if directory != nil {
-            if filteredOffices.isEmpty {
+    @ViewBuilder private var officeDirectory: some View {
+        TextField("搜索单位、事项、地址或电话", text: $keyword)
+            .textFieldStyle(.roundedBorder)
+        Picker("校区", selection: $campus) {
+            ForEach(CampusFilter.allCases) { Text($0.rawValue).tag($0) }
+        }.pickerStyle(.segmented)
+        if let directory {
+            let matches = directory.search(campus: campus.code, keyword: keyword)
+            let ids = Set(matches.map(\.unitId))
+            let units = directory.unitsForCampus(campus: campus.code).filter { ids.contains($0.id) }
+            let colleges = units.filter(\.college)
+            if units.isEmpty {
                 StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
+            } else if !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ForEach(matches, id: \.id) { office in
+                    NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: {
+                        directoryRow(office.name == office.unit ? office.name : "\(office.unit) · \(office.name)")
+                    }.buttonStyle(.plain)
+                }
             } else {
-                ForEach(filteredOffices, id: \.id) { office in
-                    officeCard(office)
+                if !colleges.isEmpty {
+                    NavigationLink { unitList(colleges, directory: directory) } label: { directoryRow("学院") }
+                        .buttonStyle(.plain)
+                }
+                ForEach(units.filter { !$0.college }, id: \.id) { unit in
+                    unitLink(unit, directory: directory)
                 }
             }
         } else if loadFailed {
             StatePanel(title: "通讯录无法读取", detail: "随应用提供的离线数据不可用，请更新或重新安装应用。", icon: "exclamationmark.circle")
-        } else {
-            BusyPanel(title: "正在读取通讯录")
-        }
-        Text("数据整理自 UPCPocket Android 校园通讯录（MIT），来源为各单位官网。")
-            .font(.footnote).foregroundStyle(.secondary)
+        } else { BusyPanel(title: "正在读取通讯录") }
     }
 
-    private func refreshOffices() {
-        guard let directory else {
-            filteredOffices = []
-            return
+    private func directoryRow(_ title: String) -> some View {
+        PocketCard(usesGlass: false) {
+            HStack { Text(title).font(.headline); Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                .contentShape(Rectangle())
         }
-        let campusCode = campus == .tangdaowan ? "tdw" : "gzk"
-        filteredOffices = directory.search(campus: campusCode, keyword: keyword)
+    }
+
+    private func unitList(_ units: [DirectoryUnit], directory: CampusDirectory) -> some View {
+        PageScroll {
+            LazyVStack(spacing: 12) {
+                ForEach(units, id: \.id) { unit in unitLink(unit, directory: directory) }
+            }
+        }.navigationTitle("学院")
+    }
+
+    private func unitLink(_ unit: DirectoryUnit, directory: CampusDirectory) -> some View {
+        NavigationLink {
+            PageScroll {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(directory.search(campus: campus.code, keyword: keyword).filter { $0.unitId == unit.id }, id: \.id) { office in
+                        NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: { directoryRow(office.name) }
+                            .buttonStyle(.plain)
+                    }
+                    Text("资料来自官网，信息可能变更。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }.navigationTitle(unit.name)
+        } label: { directoryRow(unit.name) }.buttonStyle(.plain)
     }
 
     private func officeCard(_ office: DirectoryOffice) -> some View {
@@ -174,19 +178,16 @@ struct DirectoryView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(office.phones, id: \.number) { phone in
-                        HStack {
+                        VStack(alignment: .leading, spacing: 6) {
                             VStack(alignment: .leading) {
                                 Text(phone.number).monospacedDigit()
                                 if !phone.label.isEmpty { Text(phone.label).font(.caption).foregroundStyle(.secondary) }
                             }
-                            Spacer()
-                            if let url = URL(string: "tel:" + phone.number.filter { $0.isNumber }) {
-                                Link(destination: url) { Label("拨号", systemImage: "phone") }
+                            ViewThatFits(in: .horizontal) {
+                                phoneActions(phone, vertical: false)
+                                phoneActions(phone, vertical: true)
                             }
-                            Button { UIPasteboard.general.string = phone.number } label: {
-                                Label("复制", systemImage: "doc.on.doc")
-                            }
-                        }.pocketSecondaryButton()
+                        }
                     }
                 }
                 if !office.checkedOn.isEmpty {
@@ -199,5 +200,22 @@ struct DirectoryView: View {
                 }
             }
         }
+    }
+
+    private func phoneActions(_ phone: DirectoryPhone, vertical: Bool) -> some View {
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            if let url = URL(string: "tel:" + phone.number.filter { $0.isNumber }) {
+                Link(destination: url) { Label("拨号", systemImage: "phone") }
+                    .fixedSize(horizontal: !vertical, vertical: false)
+                    .accessibilityLabel("拨打\(phone.number)")
+            }
+            Button { UIPasteboard.general.string = phone.number } label: {
+                Label("复制", systemImage: "doc.on.doc")
+            }
+            .fixedSize(horizontal: !vertical, vertical: false)
+            .accessibilityLabel("复制\(phone.number)")
+        }
+        .pocketSecondaryButton()
     }
 }

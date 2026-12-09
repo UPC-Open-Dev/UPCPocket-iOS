@@ -7,6 +7,25 @@ final class OfflineFlowTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testDirectoryCampusAndUnitNavigation() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+        let category = app.buttons["校务与成长"]
+        XCTAssertTrue(category.waitForExistence(timeout: 10))
+        category.tap()
+        let entry = app.buttons["校园通讯录"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        let guzhenkou = app.buttons["古镇口"]
+        XCTAssertTrue(guzhenkou.waitForExistence(timeout: 10))
+        guzhenkou.tap()
+        XCTAssertTrue(app.buttons["学院"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["学生就业指导中心"].exists)
+        app.buttons["学院"].tap()
+        XCTAssertTrue(app.navigationBars["学院"].waitForExistence(timeout: 10))
+    }
+
     func testImportedTimetableSurvivesRejectedReplacementAndRelaunch() throws {
         let fixture = try TimetableFixture()
         let app = XCUIApplication()

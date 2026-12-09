@@ -85,6 +85,7 @@ struct UPCPocketApp: App {
                 .environment(\.homePreferences, homePreferences)
                 .environment(\.diagnostics, diagnostics)
                 .environment(schoolAccount)
+                .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
                 .preferredColorScheme(appearance.mode.colorScheme)
         }
     }

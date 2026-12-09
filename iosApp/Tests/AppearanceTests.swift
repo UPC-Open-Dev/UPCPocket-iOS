@@ -12,22 +12,25 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(model.surface, .glass)
         XCTAssertEqual(model.accent, .blue)
         XCTAssertEqual(model.palette, .classic)
+        XCTAssertEqual(model.textSize, .system)
         model.mode = .dark
         model.surface = .solid
         model.accent = .purple
         model.palette = .ocean
+        model.textSize = .larger
         let restored = AppearanceModel(defaults: defaults)
         XCTAssertEqual(restored.mode, .dark)
         XCTAssertEqual(restored.surface, .solid)
         XCTAssertEqual(restored.accent, .purple)
         XCTAssertEqual(restored.palette, .ocean)
+        XCTAssertEqual(restored.textSize, .larger)
     }
 
     func testInvalidValuesFallBackSafely() {
         let suite = "AppearanceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        for key in ["mode", "surface", "accent", "palette"] {
+        for key in ["mode", "surface", "accent", "palette", "textSize"] {
             defaults.set("invalid", forKey: "appearance.\(key)")
         }
         let model = AppearanceModel(defaults: defaults)
@@ -35,6 +38,14 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(model.surface, .glass)
         XCTAssertEqual(model.accent, .blue)
         XCTAssertEqual(model.palette, .classic)
+        XCTAssertEqual(model.textSize, .system)
+    }
+
+    func testTextSizeRespectsAccessibility() {
+        XCTAssertEqual(AppearanceTextSize.smaller.resolve(.large), .medium)
+        XCTAssertEqual(AppearanceTextSize.larger.resolve(.large), .xLarge)
+        XCTAssertEqual(AppearanceTextSize.smaller.resolve(.accessibility3), .accessibility3)
+        XCTAssertEqual(AppearanceTextSize.system.resolve(.accessibility5), .accessibility5)
     }
 
     func testTransparencyHonorsAccessibility() {

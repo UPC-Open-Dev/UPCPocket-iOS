@@ -2,6 +2,30 @@ import SwiftUI
 import UIKit
 import Observation
 
+enum AppearanceTextSize: String, CaseIterable, Identifiable {
+    case smaller, system, larger
+    var id: Self { self }
+    var title: String {
+        switch self { case .smaller: "较小"; case .system: "跟随系统"; case .larger: "较大" }
+    }
+
+    func resolve(_ systemSize: DynamicTypeSize) -> DynamicTypeSize {
+        guard !systemSize.isAccessibilitySize, self != .system else { return systemSize }
+        let sizes: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge]
+        guard let index = sizes.firstIndex(of: systemSize) else { return systemSize }
+        let offset = self == .smaller ? -1 : 1
+        return sizes[min(sizes.count - 1, max(0, index + offset))]
+    }
+}
+
+struct AppearanceTextSizeModifier: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var systemSize
+    let preference: AppearanceTextSize
+    func body(content: Content) -> some View {
+        content.dynamicTypeSize(preference.resolve(systemSize))
+    }
+}
+
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: Self { self }
@@ -252,6 +276,7 @@ final class AppearanceModel {
     var surface: AppearanceSurface { didSet { defaults.set(surface.rawValue, forKey: "appearance.surface") } }
     var accent: AppearanceAccent { didSet { defaults.set(accent.rawValue, forKey: "appearance.accent") } }
     var palette: AppearancePalette { didSet { defaults.set(palette.rawValue, forKey: "appearance.palette") } }
+    var textSize: AppearanceTextSize { didSet { defaults.set(textSize.rawValue, forKey: "appearance.textSize") } }
 
     var customAccentHex: String {
         didSet {
@@ -328,6 +353,7 @@ final class AppearanceModel {
         surface = AppearanceSurface(rawValue: defaults.string(forKey: "appearance.surface") ?? "") ?? .glass
         accent = AppearanceAccent(rawValue: defaults.string(forKey: "appearance.accent") ?? "") ?? .blue
         palette = AppearancePalette(rawValue: defaults.string(forKey: "appearance.palette") ?? "") ?? .classic
+        textSize = AppearanceTextSize(rawValue: defaults.string(forKey: "appearance.textSize") ?? "") ?? .system
         let resolvedHex = AppearanceAccentHelper.normalizeHex(
             defaults.string(forKey: Self.customAccentHexKey) ?? ""
         ) ?? AppearanceAccentHelper.defaultCustomHex
