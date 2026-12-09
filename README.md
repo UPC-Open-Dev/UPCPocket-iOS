@@ -97,6 +97,8 @@ Android 原版应用（Kotlin、Jetpack Compose、Room、WorkManager）请前往
 open iosApp/UPCPocket.xcodeproj
 ```
 
+公开版默认独立构建，版本专属实现与共享界面分开维护。
+
 [`scripts/prepare-ios.sh`](scripts/prepare-ios.sh) 会自动编译并校验 `UPCPocketKit.xcframework`（含 ARM64 真机、Apple Silicon 与 Intel 模拟器切片）、写入 `shared/` 源码 SHA-256 戳记并生成 `iosApp/UPCPocket.xcodeproj`。如需使用 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 下载的 `UPCPocketKit-xcframework` 产物，解包至 `iosApp/Frameworks/` 后运行 `./scripts/prepare-ios.sh --allow-prebuilt` 即可完成切片校验与工程生成。 [更多构建与测试说明](iosApp/README.md#macos-构建) · [KMP 与 SwiftUI 接口契约](docs/ios-integration.md)
 
 ## 安全性说明

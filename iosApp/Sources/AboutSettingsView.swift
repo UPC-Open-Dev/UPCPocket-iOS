@@ -72,7 +72,7 @@ struct AboutSettingsView: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
-                bullet("学校账号可在设置中管理，用于读取已有的本机账号快照。公开版已抽离 CAS 校园认证。")
+                bullet(EditionViews.online ? "学校账号：在设置保存学号与密码；首次或改密、换号后请重新同步课表。" : "学校账号可在设置中管理，用于读取已有的本机账号快照。公开版已抽离 CAS 校园认证。")
                 bullet("在课表页导入 V3 文件或粘贴文本，选学期和周次后可查看课程详情。已有校园课表缓存也可离线查看。")
                 bullet("桌面与锁屏小组件可从系统组件库添加。打开「设置 → 桌面与锁屏小组件」可查看添加步骤和快照状态。")
                 ForEach(PocketWidget.allCases) { widget in
@@ -82,7 +82,7 @@ struct AboutSettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                bullet("校园接口、校园地图和卓越楼平面图入口显示闭源说明。")
+                bullet(EditionViews.online ? "校园卡余额、宿舍电量、空闲教室与图书馆预约可按需同步。" : "校园接口、校园地图和卓越楼平面图入口显示闭源说明。")
             }
         }
     }
@@ -105,7 +105,7 @@ struct AboutSettingsView: View {
                 sectionHeader("数据与隐私", icon: "lock.shield", color: .indigo)
                 bullet("学校账号保存在系统钥匙串并标记仅本机可用，不参与系统备份；切换、改密或删除账号后会立即清理各个人业务缓存。")
                 bullet("成绩离线快照使用 AES-GCM 与钥匙串随机密钥加密；背景图、个人日程与课表快照仅保存在本机沙盒。")
-                bullet("公开版的课表导入、快照读取、培养方案和诊断在本机完成。")
+                bullet(EditionViews.online ? "校方服务由用户主动同步；离线数据保存在本机。" : "公开版的课表导入、快照读取、培养方案和诊断在本机完成。")
                 bullet("本 App 无后台自动轮询、无自动抢课/自动签到。")
             }
         }
@@ -217,8 +217,8 @@ struct AboutSettingsView: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("数据来源与使用边界", icon: "exclamationmark.triangle", color: .orange)
-                bullet("自 2026 年 12 月 8 日起，校内网络接口与 CAS 认证已按安全要求闭源抽离。公开版保留接口骨架。")
-                bullet("校园地图和卓越楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
+                bullet(EditionViews.online ? "校方服务受网络与认证策略影响，请以校方页面为准。" : "自 2026 年 12 月 8 日起，校内网络接口与 CAS 认证已按安全要求闭源抽离。公开版保留接口骨架。")
+                bullet(EditionViews.online ? "校园地图与楼层图仅供参考，请留意现场标识。" : "校园地图和卓越楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
                 bullet("培养方案进度仅根据随包公开培养方案 JSON 与本机成绩快照本地估算，不作为官方毕业资格审核依据。")
             }
         }

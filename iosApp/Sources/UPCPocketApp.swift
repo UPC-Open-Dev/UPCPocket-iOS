@@ -336,11 +336,8 @@ struct CampusRootView: View {
         case .schoolAccount:
             SchoolAccountView(timetable: timetable)
         case .grades:
-            GradesView(
-                model: grades,
-                curriculumTarget: curriculumTarget,
-                openCurriculum: { path.append(.curriculum) }
-            )
+            EditionViews.grades(model: grades, target: curriculumTarget,
+                openCurriculum: { path.append(.curriculum) }, open: { browser.open($0) })
         case .classrooms:
             ClassroomView(model: classrooms)
         case .directory:
@@ -360,17 +357,17 @@ struct CampusRootView: View {
         case .sportsVenue(let venue):
             SportsVenueView(venue: venue)
         case .library:
-            LibraryBranchesView()
+            EditionViews.library(model: library, chaoxing: chaoxing, open: { browser.open($0) })
         case .power(let campus):
-            PowerView(model: power, initialCampus: campus)
+            EditionViews.power(model: power, campus: campus, open: { browser.open($0) })
         case .eStation:
-            ClosedSourcePage(title: "e站通")
+            EditionViews.station(openAccount: { path.append(.schoolAccount) }, open: { browser.open($0) })
         case .jwxtExams:
-            ClosedSourcePage(title: "教务系统")
+            EditionViews.exams(open: { browser.open($0) })
         case .shiguang:
-            ShiguangView()
+            EditionViews.shiguang(open: { browser.open($0) })
         case .cardBalance:
-            CardBalanceView(model: cardBalance, openAccount: { path.append(.schoolAccount) })
+            EditionViews.card(model: cardBalance, openAccount: { path.append(.schoolAccount) }, open: { browser.open($0) })
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }

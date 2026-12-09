@@ -70,6 +70,7 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(restore.waitForNonExistence(timeout: 10))
     }
 
+    #if PUBLIC_EDITION
     func testOnlineClassroomAndMapEntriesShowClosedSourceState() {
         let app = XCUIApplication()
         app.launch()
@@ -91,6 +92,8 @@ final class OfflineFlowTests: XCTestCase {
         map.tap()
         XCTAssertTrue(app.staticTexts["校园地图数据与导航实现已按安全要求闭源。"].waitForExistence(timeout: 10))
     }
+
+    #endif
 
     private func openTodoList(in app: XCUIApplication) {
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "待办事项")).firstMatch

@@ -4,14 +4,6 @@ import com.upcpocket.shared.PocketError
 import com.upcpocket.shared.fail
 import kotlinx.coroutines.Job
 
-class TimetableLogin internal constructor() {
-    val loginUrl: String get() = ""
-
-    fun allowsNavigation(url: String): Boolean = false
-
-    fun isLandingPage(url: String): Boolean = false
-}
-
 /** Runs a synchronous action only while its owner still authorizes this session. */
 class TimetableAuthorization(private val withAuthorization: (action: () -> Unit) -> Boolean) {
     private val lifetime = Job()

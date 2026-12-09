@@ -6,6 +6,7 @@ private enum TimetableLayout: String {
 
 struct TimetableView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
     let imported: ImportedTimetableStore
@@ -53,6 +54,9 @@ struct TimetableView: View {
                         controls
                         if !useImported, let issue = model.notice {
                             issuePanel(issue)
+                            if EditionViews.online && model.session == .signedOut {
+                                Button("使用校方网页登录") { Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) } }
+                            }
                         }
                         if let issue = imported.loadIssue {
                             StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
@@ -80,7 +84,7 @@ struct TimetableView: View {
                         Text("课表按学校数据展示，变更请以学校通知为准。")
                         Text("可切换周网格和日列表；个人日程日期与教学周独立。")
                         Text("可导入 V3 JSON，导入前会校验并请求确认。")
-                        Text(PocketIssue.closedSource.detail)
+                        if !EditionViews.online { Text(PocketIssue.closedSource.detail) }
                         Button("选择 V3 JSON 文件") { pendingImport = .file; showInfo = false }
                         Button("粘贴 V3 JSON") { pendingImport = .paste; showInfo = false }
                     }
@@ -131,8 +135,9 @@ struct TimetableView: View {
             Spacer(minLength: 0)
             CampusIconButton(icon: "info.circle", label: "课表说明") { showInfo = true }
             CampusIconButton(icon: "person.crop.circle", label: "学校账号", action: openAccount)
-            CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : "重读本机缓存") {
+            CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : (EditionViews.online ? "刷新课表" : "重读本机缓存")) {
                 if useImported { imported.restore() }
+                else if EditionViews.online { Task { await model.synchronize(account: account) } }
                 else { Task { await model.reloadCache() } }
             }
             .disabled(!useImported && !model.allowsWeekActions)
@@ -352,6 +357,10 @@ struct TimetableView: View {
         } else if issue == .storage || issue == .superseded {
             StatePanel(title: issue.title, detail: issue.detail, icon: "exclamationmark.circle", actionLabel: "重读本机缓存") {
                 Task { await model.reloadCache() }
+            }
+        } else if issue == .cacheMissing && !useImported && EditionViews.online {
+            StatePanel(title: issue.title, detail: "保存学校账号后同步课表，或导入 V3 课表。", icon: "tray", actionLabel: "同步课表") {
+                Task { await model.synchronize(account: account) }
             }
         } else if issue == .cacheMissing && !useImported {
             StatePanel(title: issue.title, detail: "请导入 V3 课表。校园课表在线同步已按安全要求闭源。", icon: "tray",

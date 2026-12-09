@@ -606,7 +606,7 @@ struct HomeView: View {
                             guard let reading else { return "尚无本机记录" }
                             return reading.isQueried ? "校方实时查询" : "本机手工记录"
                         }
-                        return "古镇口西区 · 在线查询已闭源"
+                        return EditionViews.online ? "古镇口西区查询" : "古镇口西区 · 在线查询已闭源"
                     }()
                     accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",
                                 detail: powerDetail,
