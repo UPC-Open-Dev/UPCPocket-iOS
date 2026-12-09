@@ -120,6 +120,30 @@ final class ImportedTimetableTests: XCTestCase {
         XCTAssertEqual(store.selection?.term.year, "2027-2028")
     }
 
+    func testSavedAndRestoredTimetableDirectoryAndFilesAreExcludedFromBackup() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("imported-backup-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let store = ImportedTimetableStore(directory: directory)
+        try store.save(V3TimetableFile.preview(text: fixture("数字信号处理")), day: "2026-08-31")
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        var savedFile = try XCTUnwrap(files.first)
+
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try savedFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        var cleared = URLResourceValues()
+        cleared.isExcludedFromBackup = false
+        try savedFile.setResourceValues(cleared)
+
+        let reopened = ImportedTimetableStore(directory: directory)
+        reopened.restore(day: "2026-08-31")
+        XCTAssertEqual(reopened.week?.courses.first?.name, "数字信号处理")
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try savedFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
     private func fixture(_ name: String, periods: String = "1") -> String {
         """
         {

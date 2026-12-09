@@ -247,4 +247,34 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(LocalPlanner(defaults: store, now: now.addingTimeInterval(60)).records.count, 2)
     }
 
+    func testFileBackedPlannerExcludesFromBackupAndMigratesLegacyDefaults() throws {
+        let legacy = defaults()
+        let now = Date(timeIntervalSinceReferenceDate: 200)
+        let legacyModel = LocalPlanner(defaults: legacy, now: now)
+        legacyModel.saveItem(title: "旧日程", scheduledAt: now)
+        XCTAssertNotNil(legacy.data(forKey: "localPlanner.v1"))
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("planner-backup-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let fileURL = tempDir.appendingPathComponent("local-planner-v1.json")
+
+        let migrated = LocalPlanner(defaults: legacy, storageURL: fileURL, now: now)
+        XCTAssertNil(migrated.storageIssue)
+        XCTAssertEqual(migrated.allItems.map(\.title), ["旧日程"])
+        XCTAssertNil(legacy.data(forKey: "localPlanner.v1"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertEqual(try tempDir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try fileURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        migrated.saveItem(title: "新待办", scheduledAt: nil)
+        let reopened = LocalPlanner(defaults: defaults(), storageURL: fileURL, now: now)
+        XCTAssertNil(reopened.storageIssue)
+        XCTAssertEqual(reopened.allItems.map(\.title), ["旧日程", "新待办"])
+
+        try Data("{broken".utf8).write(to: fileURL)
+        let corrupted = LocalPlanner(defaults: defaults(), storageURL: fileURL, now: now)
+        XCTAssertNotNil(corrupted.storageIssue)
+        XCTAssertTrue(corrupted.allItems.isEmpty)
+    }
 }

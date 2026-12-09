@@ -40,8 +40,79 @@ enum SchoolAccountKeychainFailure: Equatable {
 }
 
 enum SchoolAccountError: Error {
-    case unavailable, corrupted, invalid, mismatch, busy, cleanup, accountChanged
+    case unavailable, corrupted, invalid, invalidAccount, invalidPassword, mismatch, busy, cleanup, accountChanged
     case keychain(SchoolAccountKeychainFailure)
+}
+
+@MainActor protocol SchoolAccountCleanupStore {
+    func isCleanupPending() -> Bool
+    func markCleanupPending() throws
+    func clearCleanupPending() throws
+}
+
+@MainActor struct FileSchoolAccountCleanupStore: SchoolAccountCleanupStore {
+    private let fileURL: URL?
+
+    init(fileURL: URL? = nil) {
+        self.fileURL = fileURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("UPCPocketAccount", isDirectory: true)
+            .appendingPathComponent("cleanup-pending.v1", isDirectory: false)
+    }
+
+    func isCleanupPending() -> Bool {
+        guard let fileURL else { return false }
+        return FileManager.default.fileExists(atPath: fileURL.path)
+    }
+
+    func markCleanupPending() throws {
+        guard let fileURL else { throw SchoolAccountError.cleanup }
+        let dir = fileURL.deletingLastPathComponent()
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            Self.excludeFromBackup(dir)
+            try Data([1]).write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            Self.excludeFromBackup(fileURL)
+        } catch {
+            throw SchoolAccountError.cleanup
+        }
+    }
+
+    func clearCleanupPending() throws {
+        guard let fileURL else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: fileURL)
+        } catch {
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                throw SchoolAccountError.cleanup
+            }
+        }
+    }
+
+    private static func excludeFromBackup(_ url: URL) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? mutableURL.setResourceValues(values)
+    }
+}
+
+@MainActor final class InMemoryAccountCleanupStore: SchoolAccountCleanupStore {
+    var pending = false
+    var failMark = false
+    var failClear = false
+
+    func isCleanupPending() -> Bool { pending }
+
+    func markCleanupPending() throws {
+        if failMark { throw SchoolAccountError.cleanup }
+        pending = true
+    }
+
+    func clearCleanupPending() throws {
+        if failClear { throw SchoolAccountError.cleanup }
+        pending = false
+    }
 }
 
 @MainActor struct KeychainSchoolAccountVault: SchoolAccountVault {
@@ -174,12 +245,34 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         let studentId: String
     }
 
+    static let maxAccountLength = 128
+    static let maxPasswordLength = 512
+
+    static func normalizeAccountUsername(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.count <= maxAccountLength,
+              trimmed.utf16.count <= maxAccountLength else { return nil }
+        guard !trimmed.unicodeScalars.contains(where: {
+            $0.properties.isWhitespace || $0.properties.generalCategory == .control
+        }) else { return nil }
+        return trimmed
+    }
+
+    static func isValidPassword(_ password: String) -> Bool {
+        !password.isEmpty
+            && password.count <= maxPasswordLength
+            && password.utf16.count <= maxPasswordLength
+            && !password.unicodeScalars.contains(where: { $0.value == 0 })
+    }
+
     enum Status { case loading, missing, saved, corrupted, unavailable }
     private enum Identity: Equatable { case unknown, missing, saved(String), untrusted }
     private(set) var status: Status = .loading
     private(set) var maskedUsername: String?
     private(set) var keychainFailure: SchoolAccountKeychainFailure = .other
     private(set) var isChanging = false
+    private(set) var cleanupRequired = false
     // Subscribers can retain this during a process lifetime; repeated reads of the
     // same item do not invalidate account-bound results.
     private(set) var revision = 0
@@ -187,12 +280,26 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
     @ObservationIgnored private var authorization = SchoolAccountAuthorizationToken()
     @ObservationIgnored var onAccountCleanup: (@MainActor () async throws -> Void)?
     private let vault: any SchoolAccountVault
+    private let cleanupStore: any SchoolAccountCleanupStore
 
-    init(vault: (any SchoolAccountVault)? = nil) { self.vault = vault ?? KeychainSchoolAccountVault() }
-    var hasSavedAccount: Bool { if case .saved = status { return true }; return false }
+    init(
+        vault: (any SchoolAccountVault)? = nil,
+        cleanupStore: (any SchoolAccountCleanupStore)? = nil
+    ) {
+        self.vault = vault ?? KeychainSchoolAccountVault()
+        let resolvedCleanupStore = cleanupStore ?? (vault == nil ? FileSchoolAccountCleanupStore() : InMemoryAccountCleanupStore())
+        self.cleanupStore = resolvedCleanupStore
+        self.cleanupRequired = resolvedCleanupStore.isCleanupPending()
+    }
+
+    var hasSavedAccount: Bool {
+        guard !cleanupRequired else { return false }
+        if case .saved = status { return true }
+        return false
+    }
 
     func authorizationToken() -> SchoolAccountAuthorizationToken? {
-        isChanging ? nil : authorization
+        (isChanging || cleanupRequired) ? nil : authorization
     }
 
     private func invalidateAuthorization() {
@@ -232,53 +339,95 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
 
     func restore() {
         guard !isChanging else { return }
+        if cleanupStore.isCleanupPending() {
+            cleanupRequired = true
+            invalidateAuthorization()
+        }
         do { accept(try vault.read()) } catch { reject(error) }
     }
 
     func credentialForLogin() throws -> SchoolAccountCredential? {
+        guard !cleanupRequired else { throw SchoolAccountError.cleanup }
         guard !isChanging else { throw SchoolAccountError.busy }
         guard status != .unavailable, status != .corrupted, status != .loading else { throw SchoolAccountError.unavailable }
         do {
             let previous = identity
             let record = try vault.read()
             accept(record)
+            guard !cleanupRequired else { throw SchoolAccountError.cleanup }
             guard let record else { return nil }
             guard previous == identity else { throw SchoolAccountError.busy }
             return record.credential
         } catch SchoolAccountError.busy { throw SchoolAccountError.busy }
+        catch SchoolAccountError.cleanup { throw SchoolAccountError.cleanup }
         catch { reject(error); throw error }
     }
 
     func balanceAccount() throws -> BalanceAccount? {
+        guard !cleanupRequired else { throw SchoolAccountError.cleanup }
         guard !isChanging else { throw SchoolAccountError.busy }
         guard status != .unavailable, status != .corrupted, status != .loading else { throw SchoolAccountError.unavailable }
         do {
             let previous = identity
             let record = try vault.read()
             accept(record)
+            guard !cleanupRequired else { throw SchoolAccountError.cleanup }
             guard let record else { return nil }
             guard previous == identity else { throw SchoolAccountError.busy }
             return BalanceAccount(version: record.version, studentId: record.credential.username)
         } catch SchoolAccountError.busy { throw SchoolAccountError.busy }
+        catch SchoolAccountError.cleanup { throw SchoolAccountError.cleanup }
         catch { reject(error); throw error }
     }
 
     func save(username: String, password: String, confirmation: String, timetable: TimetableModel, expectedRevision: Int? = nil) async throws {
-        let clean = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = username.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !password.isEmpty else { throw SchoolAccountError.invalid }
+        guard Self.isValidPassword(password) else { throw SchoolAccountError.invalidPassword }
         guard password == confirmation else { throw SchoolAccountError.mismatch }
+        let normalizedName: String?
+        if trimmed.isEmpty {
+            normalizedName = nil
+        } else {
+            guard let validName = Self.normalizeAccountUsername(username) else {
+                throw SchoolAccountError.invalidAccount
+            }
+            normalizedName = validName
+        }
         let previousIdentity = identity
         var originalUsername: String?
-        try await change(timetable: timetable, clearingCorruption: false, expectedRevision: expectedRevision, verifyIdentity: clean.isEmpty, prepare: { current in
-            guard clean.isEmpty else { return }
+        try await change(timetable: timetable, clearingCorruption: false, expectedRevision: expectedRevision, verifyIdentity: normalizedName == nil, prepare: { current in
+            guard normalizedName == nil else { return }
             guard let current else { throw SchoolAccountError.invalid }
             guard previousIdentity == .saved(current.version) else { throw SchoolAccountError.accountChanged }
             originalUsername = current.credential.username
         }) {
-            let name = originalUsername ?? clean
+            let name = originalUsername ?? normalizedName!
             let record = SchoolAccountRecord(credential: SchoolAccountCredential(username: name, password: password), version: UUID().uuidString)
             try self.vault.write(record)
             self.accept(record)
+        }
+    }
+
+    func recoverPendingCleanup(timetable: TimetableModel) async -> Bool {
+        if !cleanupRequired && !cleanupStore.isCleanupPending() {
+            return true
+        }
+        guard !isChanging else { return false }
+        cleanupRequired = true
+        invalidateAuthorization()
+        isChanging = true
+        defer { isChanging = false }
+        do {
+            try await onAccountCleanup?()
+            try await timetable.clearSessionAndCache {}
+            try cleanupStore.clearCleanupPending()
+            cleanupRequired = false
+            do { accept(try vault.read()) } catch { reject(error) }
+            return true
+        } catch {
+            cleanupRequired = true
+            return false
         }
     }
 
@@ -330,8 +479,24 @@ final class SchoolAccountAuthorizationToken: @unchecked Sendable {
         isChanging = true
         defer { isChanging = false }
         do {
-            try await onAccountCleanup?()
+            do {
+                try cleanupStore.markCleanupPending()
+            } catch {
+                throw SchoolAccountError.cleanup
+            }
+            cleanupRequired = true
+            do {
+                try await onAccountCleanup?()
+            } catch {
+                throw SchoolAccountError.cleanup
+            }
             try await timetable.clearSessionAndCache {
+                do {
+                    try self.cleanupStore.clearCleanupPending()
+                } catch {
+                    throw SchoolAccountError.cleanup
+                }
+                self.cleanupRequired = false
                 if verifyIdentity || expectedRevision != nil {
                     let current = try self.vault.read()
                     guard current?.version == checkedVersion, current?.credential.username == checkedUsername else {
