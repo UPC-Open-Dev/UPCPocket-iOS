@@ -156,6 +156,28 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(model.today.value?.selection.number, 1)
     }
 
+    func testReturningHomeReusesResolvedWeekUntilRefreshOrCacheReload() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+        let day = "2025-09-01"
+        await model.loadHome(on: day)
+
+        service.today = .failure(.storage)
+        await model.loadHome(on: day)
+        XCTAssertNotNil(model.home.value)
+
+        await model.refreshHome(on: day)
+        if case .failed(.storage) = model.home {} else { XCTFail("Explicit refresh must reread the cache") }
+
+        service.today = .success(week())
+        await model.loadHome(on: day)
+        await model.reloadCache()
+        service.today = .failure(.cacheMissing)
+        await model.loadHome(on: day)
+        if case .failed(.cacheMissing) = model.home {} else { XCTFail("Cache reload must invalidate the home snapshot") }
+    }
+
     func testHomeReadDiscardsLateDateAndSignOutResults() async {
         let service = FakeTimetable(index: index, today: week(), selected: week())
         let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })

@@ -96,7 +96,8 @@ final class TimetableModel {
         cacheRevision += 1
     }
 
-    func loadHome(on day: String) async {
+    func loadHome(on day: String, force: Bool = false) async {
+        if !force, homeDay == day, home.value != nil { return }
         let readID = UUID()
         homeReadID = readID
         homeDay = day
@@ -120,7 +121,7 @@ final class TimetableModel {
     func refreshHome(on day: String) async {
         guard !session.isChanging, session != .cleanupRequired, !index.isLoading else { return }
         if index.value != nil {
-            await loadHome(on: day)
+            await loadHome(on: day, force: true)
             return
         }
         let readID = UUID()
