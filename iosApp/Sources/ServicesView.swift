@@ -30,13 +30,18 @@ struct CampusService: Identifiable {
 final class ServiceDirectory {
     private static let key = "pinnedCampusServices"
     private static let platformIDs = [["zhidao", "weizhen"], ["yuketang"], ["ketangpai"], ["cloud", "vpn"]]
+    private static let learningPlatformIDs = Set(platformIDs.joined())
     private let defaults: UserDefaults
     private(set) var pinnedIDs: [String]
     let services: [CampusService]
+    let learningPlatforms: [[CampusService]]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         services = Self.catalog
+        learningPlatforms = Self.platformIDs.map { group in
+            group.compactMap { id in Self.catalog.first { $0.id == id } }
+        }.filter { !$0.isEmpty }
         pinnedIDs = defaults.stringArray(forKey: Self.key) ?? ["classrooms", "directory", "calendar", "library"]
     }
 
@@ -53,24 +58,16 @@ final class ServiceDirectory {
     }
     func filtered(category: ServiceCategory, query: String) -> [CampusService] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let platforms = learningPlatforms.flatMap { $0 }
-        let platformIDs = Set(platforms.map(\.id))
         return services.filter { service in
-            guard !platformIDs.contains(service.id),
+            guard !Self.learningPlatformIDs.contains(service.id),
                   category == .all || (category == .official ? service.isOfficial : !service.isOfficial && service.category == category)
             else { return false }
             if term.isEmpty || matches(service, term: term) { return true }
             if case .learningPlatforms = service.route {
-                return platforms.contains { matches($0, term: term) }
+                return learningPlatforms.joined().contains { matches($0, term: term) }
             }
             return false
         }
-    }
-
-    var learningPlatforms: [[CampusService]] {
-        Self.platformIDs.map { group in
-            group.compactMap { id in services.first { $0.id == id } }
-        }.filter { !$0.isEmpty }
     }
 
     private func matches(_ service: CampusService, term: String) -> Bool {
@@ -265,7 +262,7 @@ struct ServicesView: View {
 
     private func serviceGroup(_ group: ServiceCategory, items: [CampusService]) -> some View {
         Section {
-            VStack(spacing: 8) {
+            LazyVStack(spacing: 8) {
                 ForEach(items) { service in
                     CampusServiceRow(service: service, directory: directory) {
                         searchFocused = false

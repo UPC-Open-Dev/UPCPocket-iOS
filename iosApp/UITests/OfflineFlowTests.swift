@@ -7,6 +7,31 @@ final class OfflineFlowTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testMainTabSwitchingPreservesServiceFilter() {
+        let app = XCUIApplication()
+        app.launch()
+
+        for _ in 0..<3 {
+            app.buttons["服务"].tap()
+            XCTAssertTrue(app.textFields["搜索服务"].waitForExistence(timeout: 10))
+            app.buttons["课表"].tap()
+            XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 10))
+            app.buttons["专注"].tap()
+            XCTAssertTrue(app.buttons["统计"].waitForExistence(timeout: 10))
+            app.buttons["首页"].tap()
+            XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 10))
+        }
+
+        app.buttons["服务"].tap()
+        app.buttons["校务与成长"].tap()
+        XCTAssertTrue(app.buttons["校园通讯录"].waitForExistence(timeout: 10))
+        app.buttons["专注"].tap()
+        app.buttons["服务"].tap()
+        XCTAssertTrue(app.buttons["校园通讯录"].waitForExistence(timeout: 10))
+        app.buttons["校园通讯录"].tap()
+        XCTAssertTrue(app.navigationBars["校园通讯录"].waitForExistence(timeout: 10))
+    }
+
     func testDirectoryCampusAndUnitNavigation() {
         let app = XCUIApplication()
         app.launch()

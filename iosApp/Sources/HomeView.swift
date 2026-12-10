@@ -42,10 +42,10 @@ struct HomeView: View {
             GeometryReader { geometry in
                 let topInset = geometry.safeAreaInsets.top
                 PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0) {
-                    VStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         hero(at: context.date, today: day, topInset: topInset)
-                        VStack(alignment: .leading, spacing: 16) {
-                            if visibleModules.isEmpty {
+                        if visibleModules.isEmpty {
+                            moduleColumn {
                                 StatePanel(
                                     title: "首页模块已全部隐藏",
                                     detail: "可在「首页设置」中重新启用今日日程、校园账户、常用服务或教学周模块。",
@@ -53,17 +53,16 @@ struct HomeView: View {
                                     actionLabel: "管理首页模块",
                                     action: openHomeSettings
                                 )
-                            } else {
-                                ForEach(visibleModules) { module in
+                            }
+                        } else {
+                            ForEach(visibleModules) { module in
+                                moduleColumn {
                                     moduleSection(module, day: day, now: context.date, visibleCount: visibleModules.count)
                                 }
                             }
                         }
-                        .frame(maxWidth: 720)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 20)
-                        .frame(maxWidth: .infinity)
                     }
+                    .padding(.bottom, 20)
                 }
                 .ignoresSafeArea(.container, edges: .top)
             }
@@ -111,6 +110,13 @@ struct HomeView: View {
         .onChange(of: timetable.session) { _, session in
             if session.isChanging || session == .cleanupRequired { courseDetail = nil }
         }
+    }
+
+    private func moduleColumn<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: 720, alignment: .leading)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
