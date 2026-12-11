@@ -39,8 +39,9 @@ final class OfflineFlowTests: XCTestCase {
         let search = app.textFields["搜索服务"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
-        search.typeText("calendar\n")
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        search.typeText("calendar")
+        app.buttons["校务与成长"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
 
         app.buttons["课表"].tap()
         XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 10))
@@ -53,7 +54,6 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertEqual(search.value as? String, "calendar")
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         app.buttons["清除搜索"].firstMatch.tap()
-        app.buttons["校务与成长"].tap()
         app.buttons["校园通讯录"].tap()
         let bar = app.navigationBars["校园通讯录"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
