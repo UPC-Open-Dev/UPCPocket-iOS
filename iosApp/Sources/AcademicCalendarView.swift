@@ -16,7 +16,13 @@ struct AcademicCalendarView: View {
         let milestones: [Date: [AcademicCalendarEvent]]
     }
 
-    @State private var monthGridCache = LastDerivedValue<Date, MonthGrid>()
+    @State private var monthGrid: MonthGrid?
+
+    init(open: @escaping (URL) -> Void) {
+        self.open = open
+        let today = CampusClock.calendar.startOfDay(for: .now)
+        _monthGrid = State(initialValue: AcademicCalendarData.bundled.map { Self.makeMonthGrid(month: today, data: $0) })
+    }
 
     var body: some View {
         PageScroll(maxWidth: 760) {
@@ -38,6 +44,9 @@ struct AcademicCalendarView: View {
                         select(first.start)
                     }
                 }
+                .onChange(of: month) { _, newMonth in
+                    monthGrid = Self.makeMonthGrid(month: newMonth, data: data)
+                }
             } else {
                 StatePanel(title: "校历无法读取", detail: "随包校历资料不可用。", icon: "calendar.badge.exclamationmark")
             }
@@ -58,19 +67,20 @@ struct AcademicCalendarView: View {
         }
     }
 
+    private static func makeMonthGrid(month: Date, data: AcademicCalendarData) -> MonthGrid {
+        let weeks = AcademicCalendarData.weeks(in: month)
+        let milestones = Dictionary(uniqueKeysWithValues: weeks.flatMap { $0 }.map {
+            ($0, data.events(on: $0).filter(\.milestone))
+        })
+        return MonthGrid(weeks: weeks, milestones: milestones)
+    }
+
     private func calendarGrid(_ data: AcademicCalendarData) -> some View {
         let columns = [GridItem(.fixed(typeSize.isAccessibilitySize ? 48 : 32), spacing: 3)]
             + Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
         let parts = calendar.dateComponents([.year, .month], from: month)
         let monthTitle = "\(parts.year ?? 0)年\(parts.month ?? 0)月"
-        let monthStart = calendar.dateInterval(of: .month, for: month)?.start ?? month
-        let grid = monthGridCache.value(for: monthStart) {
-            let weeks = AcademicCalendarData.weeks(in: month)
-            let milestones = Dictionary(uniqueKeysWithValues: weeks.flatMap { $0 }.map {
-                ($0, data.events(on: $0).filter(\.milestone))
-            })
-            return MonthGrid(weeks: weeks, milestones: milestones)
-        }
+        let grid = monthGrid ?? Self.makeMonthGrid(month: month, data: data)
         return VStack(spacing: 8) {
             HStack {
                 monthButton(-1, data: data)

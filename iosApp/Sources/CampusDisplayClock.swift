@@ -36,11 +36,3 @@ final class CampusDisplayClock {
         }
     }
 }
-
-struct CampusClockReading<Value, Content: View>: View {
-    let clock: CampusDisplayClock
-    let read: (CampusDisplayClock) -> Value
-    @ViewBuilder let content: (Value) -> Content
-
-    var body: some View { content(read(clock)) }
-}

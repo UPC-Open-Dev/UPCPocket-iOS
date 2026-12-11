@@ -10,7 +10,6 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let timetable: TimetableModel
     let clock: CampusDisplayClock
-    let isActive: Bool
     let imported: ImportedTimetableStore
     @AppStorage("timetable.showImported") private var showImported = false
     private var useImported: Bool { showImported }
@@ -38,7 +37,7 @@ struct HomeView: View {
     @State private var poemSalt = 0
     @State private var isReorderingModules = false
     @State private var draggingModule: HomeModuleID?
-    @State private var agendaCache = LastDerivedValue<AgendaKey, AgendaPresentation>()
+    @State private var agendaCache = AgendaCache()
 
     private struct AgendaKey: Equatable {
         let day: String
@@ -49,11 +48,9 @@ struct HomeView: View {
         let plannerRevision: Int
     }
 
-    private struct AgendaPresentation {
-        let rows: [HomeAgendaRow]
-        let days: [String]
-        let marked: Set<String>
-        let timedCourses: [(id: String, start: Int)]
+    private final class AgendaCache {
+        var key: AgendaKey?
+        var presentation: HomeAgendaPresentation?
     }
 
     var body: some View {
@@ -61,11 +58,9 @@ struct HomeView: View {
         let visibleModules = homePreferences.visibleModules
         GeometryReader { geometry in
             let topInset = geometry.safeAreaInsets.top
-            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0) {
+            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0, showsBackdrop: false) {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    CampusClockReading(clock: clock, read: \.period) { period in
-                        hero(period: period, today: day, topInset: topInset)
-                    }
+                    hero(period: clock.period, today: day, topInset: topInset)
                     if visibleModules.isEmpty {
                         moduleColumn {
                             StatePanel(
@@ -88,8 +83,8 @@ struct HomeView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .task(id: isActive ? day : nil) {
-            if isActive { await timetable.loadToday(on: day) }
+        .task(id: day) {
+            await timetable.loadToday(on: day)
         }
         .onChange(of: day, initial: true) { _, newDay in
             let days = HomeDateWindow.days(containing: newDay)
@@ -99,8 +94,8 @@ struct HomeView: View {
             previousToday = newDay
             courseDetail = nil
         }
-        .task(id: isActive ? "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)" : nil) {
-            if isActive && !useImported { await timetable.loadHome(on: selectedDay ?? day) }
+        .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
+            if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
         }
         .onChange(of: selectedDay) { _, _ in courseDetail = nil }
         .onChange(of: showImported) { _, _ in courseDetail = nil }
@@ -440,7 +435,10 @@ struct HomeView: View {
         let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
         let key = AgendaKey(day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
                             importedRevision: useImported ? imported.revision : nil, plannerRevision: planner.revision)
-        let agenda = agendaCache.value(for: key) {
+        let agenda: HomeAgendaPresentation
+        if agendaCache.key == key, let cached = agendaCache.presentation {
+            agenda = cached
+        } else {
             let courses = week?.courses(on: day) ?? []
             let days = HomeDateWindow.days(containing: realToday)
             let marked = Set(days.filter { date in
@@ -451,9 +449,14 @@ struct HomeView: View {
                 guard let time = timetable.time(for: course), let start = time.startMinute else { return nil }
                 return (course.id, start)
             }
-            return AgendaPresentation(rows: HomeAgendaRow.sorted(courses: courses, items: planner.items(on: day),
-                                                                  day: day, time: timetable.time(for:)),
-                                      days: days, marked: marked, timedCourses: timedCourses)
+            let computed = HomeAgendaPresentation(
+                rows: HomeAgendaRow.sorted(courses: courses, items: planner.items(on: day),
+                                           day: day, time: timetable.time(for:)),
+                days: days, marked: marked, timedCourses: timedCourses
+            )
+            agendaCache.key = key
+            agendaCache.presentation = computed
+            agenda = computed
         }
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
@@ -512,55 +515,15 @@ struct HomeView: View {
                     Text(week == nil ? "没有本机个人日程。" : "当天没有安排。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if !agenda.rows.isEmpty {
-                    CampusClockReading(clock: clock, read: { clock in
-                        guard day == realToday, !agenda.timedCourses.isEmpty else { return nil as Int? }
-                        return isActive ? clock.minute : CampusClock.minuteOfDay(.now)
-                    }) { minute in
-                        agendaRows(agenda, day: day, minute: minute)
-                    }
-                }
-            }
-        }
-    }
-
-    private func agendaRows(_ agenda: AgendaPresentation, day: String, minute: Int?) -> some View {
-        let nextCourseID = minute.flatMap { minute in agenda.timedCourses.first { $0.start >= minute }?.id }
-        return VStack(alignment: .leading, spacing: 12) {
-            ForEach(agenda.rows) { row in
-                switch row {
-                case .course(let course, _):
-                    let time = timetable.time(for: course)
-                    Button {
-                        PocketHaptics.impactLight()
-                        courseDetail = course
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            if let minute, let start = time?.startMinute, let end = time?.endMinute,
-                               start <= minute && minute < end {
-                                courseStatus("上课中", color: .green)
-                            } else if course.id == nextCourseID {
-                                courseStatus("下一节课", color: appearance.resolvedAccentColor)
-                            }
-                            Text("课程").font(.caption).foregroundStyle(.secondary)
-                            CourseRow(course: course, time: time)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
-                case .item(let item, _):
-                    Button {
-                        PocketHaptics.impactLight()
-                        plannerEditor = PlannerEditorState(item: item, day: day)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("个人日程").font(.caption).foregroundStyle(.secondary)
-                                Text(item.title).strikethrough(item.isCompleted)
-                                if let time = item.scheduleLabel(on: day) {
-                                    Text(time).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                    HomeAgendaRowsView(
+                        agenda: agenda,
+                        day: day,
+                        realToday: realToday,
+                        clock: clock,
+                        timetable: timetable,
+                        courseDetail: $courseDetail,
+                        plannerEditor: $plannerEditor
+                    )
                 }
             }
         }
@@ -577,14 +540,6 @@ struct HomeView: View {
         } else {
             BusyPanel(title: "正在读取课表")
         }
-    }
-
-    private func courseStatus(_ title: String, color: Color) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: Capsule())
     }
 
     private var favorites: some View {
@@ -762,4 +717,78 @@ struct HomeAgendaDay: Identifiable {
     let day: String
     var initialTodos = false
     var id: String { "\(day)-\(initialTodos)" }
+}
+
+private struct HomeAgendaPresentation {
+    let rows: [HomeAgendaRow]
+    let days: [String]
+    let marked: Set<String>
+    let timedCourses: [(id: String, start: Int)]
+}
+
+private struct HomeAgendaRowsView: View {
+    @Environment(\.appearance) private var appearance
+    let agenda: HomeAgendaPresentation
+    let day: String
+    let realToday: String
+    let clock: CampusDisplayClock
+    let timetable: TimetableModel
+    @Binding var courseDetail: CourseMeeting?
+    @Binding var plannerEditor: PlannerEditorState?
+
+    var body: some View {
+        let minute: Int? = if day == realToday && !agenda.timedCourses.isEmpty {
+            clock.minute
+        } else {
+            nil
+        }
+        let nextCourseID = minute.flatMap { minute in agenda.timedCourses.first { $0.start >= minute }?.id }
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(agenda.rows) { row in
+                switch row {
+                case .course(let course, _):
+                    let time = timetable.time(for: course)
+                    Button {
+                        PocketHaptics.impactLight()
+                        courseDetail = course
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let minute, let start = time?.startMinute, let end = time?.endMinute,
+                               start <= minute && minute < end {
+                                courseStatus("上课中", color: .green)
+                            } else if course.id == nextCourseID {
+                                courseStatus("下一节课", color: appearance.resolvedAccentColor)
+                            }
+                            Text("课程").font(.caption).foregroundStyle(.secondary)
+                            CourseRow(course: course, time: time)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                case .item(let item, _):
+                    Button {
+                        PocketHaptics.impactLight()
+                        plannerEditor = PlannerEditorState(item: item, day: day)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("个人日程").font(.caption).foregroundStyle(.secondary)
+                                Text(item.title).strikethrough(item.isCompleted)
+                                if let time = item.scheduleLabel(on: day) {
+                                    Text(time).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                }
+            }
+        }
+    }
+
+    private func courseStatus(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.16), in: Capsule())
+    }
 }

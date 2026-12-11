@@ -44,10 +44,9 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
 
         app.buttons["课表"].tap()
-        let timetable = app.scrollViews.containing(.button, identifier: "课表说明").firstMatch
-        let help = timetable.buttons["课表说明"]
+        let help = app.buttons["课表说明"]
         XCTAssertTrue(help.waitForExistence(timeout: 10))
-        if search.exists { XCTAssertFalse(search.isEnabled) }
+        XCTAssertFalse(search.exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         help.tap()
         let helpBar = app.navigationBars["课表说明"]

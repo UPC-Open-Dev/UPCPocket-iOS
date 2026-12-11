@@ -26,6 +26,12 @@ struct CampusService: Identifiable {
     var canPin = true
 }
 
+struct ServiceSection: Identifiable {
+    let category: ServiceCategory
+    let items: [CampusService]
+    var id: ServiceCategory { category }
+}
+
 @MainActor @Observable
 final class ServiceDirectory {
     private static let key = "pinnedCampusServices"
@@ -35,13 +41,16 @@ final class ServiceDirectory {
     private(set) var pinnedIDs: [String]
     let services: [CampusService]
     let learningPlatforms: [[CampusService]]
+    let defaultSections: [ServiceSection]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        services = Self.catalog
+        let catalog = Self.catalog
+        services = catalog
         learningPlatforms = Self.platformIDs.map { group in
-            group.compactMap { id in Self.catalog.first { $0.id == id } }
+            group.compactMap { id in catalog.first { $0.id == id } }
         }.filter { !$0.isEmpty }
+        defaultSections = Self.buildSections(from: catalog.filter { !Self.learningPlatformIDs.contains($0.id) })
         pinnedIDs = defaults.stringArray(forKey: Self.key) ?? ["classrooms", "directory", "calendar", "library"]
     }
 
@@ -67,6 +76,23 @@ final class ServiceDirectory {
                 return learningPlatforms.joined().contains { matches($0, term: term) }
             }
             return false
+        }
+    }
+
+    func sections(category: ServiceCategory, query: String) -> [ServiceSection] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if term.isEmpty {
+            if category == .all { return defaultSections }
+            return defaultSections.filter { $0.category == category }
+        }
+        return Self.buildSections(from: filtered(category: category, query: term))
+    }
+
+    private static func buildSections(from items: [CampusService]) -> [ServiceSection] {
+        let grouped = Dictionary(grouping: items) { $0.isOfficial ? .official : $0.category }
+        return [ServiceCategory.study, .life, .campus, .official].compactMap { group in
+            guard let rows = grouped[group], !rows.isEmpty else { return nil }
+            return ServiceSection(category: group, items: rows)
         }
     }
 
@@ -124,15 +150,6 @@ struct ServicesView: View {
     let open: (CampusService) -> Void
     @Binding var category: ServiceCategory
     @Binding var query: String
-    var isActive = true
-
-    private struct FilterKey: Equatable {
-        let directory: ObjectIdentifier
-        let category: ServiceCategory
-        let query: String
-    }
-
-    @State private var groupsCache = LastDerivedValue<FilterKey, [ServiceCategory: [CampusService]]>()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -148,33 +165,21 @@ struct ServicesView: View {
                             filterButton(item)
                         }
                     }
-                    let key = FilterKey(directory: ObjectIdentifier(directory), category: category, query: query)
-                    let groups = groupsCache.value(for: key) {
-                        Dictionary(grouping: directory.filtered(category: category, query: query)) {
-                            $0.isOfficial ? .official : $0.category
-                        }
-                    }
-                    if groups.isEmpty {
+                    let sections = (category == .all && query.isEmpty)
+                        ? directory.defaultSections
+                        : directory.sections(category: category, query: query)
+                    if sections.isEmpty {
                         StatePanel(title: "没有匹配的服务", detail: "换个关键词，或切回全部。", icon: "magnifyingglass",
                                    actionLabel: query.isEmpty ? nil : "清除搜索") { query = "" }
-                    } else if category == .official {
-                        serviceGroup(.official, items: groups[.official] ?? [])
                     } else {
-                        ForEach([ServiceCategory.study, .life, .campus]) { group in
-                            if let rows = groups[group] { serviceGroup(group, items: rows) }
-                        }
-                        if category == .all, let official = groups[.official] {
-                            serviceGroup(.official, items: official)
+                        ForEach(sections) { section in
+                            serviceGroup(section.category, items: section.items)
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-        }
-        .background { PocketBackdrop() }
-        .onChange(of: isActive) { _, active in
-            if !active { searchFocused = false }
         }
     }
 
@@ -201,8 +206,6 @@ struct ServicesView: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
                 .accessibilityLabel("搜索服务")
-                .accessibilityHidden(!isActive)
-                .disabled(!isActive)
             if !query.isEmpty {
                 Button {
                     query = ""

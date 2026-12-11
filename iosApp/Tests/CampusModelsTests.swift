@@ -211,6 +211,32 @@ final class CampusModelsTests: XCTestCase {
         if case .failed(.cacheMissing) = model.home {} else { XCTFail("Cache reload must invalidate the home snapshot") }
     }
 
+    func testReturningHomeSkipsSettledCacheMissingButRetriesTransientStorageFailure() async {
+        let service = FakeTimetable(index: index, today: week(), selected: week())
+        let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
+        await model.restore()
+
+        let day = "2025-09-02"
+        service.today = .failure(.cacheMissing)
+        await model.loadHome(on: day)
+        if case .failed(.cacheMissing) = model.home {} else { XCTFail("Expected missing week failure") }
+
+        service.today = .success(week())
+        await model.loadHome(on: day)
+        if case .failed(.cacheMissing) = model.home {} else { XCTFail("Settled cacheMissing must skip automatic reread") }
+
+        await model.refreshHome(on: day)
+        XCTAssertNotNil(model.home.value)
+
+        service.today = .failure(.storage)
+        await model.refreshHome(on: day)
+        if case .failed(.storage) = model.home {} else { XCTFail("Expected transient storage failure") }
+
+        service.today = .success(week())
+        await model.loadHome(on: day)
+        XCTAssertNotNil(model.home.value, "Transient storage failure must retry on next loadHome")
+    }
+
     func testHomeReadDiscardsLateDateAndSignOutResults() async {
         let service = FakeTimetable(index: index, today: week(), selected: week())
         let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })

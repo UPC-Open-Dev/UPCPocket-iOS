@@ -41,42 +41,86 @@ enum CampusClock {
         }
     }
 
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var fieldsByDay: [String: DayFields] = [:]
+    private nonisolated(unsafe) static var dayByBucket: [Int: String] = [:]
     private static let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-    private static let datesByDay = BoundedCache<String, DayFields>(limit: 512)
-    private static let daysByDate = BoundedCache<Date, String>(limit: 512)
+    // Asia/Shanghai has stayed fixed at UTC+8 without DST since 1992.
+    private static let fixedUtcPlus8Epoch: TimeInterval = 694_224_000
 
     static func day(_ date: Date) -> String {
-        if let cached = daysByDate[date] { return cached }
+        let timestamp = date.timeIntervalSince1970
+        let bucket: Int? = timestamp >= fixedUtcPlus8Epoch && timestamp < 4_102_444_800
+            ? Int(floor((timestamp + 28_800) / 86_400))
+            : nil
+        if let bucket, let cached = cacheLock.withLock({ dayByBucket[bucket] }) {
+            return cached
+        }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         let year = parts.year ?? 0
         let month = parts.month ?? 0
         let day = parts.day ?? 0
         let formatted: String
         if (0...9999).contains(year), (0...99).contains(month), (0...99).contains(day) {
-            let digits = [year / 1000, year / 100 % 10, year / 10 % 10, year % 10, -1,
-                          month / 10, month % 10, -1, day / 10, day % 10]
-            formatted = String(decoding: digits.map { $0 == -1 ? 45 : UInt8(48 + $0) }, as: UTF8.self)
+            formatted = String(unsafeUninitializedCapacity: 10) { buffer in
+                buffer[0] = UInt8(48 + year / 1000)
+                buffer[1] = UInt8(48 + (year / 100) % 10)
+                buffer[2] = UInt8(48 + (year / 10) % 10)
+                buffer[3] = UInt8(48 + year % 10)
+                buffer[4] = 45
+                buffer[5] = UInt8(48 + month / 10)
+                buffer[6] = UInt8(48 + month % 10)
+                buffer[7] = 45
+                buffer[8] = UInt8(48 + day / 10)
+                buffer[9] = UInt8(48 + day % 10)
+                return 10
+            }
         } else {
             formatted = String(format: "%04d-%02d-%02d", year, month, day)
         }
-        daysByDate[date] = formatted
+        if let bucket {
+            cacheLock.withLock {
+                if dayByBucket[bucket] == nil, dayByBucket.count >= 512 {
+                    dayByBucket.removeAll(keepingCapacity: true)
+                }
+                dayByBucket[bucket] = formatted
+            }
+        }
         return formatted
     }
 
     static func date(_ day: String) -> Date? { fields(for: day)?.date }
 
     private static func fields(for day: String) -> DayFields? {
-        if let cached = datesByDay[day] { return cached }
-        let bytes = Array(day.utf8)
-        let year: Int
-        let month: Int
-        let dayOfMonth: Int
-        if bytes.count == 10, bytes[4] == 45, bytes[7] == 45,
-           [0, 1, 2, 3, 5, 6, 8, 9].allSatisfy({ (48...57).contains(bytes[$0]) }) {
-            year = bytes[0..<4].reduce(0) { $0 * 10 + Int($1 - 48) }
-            month = Int(bytes[5] - 48) * 10 + Int(bytes[6] - 48)
-            dayOfMonth = Int(bytes[8] - 48) * 10 + Int(bytes[9] - 48)
-        } else {
+        if let cached = cacheLock.withLock({ fieldsByDay[day] }) { return cached }
+        var year = 0
+        var month = 0
+        var dayOfMonth = 0
+        var parsedFast = false
+        if day.utf8.count == 10 {
+            let utf8 = day.utf8
+            let i0 = utf8.startIndex
+            let i1 = utf8.index(after: i0)
+            let i2 = utf8.index(after: i1)
+            let i3 = utf8.index(after: i2)
+            let i4 = utf8.index(after: i3)
+            let i5 = utf8.index(after: i4)
+            let i6 = utf8.index(after: i5)
+            let i7 = utf8.index(after: i6)
+            let i8 = utf8.index(after: i7)
+            let i9 = utf8.index(after: i8)
+            let d0 = utf8[i0], d1 = utf8[i1], d2 = utf8[i2], d3 = utf8[i3], s1 = utf8[i4]
+            let m0 = utf8[i5], m1 = utf8[i6], s2 = utf8[i7], n0 = utf8[i8], n1 = utf8[i9]
+            if s1 == 45, s2 == 45,
+               (48...57).contains(d0), (48...57).contains(d1), (48...57).contains(d2), (48...57).contains(d3),
+               (48...57).contains(m0), (48...57).contains(m1), (48...57).contains(n0), (48...57).contains(n1) {
+                year = Int(d0 - 48) * 1000 + Int(d1 - 48) * 100 + Int(d2 - 48) * 10 + Int(d3 - 48)
+                month = Int(m0 - 48) * 10 + Int(m1 - 48)
+                dayOfMonth = Int(n0 - 48) * 10 + Int(n1 - 48)
+                parsedFast = true
+            }
+        }
+        if !parsedFast {
             let parts = day.split(separator: "-")
             guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
             (year, month, dayOfMonth) = (y, m, d)
@@ -85,7 +129,12 @@ enum CampusClock {
               Self.day(date) == day else { return nil }
         let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
         let info = DayFields(date: date, parts: parts, weekday: weekdays[(parts.weekday ?? 1) - 1])
-        datesByDay[day] = info
+        cacheLock.withLock {
+            if fieldsByDay[day] == nil, fieldsByDay.count >= 512 {
+                fieldsByDay.removeAll(keepingCapacity: true)
+            }
+            fieldsByDay[day] = info
+        }
         return info
     }
 

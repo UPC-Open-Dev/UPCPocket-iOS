@@ -51,23 +51,20 @@ struct DirectoryView: View {
     @State private var loadFailed = false
     private let openMapTarget: ((CampusChoice, String, String) -> Void)?
 
-    private struct OfficeKey: Equatable {
-        let directory: ObjectIdentifier
-        let campus: CampusFilter
-        let keyword: String
-    }
-
     private struct OfficeResults {
         let matches: [DirectoryOffice]
         let colleges: [DirectoryUnit]
         let otherUnits: [DirectoryUnit]
     }
 
-    @State private var officeCache = LastDerivedValue<OfficeKey, OfficeResults>()
+    @State private var officeResults: OfficeResults?
 
     init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
-        _campus = State(initialValue: preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou)
-        _directory = State(initialValue: CampusDirectoryStore.cached())
+        let initialCampus: CampusFilter = preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou
+        let cached = CampusDirectoryStore.cached()
+        _campus = State(initialValue: initialCampus)
+        _directory = State(initialValue: cached)
+        _officeResults = State(initialValue: cached.map { Self.makeOfficeResults(directory: $0, campus: initialCampus, keyword: "") })
         self.openMapTarget = openMapTarget
     }
 
@@ -83,9 +80,28 @@ struct DirectoryView: View {
         .navigationTitle("校园通讯录")
         .task {
             guard directory == nil else { return }
-            directory = await CampusDirectoryStore.loadAsync()
-            loadFailed = directory == nil
+            let loaded = await CampusDirectoryStore.loadAsync()
+            directory = loaded
+            officeResults = loaded.map { Self.makeOfficeResults(directory: $0, campus: campus, keyword: keyword) }
+            loadFailed = loaded == nil
         }
+        .onChange(of: campus) { _, newCampus in
+            if let directory {
+                officeResults = Self.makeOfficeResults(directory: directory, campus: newCampus, keyword: keyword)
+            }
+        }
+        .onChange(of: keyword) { _, newKeyword in
+            if let directory {
+                officeResults = Self.makeOfficeResults(directory: directory, campus: campus, keyword: newKeyword)
+            }
+        }
+    }
+
+    private static func makeOfficeResults(directory: CampusDirectory, campus: CampusFilter, keyword: String) -> OfficeResults {
+        let matches = directory.search(campus: campus.code, keyword: keyword)
+        let ids = Set(matches.map(\.unitId))
+        let units = directory.unitsForCampus(campus: campus.code).filter { ids.contains($0.id) }
+        return OfficeResults(matches: matches, colleges: units.filter(\.college), otherUnits: units.filter { !$0.college })
     }
 
     @ViewBuilder private var officeDirectory: some View {
@@ -97,14 +113,7 @@ struct DirectoryView: View {
         .pickerStyle(.menu)
         .accessibilityIdentifier("directory.campusFilter")
         if let directory {
-            let key = OfficeKey(directory: ObjectIdentifier(directory), campus: campus, keyword: keyword)
-            let results = officeCache.value(for: key) {
-                let matches = directory.search(campus: campus.code, keyword: keyword)
-                let ids = Set(matches.map(\.unitId))
-                let units = directory.unitsForCampus(campus: campus.code).filter { ids.contains($0.id) }
-                return OfficeResults(matches: matches, colleges: units.filter(\.college),
-                                     otherUnits: units.filter { !$0.college })
-            }
+            let results = officeResults ?? Self.makeOfficeResults(directory: directory, campus: campus, keyword: keyword)
             if results.colleges.isEmpty && results.otherUnits.isEmpty {
                 StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
             } else if !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

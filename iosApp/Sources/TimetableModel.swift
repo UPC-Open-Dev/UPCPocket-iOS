@@ -49,6 +49,8 @@ final class TimetableModel {
     @ObservationIgnored private var sessionID = UUID()
     @ObservationIgnored private var weekReadID = UUID()
     @ObservationIgnored private var todayReadID = UUID()
+    @ObservationIgnored private var homeSettled: (day: String, revision: Int, session: UUID)?
+    @ObservationIgnored private var todaySettled: (day: String, revision: Int, session: UUID)?
     @ObservationIgnored private var syncAfterLogin = false
     @ObservationIgnored private var loginAuthorization: SchoolAccountAuthorizationToken?
     @ObservationIgnored private var loginJump: (day: String, session: UUID, token: SchoolAccountAuthorizationToken)?
@@ -93,29 +95,51 @@ final class TimetableModel {
         homeReadID = UUID()
         home = .idle
         homeDay = nil
+        homeSettled = nil
         cacheRevision += 1
     }
 
     func loadHome(on day: String, force: Bool = false) async {
-        if !force, homeDay == day, home.value != nil { return }
+        let currentSession = sessionID
+        let currentRevision = cacheRevision
+        if !force,
+           let settled = homeSettled,
+           settled.day == day,
+           settled.revision == currentRevision,
+           settled.session == currentSession {
+            return
+        }
         let readID = UUID()
         homeReadID = readID
         homeDay = day
-        guard !session.isChanging else { home = .idle; return }
+        guard !session.isChanging else { home = .idle; homeSettled = nil; return }
         if session == .cleanupRequired {
             if case .failed(let issue) = index { home = .failed(issue) }
             else { home = .failed(.storage) }
+            homeSettled = nil
             return
         }
         guard index.value != nil else {
-            if case .failed(let issue) = index { home = .failed(issue) } else { home = .loading }
+            if case .failed(let issue) = index {
+                home = .failed(issue)
+                homeSettled = issue == .cacheMissing ? (day, currentRevision, currentSession) : nil
+            } else {
+                home = .loading
+                homeSettled = nil
+            }
             return
         }
         home = .loading
-        let currentSession = sessionID
+        homeSettled = nil
         let result = await service.cachedWeek(on: day)
-        guard readID == homeReadID, currentSession == sessionID, !Task.isCancelled else { return }
+        guard readID == homeReadID, currentSession == sessionID, currentRevision == cacheRevision, !Task.isCancelled else { return }
         home = LoadPhase(result)
+        switch result {
+        case .success, .failure(.cacheMissing):
+            homeSettled = (day, currentRevision, currentSession)
+        case .failure:
+            homeSettled = nil
+        }
     }
 
     func refreshHome(on day: String) async {
@@ -130,15 +154,23 @@ final class TimetableModel {
         homeIndexReadID = readID
         homeReadID = readID
         homeDay = day
+        homeSettled = nil
         home = .loading
         let result = await service.cachedIndex()
         guard readID == homeIndexReadID, currentSession == sessionID, revision == cacheRevision, !Task.isCancelled else { return }
         index = LoadPhase(result)
+        homeSettled = nil
         if case .failure(let issue) = result {
-            if homeReadID == readID { home = .failed(issue) }
-            else if let latestDay = homeDay { await loadHome(on: latestDay) }
+            if homeReadID == readID {
+                home = .failed(issue)
+                if issue == .cacheMissing {
+                    homeSettled = (day, revision, currentSession)
+                }
+            } else if let latestDay = homeDay {
+                await loadHome(on: latestDay, force: true)
+            }
         } else if let latestDay = homeDay {
-            await loadHome(on: latestDay)
+            await loadHome(on: latestDay, force: true)
         }
     }
 
@@ -154,6 +186,7 @@ final class TimetableModel {
         week = .idle
         today = .idle
         todayDay = nil
+        todaySettled = nil
         let result = await service.cachedIndex()
         guard currentSession == sessionID else { return }
         index = LoadPhase(result)
@@ -190,15 +223,30 @@ final class TimetableModel {
     }
 
     func loadToday(on day: String, force: Bool = false) async {
-        guard index.value != nil, !session.isChanging, force || todayDay != day else { return }
-        let readID = UUID()
         let currentSession = sessionID
+        let currentRevision = cacheRevision
+        guard index.value != nil, !session.isChanging else { return }
+        if !force,
+           let settled = todaySettled,
+           settled.day == day,
+           settled.revision == currentRevision,
+           settled.session == currentSession {
+            return
+        }
+        let readID = UUID()
         todayReadID = readID
         todayDay = day
+        todaySettled = nil
         today = .loading
         let result = await service.cachedWeek(on: day)
-        guard readID == todayReadID, currentSession == sessionID else { return }
+        guard readID == todayReadID, currentSession == sessionID, currentRevision == cacheRevision, !Task.isCancelled else { return }
         today = LoadPhase(result)
+        switch result {
+        case .success, .failure(.cacheMissing):
+            todaySettled = (day, currentRevision, currentSession)
+        case .failure:
+            todaySettled = nil
+        }
     }
 
     func synchronize(account: SchoolAccountModel? = nil, authorization: SchoolAccountAuthorizationToken? = nil) async {
@@ -381,6 +429,7 @@ final class TimetableModel {
         week = .failed(.cacheMissing)
         today = .failed(.cacheMissing)
         todayDay = nil
+        todaySettled = nil
         session = .signedIn
         invalidateHome()
         login = nil
@@ -420,6 +469,7 @@ final class TimetableModel {
         week = .idle
         today = .idle
         todayDay = nil
+        todaySettled = nil
         notice = nil
         isSyncing = false
         defaults.set(true, forKey: Self.pendingCleanupKey)

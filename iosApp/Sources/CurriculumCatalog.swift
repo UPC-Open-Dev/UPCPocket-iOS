@@ -356,14 +356,17 @@ struct CurriculumCatalog {
     let index: Index
     let entries: [Entry]
     private let entryIndicesByCohort: [String: [Int]]
-    private let searchCache = BoundedCache<SearchKey, [Int]>(limit: 24)
 
     private struct SearchKey: Hashable, Sendable {
+        let rootPath: String
         let query: String
         let cohort: String?
         let college: String?
         let locale: Locale
     }
+
+    private static let searchLock = NSLock()
+    private nonisolated(unsafe) static var searchEntries: [SearchKey: [Int]] = [:]
 
     static func load(bundle: Bundle = .main) throws -> Self {
         guard let root = bundle.resourceURL?.appendingPathComponent("CurriculumResources", isDirectory: true) else {
@@ -464,8 +467,16 @@ struct CurriculumCatalog {
 
     func search(_ query: String, cohort: String? = nil, college: String? = nil) -> [Entry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = SearchKey(query: term, cohort: cohort, college: college, locale: .current)
-        if let matches = searchCache[key] { return matches.map { entries[$0] } }
+        let key = SearchKey(
+            rootPath: root.standardizedFileURL.path,
+            query: term,
+            cohort: cohort,
+            college: college,
+            locale: .current
+        )
+        if let matches = Self.searchLock.withLock({ Self.searchEntries[key] }) {
+            return matches.map { entries[$0] }
+        }
         let candidates = cohort.map { entryIndicesByCohort[$0] ?? [] } ?? Array(entries.indices)
         let matches = candidates.filter { index in
             let entry = entries[index]
@@ -476,7 +487,14 @@ struct CurriculumCatalog {
                 || entry.college.collegeName.localizedCaseInsensitiveContains(term)
                 || entry.major.programType.localizedCaseInsensitiveContains(term)
         }
-        if term.utf8.count <= 256 { searchCache[key] = matches }
+        if term.utf8.count <= 256 {
+            Self.searchLock.withLock {
+                if Self.searchEntries[key] == nil, Self.searchEntries.count >= 24 {
+                    Self.searchEntries.removeAll(keepingCapacity: true)
+                }
+                Self.searchEntries[key] = matches
+            }
+        }
         return matches.map { entries[$0] }
     }
 
