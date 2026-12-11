@@ -105,6 +105,14 @@ enum CampusDestination: String, CaseIterable, Identifiable {
         }
     }
 
+    var navigationTitle: String {
+        switch self {
+        case .services: "校园服务"
+        case .focus: ""
+        default: title
+        }
+    }
+
     var icon: String {
         switch self {
         case .home: "house"
@@ -165,46 +173,9 @@ struct CampusRootView: View {
     let powerWidgetBridge: PowerWidgetBridge
     let todoWidgetBridge: TodoWidgetBridge
 
-    private var widgetSyncTrigger: String {
-        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
-    }
-
-    private var cardWidgetSyncTrigger: String {
-        let fetched = cardBalance.snapshot.map { Int64($0.fetchedAt.timeIntervalSince1970 * 1000) } ?? -1
-        let total = cardBalance.snapshot?.totalCents ?? -1
-        return "\(String(describing: cardBalance.gate))|\(cardBalance.busy)|\(cardBalance.hasSettledCache)|\(fetched)|\(total)|\(cardBalance.history.count)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
-    }
-
-    private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
-
-    private var powerWidgetSyncTrigger: String {
-        let reading = power.entry(for: powerWidgetCampus)
-        let recorded = reading.map { Int64($0.recordedAt.timeIntervalSince1970 * 1000) } ?? -1
-        return "\(powerWidgetCampus)|\(power.hasRestored)|\(reading?.building ?? "")|\(reading?.room ?? "")|\(reading?.kwh ?? "")|\(recorded)|\(reading?.isQueried ?? false)"
-    }
-
-    private var canRefreshHomeAccounts: Bool {
-        EditionViews.online && scenePhase == .active && destination == .home && path.isEmpty &&
-            homePreferences.isModuleVisible(.campusOverview) &&
-            schoolAccount.hasSavedAccount && !schoolAccount.isChanging
-    }
-
-    private var homeBalanceRefreshTrigger: Int? {
-        canRefreshHomeAccounts && cardBalance.hasSettledCache && !cardBalance.readingCache ? schoolAccount.revision : nil
-    }
-
-    private var homePowerRefreshTrigger: Int? {
-        canRefreshHomeAccounts && classrooms.preferredCampus == .tangdaowan && power.hasRestored && !power.readingCache
-            ? schoolAccount.revision : nil
-    }
-
-    private var todoWidgetSyncTrigger: String {
-        "\(planner.revision)|\(planner.storageIssue != nil)"
-    }
-
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("timetable.showImported") private var showImported = false
     @State private var destination: CampusDestination = .home
+    @State private var clock = CampusDisplayClock()
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
     @State private var timetableDay: String?
@@ -228,87 +199,33 @@ struct CampusRootView: View {
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
-        .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
+        .background {
+            RootBackgroundCoordinator(
+                browser: browser,
+                clock: clock,
+                timetable: timetable,
+                classrooms: classrooms,
+                planner: planner,
+                power: power,
+                chaoxing: chaoxing,
+                cardBalance: cardBalance,
+                grades: grades,
+                curriculumTarget: curriculumTarget,
+                imported: imported,
+                widgetBridge: widgetBridge,
+                cardWidgetBridge: cardWidgetBridge,
+                powerWidgetBridge: powerWidgetBridge,
+                todoWidgetBridge: todoWidgetBridge,
+                isOnHomeRoot: destination == .home && path.isEmpty,
+                onWeekActionsReady: handleWeekActionsReady,
+                onClearPendingJump: {
+                    pendingCampusJump = nil
+                    timetable.clearLoginJump()
+                },
+                syncWidgets: { now, force in await syncWidgets(now: now, force: force) }
+            )
+        }
         .tint(appearance.resolvedAccentColor)
-        .task {
-            schoolAccount.restore()
-            if schoolAccount.cleanupRequired {
-                _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
-            }
-            grades.restore(account: schoolAccount)
-            curriculumTarget.restore(account: schoolAccount)
-            await timetable.restore()
-        }
-        .task {
-            await appearance.restoreCustomBackgrounds()
-        }
-        .task {
-            async let restoreDiagnostics: Void = diagnostics.restore()
-            async let restoreImported: Void = imported.restoreAsync()
-            if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            syncTodoWidget()
-            _ = await (restoreDiagnostics, restoreImported)
-        }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
-            await power.restore()
-        }
-        .task(id: "\(scenePhase)|\(schoolAccount.status)|\(schoolAccount.revision)|\(schoolAccount.isChanging)|\(schoolAccount.cleanupRequired)") {
-            guard scenePhase == .active else { return }
-            await cardBalance.restore(account: schoolAccount)
-        }
-        .task(id: homeBalanceRefreshTrigger) {
-            guard homeBalanceRefreshTrigger != nil else { return }
-            await cardBalance.refreshHomeIfStale(account: schoolAccount)
-        }
-        .task(id: homePowerRefreshTrigger) {
-            guard homePowerRefreshTrigger != nil else { return }
-            await power.refreshHomeIfStale(account: schoolAccount)
-        }
-        .task(id: widgetSyncTrigger) {
-            await syncWidgets()
-        }
-        .task(id: cardWidgetSyncTrigger) {
-            syncCardWidget()
-        }
-        .task(id: powerWidgetSyncTrigger) {
-            syncPowerWidget()
-        }
-        .task(id: todoWidgetSyncTrigger) {
-            syncTodoWidget()
-        }
-        .task(id: scenePhase == .active ? planner.timer?.deadline : nil) {
-            guard scenePhase == .active, let deadline = planner.timer?.deadline else { return }
-            let delay = deadline.timeIntervalSinceNow
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-            guard !Task.isCancelled else { return }
-            planner.reconcile()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .active || phase == .background else { return }
-            if phase == .background {
-                syncCardWidget()
-                syncPowerWidget()
-                syncTodoWidget()
-                Task { await syncWidgets() }
-                return
-            }
-            schoolAccount.restore()
-            grades.restore(account: schoolAccount)
-            curriculumTarget.restore(account: schoolAccount)
-            planner.reconcile()
-            if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            syncTodoWidget()
-            Task {
-                if schoolAccount.cleanupRequired {
-                    _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
-                    grades.restore(account: schoolAccount)
-                    curriculumTarget.restore(account: schoolAccount)
-                }
-                await timetable.loadToday(on: CampusClock.day(.now))
-                await syncWidgets()
-            }
-        }
         .onOpenURL(perform: handleDeepLink)
         .sheet(item: $widgetTodoModal) { modal in
             switch modal {
@@ -320,34 +237,21 @@ struct CampusRootView: View {
                     .environment(\.timeZone, CampusClock.timeZone)
             }
         }
-        .onChange(of: schoolAccount.revision) { _, revision in
-            chaoxing.handleAccountRevisionChange(revision)
-            grades.restore(account: schoolAccount)
-            curriculumTarget.restore(account: schoolAccount)
-        }
-        .onChange(of: timetable.allowsWeekActions) { _, available in
-            guard available, let jump = pendingCampusJump else { return }
-            pendingCampusJump = nil
-            if jump.authorization.isValid(), jump.session == timetable.sessionGeneration,
-               destination == .timetable, !showImported {
-                selectCampusWeek(on: jump.day)
-            }
-        }
-        .onChange(of: showImported) { _, _ in pendingCampusJump = nil; timetable.clearLoginJump() }
-        .sheet(item: loginSheet) { attempt in
-            SchoolLoginView(attempt: attempt, timetable: timetable)
-                .interactiveDismissDisabled()
-        }
+        .modifier(RootLoginPresenter(timetable: timetable))
     }
 
     private var stack: some View {
         NavigationStack(path: $path) {
-            screen(destination)
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: CampusPage.self) { page in
-                    detail(page).toolbar(.visible, for: .navigationBar)
-                }
+            ZStack {
+                PocketBackdrop()
+                screen(destination)
+            }
+            .navigationTitle(destination.navigationTitle)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: CampusPage.self) { page in
+                detail(page).toolbar(.visible, for: .navigationBar)
+            }
         }
     }
 
@@ -401,29 +305,34 @@ struct CampusRootView: View {
         }
     }
 
-    private var loginSheet: Binding<SchoolLogin?> {
-        Binding(get: { timetable.login }, set: { attempt in
-            if attempt == nil { Task { await timetable.cancelLogin() } }
-        })
+    private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
+
+    private func handleWeekActionsReady() {
+        guard let jump = pendingCampusJump else { return }
+        pendingCampusJump = nil
+        if jump.authorization.isValid(), jump.session == timetable.sessionGeneration,
+           destination == .timetable, !showImported {
+            selectCampusWeek(on: jump.day)
+        }
     }
 
     @ViewBuilder
     private func screen(_ item: CampusDestination) -> some View {
         switch item {
         case .home:
-            HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
+            HomeView(timetable: timetable, clock: clock, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
                      cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:),
                      openAcademicCalendar: { path.append(.academicCalendar) }, openSettings: { path.append(.settings) },
                      openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
                      openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .timetable:
-            TimetableView(model: timetable, planner: planner, imported: imported,
+            TimetableView(model: timetable, planner: planner, clock: clock, imported: imported,
                           openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay,
                           openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .services:
             ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
         case .focus:
-            FocusView(model: planner)
+            FocusView(model: planner, clock: clock)
         }
     }
 
@@ -455,18 +364,6 @@ struct CampusRootView: View {
             now: now,
             force: force
         )
-    }
-
-    private func syncCardWidget() {
-        cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount)
-    }
-
-    private func syncPowerWidget() {
-        powerWidgetBridge.sync(power: power, campus: powerWidgetCampus)
-    }
-
-    private func syncTodoWidget() {
-        todoWidgetBridge.sync(planner: planner)
     }
 
     private func handleDeepLink(_ url: URL) {
@@ -581,5 +478,208 @@ struct CampusRootView: View {
         case .web(let url):
             browser.open(url)
         }
+    }
+}
+
+private struct RootLoginPresenter: ViewModifier {
+    let timetable: TimetableModel
+
+    private var loginSheet: Binding<SchoolLogin?> {
+        Binding(get: { timetable.login }, set: { attempt in
+            if attempt == nil { Task { await timetable.cancelLogin() } }
+        })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: loginSheet) { attempt in
+                SchoolLoginView(attempt: attempt, timetable: timetable)
+                    .interactiveDismissDisabled()
+            }
+    }
+}
+
+private struct RootBackgroundCoordinator: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.diagnostics) private var diagnostics
+    @Environment(\.homePreferences) private var homePreferences
+    @Environment(SchoolAccountModel.self) private var schoolAccount
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("timetable.showImported") private var showImported = false
+    @State private var firstFramePresented = false
+
+    let browser: OfficialBrowserPresenter
+    let clock: CampusDisplayClock
+    let timetable: TimetableModel
+    let classrooms: ClassroomModel
+    let planner: LocalPlanner
+    let power: PowerModel
+    let chaoxing: ChaoxingModel
+    let cardBalance: CardBalanceModel
+    let grades: GradesModel
+    let curriculumTarget: CurriculumTargetStore
+    let imported: ImportedTimetableStore
+    let widgetBridge: TimetableWidgetBridge
+    let cardWidgetBridge: CardBalanceWidgetBridge
+    let powerWidgetBridge: PowerWidgetBridge
+    let todoWidgetBridge: TodoWidgetBridge
+    let isOnHomeRoot: Bool
+    let onWeekActionsReady: () -> Void
+    let onClearPendingJump: () -> Void
+    let syncWidgets: (Date, Bool) async -> WidgetSnapshotWriteResult
+
+    private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
+
+    private var widgetSyncTrigger: String {
+        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+    }
+
+    private var cardWidgetSyncTrigger: String {
+        let fetched = cardBalance.snapshot.map { Int64($0.fetchedAt.timeIntervalSince1970 * 1000) } ?? -1
+        let total = cardBalance.snapshot?.totalCents ?? -1
+        return "\(String(describing: cardBalance.gate))|\(cardBalance.busy)|\(cardBalance.hasSettledCache)|\(fetched)|\(total)|\(cardBalance.history.count)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+    }
+
+    private var powerWidgetSyncTrigger: String {
+        let reading = power.entry(for: powerWidgetCampus)
+        let recorded = reading.map { Int64($0.recordedAt.timeIntervalSince1970 * 1000) } ?? -1
+        return "\(powerWidgetCampus)|\(power.hasRestored)|\(reading?.building ?? "")|\(reading?.room ?? "")|\(reading?.kwh ?? "")|\(recorded)|\(reading?.isQueried ?? false)"
+    }
+
+    private var todoWidgetSyncTrigger: String {
+        "\(planner.revision)|\(planner.storageIssue != nil)"
+    }
+
+    private var canRefreshHomeAccounts: Bool {
+        EditionViews.online && scenePhase == .active && isOnHomeRoot &&
+            homePreferences.isModuleVisible(.campusOverview) &&
+            schoolAccount.hasSavedAccount && !schoolAccount.isChanging
+    }
+
+    private var homeBalanceRefreshTrigger: Int? {
+        canRefreshHomeAccounts && cardBalance.hasSettledCache && !cardBalance.readingCache ? schoolAccount.revision : nil
+    }
+
+    private var homePowerRefreshTrigger: Int? {
+        canRefreshHomeAccounts && classrooms.preferredCampus == .tangdaowan && power.hasRestored && !power.readingCache
+            ? schoolAccount.revision : nil
+    }
+
+    var body: some View {
+        OfficialBrowserAnchor(presenter: browser) { firstFramePresented = true }
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .task {
+                schoolAccount.restore()
+                if schoolAccount.cleanupRequired {
+                    _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
+                }
+                restoreAccountDetails()
+                await timetable.restore()
+            }
+            .task {
+                await appearance.restoreCustomBackgrounds()
+            }
+            .task { await imported.restoreAsync() }
+            .task(id: firstFramePresented, priority: .utility) {
+                guard firstFramePresented else { return }
+                restoreAccountDetails()
+                if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+                await diagnostics.restore()
+            }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                await clock.run()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                clock.update(.now)
+            }
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                await power.restore()
+            }
+            .task(id: "\(scenePhase)|\(schoolAccount.status)|\(schoolAccount.revision)|\(schoolAccount.isChanging)|\(schoolAccount.cleanupRequired)") {
+                guard scenePhase == .active else { return }
+                await cardBalance.restore(account: schoolAccount)
+            }
+            .task(id: homeBalanceRefreshTrigger) {
+                guard homeBalanceRefreshTrigger != nil else { return }
+                await cardBalance.refreshHomeIfStale(account: schoolAccount)
+            }
+            .task(id: homePowerRefreshTrigger) {
+                guard homePowerRefreshTrigger != nil else { return }
+                await power.refreshHomeIfStale(account: schoolAccount)
+            }
+            .task(id: firstFramePresented ? widgetSyncTrigger : nil, priority: .utility) {
+                if firstFramePresented { _ = await syncWidgets(.now, false) }
+            }
+            .task(id: firstFramePresented ? cardWidgetSyncTrigger : nil, priority: .utility) {
+                if firstFramePresented { syncCardWidget() }
+            }
+            .task(id: firstFramePresented ? powerWidgetSyncTrigger : nil, priority: .utility) {
+                if firstFramePresented { syncPowerWidget() }
+            }
+            .task(id: firstFramePresented ? todoWidgetSyncTrigger : nil, priority: .utility) {
+                if firstFramePresented { syncTodoWidget() }
+            }
+            .task(id: scenePhase == .active ? planner.timer?.deadline : nil) {
+                guard scenePhase == .active, let deadline = planner.timer?.deadline else { return }
+                let delay = deadline.timeIntervalSinceNow
+                if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                guard !Task.isCancelled else { return }
+                planner.reconcile()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active || phase == .background else { return }
+                if phase == .background {
+                    guard firstFramePresented else { return }
+                    syncCardWidget()
+                    syncPowerWidget()
+                    syncTodoWidget()
+                    Task { _ = await syncWidgets(.now, false) }
+                    return
+                }
+                schoolAccount.restore()
+                restoreAccountDetails()
+                planner.reconcile()
+                if firstFramePresented {
+                    if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+                    syncTodoWidget()
+                }
+                Task {
+                    if schoolAccount.cleanupRequired {
+                        _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
+                        restoreAccountDetails()
+                    }
+                    await timetable.loadToday(on: CampusClock.day(.now))
+                    if firstFramePresented { _ = await syncWidgets(.now, false) }
+                }
+            }
+            .onChange(of: schoolAccount.revision) { _, revision in
+                chaoxing.handleAccountRevisionChange(revision)
+                restoreAccountDetails()
+            }
+            .onChange(of: timetable.allowsWeekActions) { _, available in
+                if available { onWeekActionsReady() }
+            }
+            .onChange(of: showImported) { _, _ in onClearPendingJump() }
+    }
+
+    private func restoreAccountDetails() {
+        guard firstFramePresented else { return }
+        grades.restore(account: schoolAccount)
+        curriculumTarget.restore(account: schoolAccount)
+    }
+
+    private func syncCardWidget() {
+        cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount)
+    }
+
+    private func syncPowerWidget() {
+        powerWidgetBridge.sync(power: power, campus: powerWidgetCampus)
+    }
+
+    private func syncTodoWidget() {
+        todoWidgetBridge.sync(planner: planner)
     }
 }

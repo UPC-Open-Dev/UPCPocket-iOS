@@ -374,33 +374,13 @@ final class AppearanceModel {
     @MainActor
     func restoreCustomBackgrounds() async {
         guard let store = backgroundStore else { return }
-        let globalURL = await store.fileURL(for: .global)
-        let cardURL = await store.fileURL(for: .campusCard)
+        async let global = store.loadForDisplay(.global)
+        async let card = store.loadForDisplay(.campusCard)
+        let (resolvedGlobal, resolvedCard) = await (global, card)
 
-        async let globalTask: (UIImage?, [String]) = Task.detached(priority: .userInitiated) {
-            guard let image = CustomBackgroundStore.loadDecodedImage(
-                from: globalURL,
-                maxEdgePixels: CustomBackgroundSlot.global.maxEdgePixels
-            ) else {
-                return (nil, [])
-            }
-            let seeds = CustomBackgroundStore.extractSeedHexes(from: image, maxColors: 4)
-            return (image, seeds)
-        }.value
-
-        async let cardTask: UIImage? = Task.detached(priority: .userInitiated) {
-            CustomBackgroundStore.loadDecodedImage(
-                from: cardURL,
-                maxEdgePixels: CustomBackgroundSlot.campusCard.maxEdgePixels
-            )
-        }.value
-
-        let (resolvedGlobal, resolvedSeeds) = await globalTask
-        let resolvedCard = await cardTask
-
-        customBackgroundImage = resolvedGlobal
-        extractedBackgroundHexes = resolvedGlobal != nil ? resolvedSeeds : []
-        customCardBackgroundImage = resolvedCard
+        customBackgroundImage = resolvedGlobal?.image
+        extractedBackgroundHexes = resolvedGlobal?.extractedHexes ?? []
+        customCardBackgroundImage = resolvedCard?.image
     }
 
     @MainActor

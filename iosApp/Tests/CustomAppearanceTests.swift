@@ -116,10 +116,30 @@ final class CustomAppearanceTests: XCTestCase {
         XCTAssertEqual(decodedCG.width, model.customBackgroundImage?.cgImage?.width)
         XCTAssertEqual(decodedCG.height, model.customBackgroundImage?.cgImage?.height)
 
+        let originalPixels = try pixels(of: decodedCG)
+        await model.restoreCustomBackgrounds()
+        let preparedCG = try XCTUnwrap(model.customBackgroundImage?.cgImage)
+        XCTAssertEqual(try pixels(of: preparedCG), originalPixels)
+
         model.accent = .custom
         let previousHex = AppearanceAccentHelper.hexString(from: model.resolvedAccentColor)
         model.customAccentHex = "#E8710A"
         XCTAssertEqual(model.customAccentHex, "#E8710A")
         XCTAssertNotEqual(AppearanceAccentHelper.hexString(from: model.resolvedAccentColor), previousHex)
+    }
+
+    private func pixels(of image: CGImage) throws -> Data {
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let bytesPerRow = image.width * 4
+        var pixels = Data(count: bytesPerRow * image.height)
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return pixels
     }
 }

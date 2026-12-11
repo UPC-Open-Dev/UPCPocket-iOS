@@ -2,9 +2,19 @@ import SwiftUI
 
 enum CoursePalette {
     static let colorCount = WidgetCoursePalette.count
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var indices: [String: Int] = [:]
 
     static func index(for name: String) -> Int {
-        WidgetCoursePalette.paletteIndex(for: name)
+        if let cached = cacheLock.withLock({ indices[name] }) { return cached }
+        let index = WidgetCoursePalette.paletteIndex(for: name)
+        cacheLock.withLock {
+            if indices[name] == nil, indices.count >= 256 {
+                indices.removeAll(keepingCapacity: true)
+            }
+            indices[name] = index
+        }
+        return index
     }
 
     static func color(for course: CourseMeeting, palette: AppearancePalette) -> Color {
@@ -21,10 +31,15 @@ struct TimetableGridBlock: Identifiable, Equatable {
 
     // Courses with overlapping periods share a block so every meeting stays selectable on narrow screens.
     static func make(for courses: [CourseMeeting], isImported: Bool = false) -> [TimetableGridBlock] {
-        var blocks: [TimetableGridBlock] = []
-        for course in courses.sorted(by: {
+        let sorted = courses.sorted {
             ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id)
-        }) {
+        }
+        return merge(sortedCourses: sorted, isImported: isImported)
+    }
+
+    static func merge(sortedCourses: [CourseMeeting], isImported: Bool) -> [TimetableGridBlock] {
+        var blocks: [TimetableGridBlock] = []
+        for course in sortedCourses {
             guard let visible = course.visiblePeriods(isImported: isImported) else { continue }
             if let index = blocks.indices.last, visible.lowerBound <= blocks[index].lastPeriod {
                 blocks[index].lastPeriod = max(blocks[index].lastPeriod, visible.upperBound)
@@ -78,10 +93,23 @@ struct TimetableGrid: View {
         let compact = availableWidth < 560
         let axisWidth = min(compact ? 33 : regularAxisWidth, availableWidth / 8)
         let columnWidth = (availableWidth - axisWidth) / CGFloat(max(1, week.days.count))
+        let gridHeight = CGFloat(WeekLayout.periods.count) * rowHeight
+        let blocksByDay = week.gridBlocks
         return HStack(alignment: .top, spacing: 0) {
             axis(width: axisWidth)
-            ForEach(week.days, id: \.self) { day in
-                dayColumn(day, width: columnWidth, compact: compact)
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(week.days, id: \.self) { day in
+                    dayColumn(
+                        day,
+                        blocks: blocksByDay[day] ?? [],
+                        width: columnWidth,
+                        gridHeight: gridHeight,
+                        compact: compact
+                    )
+                }
+            }
+            .background {
+                gridCanvas(columnWidth: columnWidth, gridHeight: gridHeight)
             }
         }
         .frame(width: availableWidth)
@@ -118,9 +146,14 @@ struct TimetableGrid: View {
         .background(appearance.accent.color.opacity(0.06))
     }
 
-    private func dayColumn(_ day: String, width: CGFloat, compact: Bool) -> some View {
+    private func dayColumn(
+        _ day: String,
+        blocks: [TimetableGridBlock],
+        width: CGFloat,
+        gridHeight: CGFloat,
+        compact: Bool
+    ) -> some View {
         let selected = selectedDay == day
-        let blocks = TimetableGridBlock.make(for: week.courses(on: day), isImported: week.isImported)
         return VStack(spacing: 0) {
             Button {
                 selectDay(day)
@@ -128,7 +161,6 @@ struct TimetableGrid: View {
                 TimetableDayLabel(day: day, selected: selected || day == today)
                     .frame(maxWidth: .infinity)
                     .frame(height: headerHeight)
-                    .background(appearance.accent.color.opacity(selected ? 0.19 : day == today ? 0.07 : 0))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -136,31 +168,46 @@ struct TimetableGrid: View {
             .accessibilityHint("查看这一天的个人日程")
             .accessibilityIdentifier("timetable.day.\(day)")
 
-            Canvas { context, size in
-                let stripeColor = appearance.accent.color.opacity(0.025)
-                let lineColor = Color.primary.opacity(0.07)
-                for (index, period) in WeekLayout.periods.enumerated() {
-                    let y = CGFloat(index) * rowHeight
-                    if period.isMultiple(of: 2) {
-                        context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rowHeight)), with: .color(stripeColor))
-                    }
-                    context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(lineColor))
-                }
-            }
-            .frame(width: width, height: CGFloat(WeekLayout.periods.count) * rowHeight)
-            .accessibilityHidden(true)
-            .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                    .frame(width: width, height: gridHeight)
                 ForEach(blocks) { block in
                     courseButton(block, width: width, compact: compact)
                         .offset(x: compact ? 1 : 3, y: CGFloat(block.firstPeriod - 1) * rowHeight + 2)
                 }
             }
+            .frame(width: width, height: gridHeight, alignment: .topLeading)
         }
         .frame(width: width)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Color.primary.opacity(0.07)).frame(width: 1)
-                .allowsHitTesting(false)
+    }
+
+    private func gridCanvas(columnWidth: CGFloat, gridHeight: CGFloat) -> some View {
+        let accent = appearance.accent.color
+        let days = week.days
+        return Canvas { context, size in
+            for (dayIndex, day) in days.enumerated() {
+                let opacity = selectedDay == day ? 0.19 : (day == today ? 0.07 : 0)
+                if opacity > 0 {
+                    let rect = CGRect(x: CGFloat(dayIndex) * columnWidth, y: 0, width: columnWidth, height: headerHeight)
+                    context.fill(Path(rect), with: .color(accent.opacity(opacity)))
+                }
+            }
+            let stripeColor = accent.opacity(0.025)
+            let lineColor = Color.primary.opacity(0.07)
+            for (index, period) in WeekLayout.periods.enumerated() {
+                let y = headerHeight + CGFloat(index) * rowHeight
+                if period.isMultiple(of: 2) {
+                    context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rowHeight)), with: .color(stripeColor))
+                }
+                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(lineColor))
+            }
+            for dayIndex in days.indices {
+                let x = CGFloat(dayIndex) * columnWidth
+                context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(lineColor))
+            }
         }
+        .frame(width: columnWidth * CGFloat(days.count), height: headerHeight + gridHeight)
+        .accessibilityHidden(true)
     }
 
     private func courseButton(_ block: TimetableGridBlock, width: CGFloat, compact: Bool) -> some View {

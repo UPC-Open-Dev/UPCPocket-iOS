@@ -355,6 +355,18 @@ struct CurriculumCatalog {
     let root: URL
     let index: Index
     let entries: [Entry]
+    private let entryIndicesByCohort: [String: [Int]]
+
+    private struct SearchKey: Hashable, Sendable {
+        let rootPath: String
+        let query: String
+        let cohort: String?
+        let college: String?
+        let locale: Locale
+    }
+
+    private static let searchLock = NSLock()
+    private nonisolated(unsafe) static var searchEntries: [SearchKey: [Int]] = [:]
 
     static func load(bundle: Bundle = .main) throws -> Self {
         guard let root = bundle.resourceURL?.appendingPathComponent("CurriculumResources", isDirectory: true) else {
@@ -388,7 +400,8 @@ struct CurriculumCatalog {
             }
         }
         guard Set(entries.map(\.id)).count == entries.count else { throw LoadError.invalidData }
-        let catalog = Self(root: root, index: index, entries: entries)
+        let catalog = Self(root: root, index: index, entries: entries,
+                           entryIndicesByCohort: Dictionary(grouping: entries.indices) { entries[$0].cohort })
         Self.cache.storeCatalog(catalog, for: root)
         return catalog
     }
@@ -454,11 +467,35 @@ struct CurriculumCatalog {
 
     func search(_ query: String, cohort: String? = nil, college: String? = nil) -> [Entry] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return entries.filter { entry in
-            (cohort == nil || cohort == entry.cohort) && (college == nil || college == entry.college.id) &&
-            (term.isEmpty || [entry.major.majorName, entry.major.majorCode ?? "", entry.college.collegeName,
-                              entry.major.programType].contains { $0.localizedCaseInsensitiveContains(term) })
+        let key = SearchKey(
+            rootPath: root.standardizedFileURL.path,
+            query: term,
+            cohort: cohort,
+            college: college,
+            locale: .current
+        )
+        if let matches = Self.searchLock.withLock({ Self.searchEntries[key] }) {
+            return matches.map { entries[$0] }
         }
+        let candidates = cohort.map { entryIndicesByCohort[$0] ?? [] } ?? Array(entries.indices)
+        let matches = candidates.filter { index in
+            let entry = entries[index]
+            guard college == nil || college == entry.college.id else { return false }
+            return term.isEmpty
+                || entry.major.majorName.localizedCaseInsensitiveContains(term)
+                || (entry.major.majorCode ?? "").localizedCaseInsensitiveContains(term)
+                || entry.college.collegeName.localizedCaseInsensitiveContains(term)
+                || entry.major.programType.localizedCaseInsensitiveContains(term)
+        }
+        if term.utf8.count <= 256 {
+            Self.searchLock.withLock {
+                if Self.searchEntries[key] == nil, Self.searchEntries.count >= 24 {
+                    Self.searchEntries.removeAll(keepingCapacity: true)
+                }
+                Self.searchEntries[key] = matches
+            }
+        }
+        return matches.map { entries[$0] }
     }
 
     static func officialURL(_ raw: String) -> URL? {

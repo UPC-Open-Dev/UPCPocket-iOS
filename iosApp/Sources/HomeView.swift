@@ -9,6 +9,7 @@ struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let timetable: TimetableModel
+    let clock: CampusDisplayClock
     let imported: ImportedTimetableStore
     @AppStorage("timetable.showImported") private var showImported = false
     private var useImported: Bool { showImported }
@@ -36,67 +37,81 @@ struct HomeView: View {
     @State private var poemSalt = 0
     @State private var isReorderingModules = false
     @State private var draggingModule: HomeModuleID?
+    @State private var agendaCache = AgendaCache()
+
+    private struct AgendaKey: Equatable {
+        let day: String
+        let today: String
+        let week: UUID?
+        let todayWeek: UUID?
+        let importedRevision: Int?
+        let plannerRevision: Int
+    }
+
+    private final class AgendaCache {
+        var key: AgendaKey?
+        var presentation: HomeAgendaPresentation?
+    }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let day = CampusClock.day(context.date)
-            let visibleModules = homePreferences.visibleModules
-            GeometryReader { geometry in
-                let topInset = geometry.safeAreaInsets.top
-                PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0) {
-                    LazyVStack(alignment: .leading, spacing: 16) {
-                        hero(at: context.date, today: day, topInset: topInset)
-                        if visibleModules.isEmpty {
+        let day = clock.day
+        let visibleModules = homePreferences.visibleModules
+        GeometryReader { geometry in
+            let topInset = geometry.safeAreaInsets.top
+            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0, showsBackdrop: false) {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    hero(period: clock.period, today: day, topInset: topInset)
+                    if visibleModules.isEmpty {
+                        moduleColumn {
+                            StatePanel(
+                                title: "首页模块已全部隐藏",
+                                detail: "可在「首页设置」中重新启用今日日程、校园账户、常用服务或教学周模块。",
+                                icon: "slider.horizontal.3",
+                                actionLabel: "管理首页模块",
+                                action: openHomeSettings
+                            )
+                        }
+                    } else {
+                        ForEach(visibleModules) { module in
                             moduleColumn {
-                                StatePanel(
-                                    title: "首页模块已全部隐藏",
-                                    detail: "可在「首页设置」中重新启用今日日程、校园账户、常用服务或教学周模块。",
-                                    icon: "slider.horizontal.3",
-                                    actionLabel: "管理首页模块",
-                                    action: openHomeSettings
-                                )
-                            }
-                        } else {
-                            ForEach(visibleModules) { module in
-                                moduleColumn {
-                                    moduleSection(module, day: day, now: context.date, visibleCount: visibleModules.count)
-                                }
+                                moduleSection(module, day: day, visibleCount: visibleModules.count)
                             }
                         }
                     }
-                    .padding(.bottom, 20)
                 }
-                .ignoresSafeArea(.container, edges: .top)
+                .padding(.bottom, 20)
             }
-            .task(id: day) { await timetable.loadToday(on: day) }
-            .onChange(of: day, initial: true) { _, newDay in
-                let days = HomeDateWindow.days(containing: newDay)
-                if selectedDay == nil || selectedDay == previousToday || !days.contains(selectedDay ?? "") {
-                    selectedDay = newDay
-                }
-                previousToday = newDay
-                courseDetail = nil
-            }
-            .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
-                if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
-            }
-            .onChange(of: selectedDay) { _, _ in courseDetail = nil }
-            .onChange(of: showImported) { _, _ in courseDetail = nil }
-            .onChange(of: imported.revision) { _, _ in courseDetail = nil }
-            .onChange(of: timetable.cacheRevision) { _, _ in courseDetail = nil }
-            .onChange(of: homePreferences.moduleReorderEnabled) { _, enabled in
-                if !enabled { isReorderingModules = false }
-            }
-            .sheet(item: $agendaDay) { selection in
-                PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
-            }
-            .sheet(item: $plannerEditor) { state in
-                PlannerEditor(model: planner, state: state)
-                    .environment(\.calendar, CampusClock.calendar)
-                    .environment(\.timeZone, CampusClock.timeZone)
-            }
+            .ignoresSafeArea(.container, edges: .top)
         }
-        .navigationTitle("首页")
+        .task(id: day) {
+            await timetable.loadToday(on: day)
+        }
+        .onChange(of: day, initial: true) { _, newDay in
+            let days = HomeDateWindow.days(containing: newDay)
+            if selectedDay == nil || selectedDay == previousToday || !days.contains(selectedDay ?? "") {
+                selectedDay = newDay
+            }
+            previousToday = newDay
+            courseDetail = nil
+        }
+        .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
+            if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
+        }
+        .onChange(of: selectedDay) { _, _ in courseDetail = nil }
+        .onChange(of: showImported) { _, _ in courseDetail = nil }
+        .onChange(of: imported.revision) { _, _ in courseDetail = nil }
+        .onChange(of: timetable.cacheRevision) { _, _ in courseDetail = nil }
+        .onChange(of: homePreferences.moduleReorderEnabled) { _, enabled in
+            if !enabled { isReorderingModules = false }
+        }
+        .sheet(item: $agendaDay) { selection in
+            PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
+        }
+        .sheet(item: $plannerEditor) { state in
+            PlannerEditor(model: planner, state: state)
+                .environment(\.calendar, CampusClock.calendar)
+                .environment(\.timeZone, CampusClock.timeZone)
+        }
         .sheet(item: $courseDetail) { course in
             CourseDetailView(
                 course: course,
@@ -122,14 +137,14 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func moduleSection(_ module: HomeModuleID, day: String, now: Date, visibleCount: Int) -> some View {
+    private func moduleSection(_ module: HomeModuleID, day: String, visibleCount: Int) -> some View {
         let content = VStack(alignment: .leading, spacing: 8) {
             if isReorderingModules && homePreferences.moduleReorderEnabled && visibleCount > 1 {
                 moduleReorderControls(for: module)
             }
             switch module {
             case .today:
-                today(day: selectedDay ?? day, realToday: day, now: now)
+                today(day: selectedDay ?? day, realToday: day)
             case .campusOverview:
                 campusOverview(day: day)
             case .favorites:
@@ -210,12 +225,10 @@ struct HomeView: View {
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    private func hero(at now: Date, today: String, topInset: CGFloat) -> some View {
-        let hour = CampusClock.minuteOfDay(now) / 60
-        let period = HomeDayPeriod.forHour(hour)
+    private func hero(period: HomeDayPeriod, today: String, topInset: CGFloat) -> some View {
         let campus = classrooms.preferredCampus
         let showIllustration = homePreferences.heroBannerEnabled && !appearance.hasCustomBackground
-        let night = !(5...17).contains(hour)
+        let night = period == .night
         let textColor: Color = if showIllustration {
             night ? .white : Color(red: 0.08, green: 0.20, blue: 0.34)
         } else {
@@ -417,19 +430,34 @@ struct HomeView: View {
         }
     }
 
-    private func today(day: String, realToday: String, now: Date) -> some View {
+    private func today(day: String, realToday: String) -> some View {
         let week = useImported ? imported.week(on: day) : (!timetable.session.isChanging && timetable.session != .cleanupRequired && timetable.homeDay == day ? timetable.home.value : nil)
-        let courses = week?.courses(on: day) ?? []
-        let items = planner.items(on: day)
-        let rows = HomeAgendaRow.sorted(courses: courses, items: items, day: day, time: timetable.time(for:))
-        let days = HomeDateWindow.days(containing: realToday)
         let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
-        let marked = Set(days.filter { date in
-            let dateWeek = useImported ? imported.week(on: date) : (week?.days.contains(date) == true ? week : todayWeek)
-            return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true)
-        })
-        let currentMinute = CampusClock.minuteOfDay(now)
-        let nextCourseID = (day == realToday) ? week?.nextCourse(at: now, time: timetable.time(for:))?.id : nil
+        let key = AgendaKey(day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
+                            importedRevision: useImported ? imported.revision : nil, plannerRevision: planner.revision)
+        let agenda: HomeAgendaPresentation
+        if agendaCache.key == key, let cached = agendaCache.presentation {
+            agenda = cached
+        } else {
+            let courses = week?.courses(on: day) ?? []
+            let days = HomeDateWindow.days(containing: realToday)
+            let marked = Set(days.filter { date in
+                let dateWeek = useImported ? imported.week(on: date) : (week?.days.contains(date) == true ? week : todayWeek)
+                return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true)
+            })
+            let timedCourses = courses.compactMap { course -> (String, Int)? in
+                guard let time = timetable.time(for: course), let start = time.startMinute else { return nil }
+                return (course.id, start)
+            }
+            let computed = HomeAgendaPresentation(
+                rows: HomeAgendaRow.sorted(courses: courses, items: planner.items(on: day),
+                                           day: day, time: timetable.time(for:)),
+                days: days, marked: marked, timedCourses: timedCourses
+            )
+            agendaCache.key = key
+            agendaCache.presentation = computed
+            agenda = computed
+        }
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -440,7 +468,7 @@ struct HomeView: View {
                     }
                     CampusIconButton(icon: "calendar", label: "打开课表") { openTimetable(day) }
                 }
-                CampusWeekStrip(days: days, selection: day, marked: marked, today: realToday) { selectedDay = $0 }
+                CampusWeekStrip(days: agenda.days, selection: day, marked: agenda.marked, today: realToday) { selectedDay = $0 }
                 if day != realToday {
                     Button("回今天") {
                         PocketHaptics.selection()
@@ -483,49 +511,19 @@ struct HomeView: View {
                 if let issue = planner.storageIssue {
                     StatePanel(title: "本机日程读取失败", detail: issue, icon: "exclamationmark.circle")
                 }
-                if rows.isEmpty && planner.storageIssue == nil {
+                if agenda.rows.isEmpty && planner.storageIssue == nil {
                     Text(week == nil ? "没有本机个人日程。" : "当天没有安排。")
                         .font(.subheadline).foregroundStyle(.secondary)
-                } else if !rows.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(rows) { row in
-                            switch row {
-                            case .course(let course, _):
-                                Button {
-                                    PocketHaptics.impactLight()
-                                    courseDetail = course
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        if day == realToday, let time = timetable.time(for: course),
-                                           let start = time.startMinute, let end = time.endMinute,
-                                           currentMinute >= start && currentMinute < end {
-                                            courseStatus("上课中", color: .green)
-                                        } else if day == realToday && course.id == nextCourseID {
-                                            courseStatus("下一节课", color: appearance.resolvedAccentColor)
-                                        }
-                                        Text("课程").font(.caption).foregroundStyle(.secondary)
-                                        CourseRow(course: course, time: timetable.time(for: course))
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
-                            case .item(let item, _):
-                                Button {
-                                    PocketHaptics.impactLight()
-                                    plannerEditor = PlannerEditorState(item: item, day: day)
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading) {
-                                            Text("个人日程").font(.caption).foregroundStyle(.secondary)
-                                            Text(item.title).strikethrough(item.isCompleted)
-                                            if let time = item.scheduleLabel(on: day) {
-                                                Text(time).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        Spacer()
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
-                            }
-                        }
-                    }
+                } else if !agenda.rows.isEmpty {
+                    HomeAgendaRowsView(
+                        agenda: agenda,
+                        day: day,
+                        realToday: realToday,
+                        clock: clock,
+                        timetable: timetable,
+                        courseDetail: $courseDetail,
+                        plannerEditor: $plannerEditor
+                    )
                 }
             }
         }
@@ -542,14 +540,6 @@ struct HomeView: View {
         } else {
             BusyPanel(title: "正在读取课表")
         }
-    }
-
-    private func courseStatus(_ title: String, color: Color) -> some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: Capsule())
     }
 
     private var favorites: some View {
@@ -727,4 +717,78 @@ struct HomeAgendaDay: Identifiable {
     let day: String
     var initialTodos = false
     var id: String { "\(day)-\(initialTodos)" }
+}
+
+private struct HomeAgendaPresentation {
+    let rows: [HomeAgendaRow]
+    let days: [String]
+    let marked: Set<String>
+    let timedCourses: [(id: String, start: Int)]
+}
+
+private struct HomeAgendaRowsView: View {
+    @Environment(\.appearance) private var appearance
+    let agenda: HomeAgendaPresentation
+    let day: String
+    let realToday: String
+    let clock: CampusDisplayClock
+    let timetable: TimetableModel
+    @Binding var courseDetail: CourseMeeting?
+    @Binding var plannerEditor: PlannerEditorState?
+
+    var body: some View {
+        let minute: Int? = if day == realToday && !agenda.timedCourses.isEmpty {
+            clock.minute
+        } else {
+            nil
+        }
+        let nextCourseID = minute.flatMap { minute in agenda.timedCourses.first { $0.start >= minute }?.id }
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(agenda.rows) { row in
+                switch row {
+                case .course(let course, _):
+                    let time = timetable.time(for: course)
+                    Button {
+                        PocketHaptics.impactLight()
+                        courseDetail = course
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            if let minute, let start = time?.startMinute, let end = time?.endMinute,
+                               start <= minute && minute < end {
+                                courseStatus("上课中", color: .green)
+                            } else if course.id == nextCourseID {
+                                courseStatus("下一节课", color: appearance.resolvedAccentColor)
+                            }
+                            Text("课程").font(.caption).foregroundStyle(.secondary)
+                            CourseRow(course: course, time: time)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                case .item(let item, _):
+                    Button {
+                        PocketHaptics.impactLight()
+                        plannerEditor = PlannerEditorState(item: item, day: day)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text("个人日程").font(.caption).foregroundStyle(.secondary)
+                                Text(item.title).strikethrough(item.isCompleted)
+                                if let time = item.scheduleLabel(on: day) {
+                                    Text(time).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                }
+            }
+        }
+    }
+
+    private func courseStatus(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.16), in: Capsule())
+    }
 }

@@ -4,6 +4,7 @@ struct FocusView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: LocalPlanner
+    let clock: CampusDisplayClock
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("focus.nextPhase") private var phase: FocusPhase = .work
     @AppStorage("focus.workMinutes") private var workMinutes = 25
@@ -20,7 +21,8 @@ struct FocusView: View {
     @State private var daysBack = 0
 
     var body: some View {
-        PageScroll(maxWidth: 720) {
+        let today = clock.day
+        PageScroll(maxWidth: 720, showsBackdrop: false) {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     CampusPageTitle("专注")
@@ -29,52 +31,18 @@ struct FocusView: View {
                     CampusIconButton(icon: "slider.horizontal.3", label: "设置") { showSettings = true }
                 }
                 if let issue = model.storageIssue { Text(issue).foregroundStyle(.red) }
-                TimelineView(.animation(minimumInterval: 1.0, paused: model.timer?.deadline == nil)) { context in
-                    VStack(spacing: 16) {
-                        let timer = model.timer
-                        let activePhase = timer?.phase ?? phase
-                        let minutes = timer?.minutes ?? (phase == .work ? workMinutes : restMinutes)
-                        let seconds = timer == nil ? minutes * 60 : model.remaining(now: context.date)
-                        dial(label: timer == nil ? "下一个：\(activePhase.label)" : activePhase.label,
-                             seconds: seconds, total: minutes * 60,
-                             color: activePhase == .work ? appearance.resolvedAccentColor : .teal,
-                             tag: (timer == nil ? model.selectedTagName : timer?.tagName) ?? "未分类")
-                        Button {
-                            PocketHaptics.impactLight()
-                            if let timer {
-                                if timer.pausedSeconds != nil { model.resume() } else { model.pause() }
-                            } else {
-                                model.start(phase: phase, minutes: minutes)
+                if model.timer?.deadline != nil {
+                    TimelineView(.animation(minimumInterval: 1.0)) { context in
+                        timerPanel(now: context.date)
+                            .onChange(of: context.date) { _, now in
+                                if scenePhase == .active { model.reconcile(now: now) }
                             }
-                        } label: {
-                            Label(timer == nil ? "开始\(phase.label)" : (timer?.pausedSeconds != nil ? "继续" : "暂停"),
-                                  systemImage: timer?.pausedSeconds == nil && timer != nil ? "pause.fill" : "play.fill")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 42)
-                        }
-                        .pocketPrimaryButton(tint: appearance.resolvedSelectionColor)
-                        .disabled(model.storageIssue != nil)
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 8) {
-                                timerActions
-                            }
-                            VStack(spacing: 8) {
-                                timerActions
-                            }
-                        }
-                        .pocketSecondaryButton()
-                        .disabled(timer == nil || model.storageIssue != nil)
-                        if let completed = model.completedPhase, timer == nil {
-                            Text(completed == .work ? "专注完成，已保存记录" : "休息结束")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
                     }
-                    .onChange(of: context.date) { _, now in
-                        if scenePhase == .active { model.reconcile(now: now) }
-                    }
+                } else {
+                    timerPanel(now: .now)
                 }
                 PocketCard {
-                    PlannerAgenda(model: model, day: CampusClock.day(.now)) { showTodos = true }
+                    PlannerAgenda(model: model, day: today) { showTodos = true }
                 }
                 PocketCard {
                     VStack(alignment: .leading, spacing: 8) {
@@ -92,7 +60,7 @@ struct FocusView: View {
             }
         }
         .sheet(isPresented: $showTodos) {
-            PlannerAgendaSheet(planner: model, day: CampusClock.day(.now), initialTodos: true)
+            PlannerAgendaSheet(planner: model, day: today, initialTodos: true)
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
@@ -113,7 +81,7 @@ struct FocusView: View {
             NavigationStack {
                 List {
                     Section("专注统计") {
-                        Text("今日 \(model.focusedMinutes(on: CampusClock.day(.now))) 分钟 · 累计 \(model.records.reduce(0) { $0 + $1.minutes }) 分钟")
+                        Text("今日 \(model.focusedMinutes(on: today)) 分钟 · 累计 \(model.records.reduce(0) { $0 + $1.minutes }) 分钟")
                         Text("完成 \(model.records.count) 次专注")
                         Button("补录") { showManual = true }.disabled(model.storageIssue != nil)
                     }
@@ -161,6 +129,48 @@ struct FocusView: View {
         .environment(\.timeZone, CampusClock.timeZone)
         .onAppear { model.reconcile() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.reconcile() } }
+    }
+
+    private func timerPanel(now: Date) -> some View {
+        VStack(spacing: 16) {
+            let timer = model.timer
+            let activePhase = timer?.phase ?? phase
+            let minutes = timer?.minutes ?? (phase == .work ? workMinutes : restMinutes)
+            let seconds = timer == nil ? minutes * 60 : model.remaining(now: now)
+            dial(label: timer == nil ? "下一个：\(activePhase.label)" : activePhase.label,
+                 seconds: seconds, total: minutes * 60,
+                 color: activePhase == .work ? appearance.resolvedAccentColor : .teal,
+                 tag: (timer == nil ? model.selectedTagName : timer?.tagName) ?? "未分类")
+            Button {
+                PocketHaptics.impactLight()
+                if let timer {
+                    if timer.pausedSeconds != nil { model.resume() } else { model.pause() }
+                } else {
+                    model.start(phase: phase, minutes: minutes)
+                }
+            } label: {
+                Label(timer == nil ? "开始\(phase.label)" : (timer?.pausedSeconds != nil ? "继续" : "暂停"),
+                      systemImage: timer?.pausedSeconds == nil && timer != nil ? "pause.fill" : "play.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 42)
+            }
+            .pocketPrimaryButton(tint: appearance.resolvedSelectionColor)
+            .disabled(model.storageIssue != nil)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    timerActions
+                }
+                VStack(spacing: 8) {
+                    timerActions
+                }
+            }
+            .pocketSecondaryButton()
+            .disabled(timer == nil || model.storageIssue != nil)
+            if let completed = model.completedPhase, timer == nil {
+                Text(completed == .work ? "专注完成，已保存记录" : "休息结束")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder private var timerActions: some View {

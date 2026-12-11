@@ -2,21 +2,20 @@ import SwiftUI
 import UIKit
 
 enum PocketStyle {
+    private static let lightBackground = UIColor(red: 0.94, green: 0.97, blue: 0.99, alpha: 1)
+    private static let darkBackground = UIColor(red: 0.085, green: 0.085, blue: 0.09, alpha: 1)
+    private static let darkCard = UIColor(red: 0.14, green: 0.14, blue: 0.145, alpha: 1)
+    private static let lightAccent = UIColor(red: 0.10, green: 0.34, blue: 0.55, alpha: 1)
+    private static let darkAccent = UIColor(red: 0.56, green: 0.79, blue: 1, alpha: 1)
+
     static let background = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.085, green: 0.085, blue: 0.09, alpha: 1)
-            : UIColor(red: 0.94, green: 0.97, blue: 0.99, alpha: 1)
+        traits.userInterfaceStyle == .dark ? darkBackground : lightBackground
     })
     static let card = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.14, green: 0.14, blue: 0.145, alpha: 1)
-            : .white
+        traits.userInterfaceStyle == .dark ? darkCard : .white
     })
     static let accent = Color(uiColor: UIColor { traits in
-        if traits.userInterfaceStyle == .dark {
-            return UIColor(red: 0.56, green: 0.79, blue: 1, alpha: 1)
-        }
-        return UIColor(red: 0.10, green: 0.34, blue: 0.55, alpha: 1)
+        traits.userInterfaceStyle == .dark ? darkAccent : lightAccent
     })
 }
 

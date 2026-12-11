@@ -29,18 +29,113 @@ enum CampusClock {
         return calendar
     }()
 
-    static func day(_ date: Date) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    private struct DayFields: Sendable {
+        let date: Date
+        let weekday: String
+        let longDate: String
+
+        init(date: Date, parts: DateComponents, weekday: String) {
+            self.date = date
+            self.weekday = weekday
+            longDate = "\(parts.month ?? 0)月\(parts.day ?? 0)日 星期\(weekday.dropFirst())"
+        }
     }
 
-    static func date(_ day: String) -> Date? {
-        let parts = day.split(separator: "-")
-        guard parts.count == 3,
-              let year = Int(parts[0]), let month = Int(parts[1]), let dayOfMonth = Int(parts[2]),
-              let date = calendar.date(from: DateComponents(year: year, month: month, day: dayOfMonth)),
-              self.day(date) == day else { return nil }
-        return date
+    private static let cacheLock = NSLock()
+    private nonisolated(unsafe) static var fieldsByDay: [String: DayFields] = [:]
+    private nonisolated(unsafe) static var dayByBucket: [Int: String] = [:]
+    private static let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+    // Asia/Shanghai has stayed fixed at UTC+8 without DST since 1992.
+    private static let fixedUtcPlus8Epoch: TimeInterval = 694_224_000
+
+    static func day(_ date: Date) -> String {
+        let timestamp = date.timeIntervalSince1970
+        let bucket: Int? = timestamp >= fixedUtcPlus8Epoch && timestamp < 4_102_444_800
+            ? Int(floor((timestamp + 28_800) / 86_400))
+            : nil
+        if let bucket, let cached = cacheLock.withLock({ dayByBucket[bucket] }) {
+            return cached
+        }
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let year = parts.year ?? 0
+        let month = parts.month ?? 0
+        let day = parts.day ?? 0
+        let formatted: String
+        if (0...9999).contains(year), (0...99).contains(month), (0...99).contains(day) {
+            formatted = String(unsafeUninitializedCapacity: 10) { buffer in
+                buffer[0] = UInt8(48 + year / 1000)
+                buffer[1] = UInt8(48 + (year / 100) % 10)
+                buffer[2] = UInt8(48 + (year / 10) % 10)
+                buffer[3] = UInt8(48 + year % 10)
+                buffer[4] = 45
+                buffer[5] = UInt8(48 + month / 10)
+                buffer[6] = UInt8(48 + month % 10)
+                buffer[7] = 45
+                buffer[8] = UInt8(48 + day / 10)
+                buffer[9] = UInt8(48 + day % 10)
+                return 10
+            }
+        } else {
+            formatted = String(format: "%04d-%02d-%02d", year, month, day)
+        }
+        if let bucket {
+            cacheLock.withLock {
+                if dayByBucket[bucket] == nil, dayByBucket.count >= 512 {
+                    dayByBucket.removeAll(keepingCapacity: true)
+                }
+                dayByBucket[bucket] = formatted
+            }
+        }
+        return formatted
+    }
+
+    static func date(_ day: String) -> Date? { fields(for: day)?.date }
+
+    private static func fields(for day: String) -> DayFields? {
+        if let cached = cacheLock.withLock({ fieldsByDay[day] }) { return cached }
+        var year = 0
+        var month = 0
+        var dayOfMonth = 0
+        var parsedFast = false
+        if day.utf8.count == 10 {
+            let utf8 = day.utf8
+            let i0 = utf8.startIndex
+            let i1 = utf8.index(after: i0)
+            let i2 = utf8.index(after: i1)
+            let i3 = utf8.index(after: i2)
+            let i4 = utf8.index(after: i3)
+            let i5 = utf8.index(after: i4)
+            let i6 = utf8.index(after: i5)
+            let i7 = utf8.index(after: i6)
+            let i8 = utf8.index(after: i7)
+            let i9 = utf8.index(after: i8)
+            let d0 = utf8[i0], d1 = utf8[i1], d2 = utf8[i2], d3 = utf8[i3], s1 = utf8[i4]
+            let m0 = utf8[i5], m1 = utf8[i6], s2 = utf8[i7], n0 = utf8[i8], n1 = utf8[i9]
+            if s1 == 45, s2 == 45,
+               (48...57).contains(d0), (48...57).contains(d1), (48...57).contains(d2), (48...57).contains(d3),
+               (48...57).contains(m0), (48...57).contains(m1), (48...57).contains(n0), (48...57).contains(n1) {
+                year = Int(d0 - 48) * 1000 + Int(d1 - 48) * 100 + Int(d2 - 48) * 10 + Int(d3 - 48)
+                month = Int(m0 - 48) * 10 + Int(m1 - 48)
+                dayOfMonth = Int(n0 - 48) * 10 + Int(n1 - 48)
+                parsedFast = true
+            }
+        }
+        if !parsedFast {
+            let parts = day.split(separator: "-")
+            guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+            (year, month, dayOfMonth) = (y, m, d)
+        }
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: dayOfMonth)),
+              Self.day(date) == day else { return nil }
+        let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
+        let info = DayFields(date: date, parts: parts, weekday: weekdays[(parts.weekday ?? 1) - 1])
+        cacheLock.withLock {
+            if fieldsByDay[day] == nil, fieldsByDay.count >= 512 {
+                fieldsByDay.removeAll(keepingCapacity: true)
+            }
+            fieldsByDay[day] = info
+        }
+        return info
     }
 
     static func minuteOfDay(_ date: Date) -> Int {
@@ -49,8 +144,7 @@ enum CampusClock {
     }
 
     static func weekday(_ day: String) -> String {
-        guard let date = date(day) else { return "" }
-        return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][calendar.component(.weekday, from: date) - 1]
+        fields(for: day)?.weekday ?? ""
     }
 
     static func shortDate(_ day: String) -> String {
@@ -58,10 +152,7 @@ enum CampusClock {
     }
 
     static func longDate(_ day: String) -> String {
-        guard let date = date(day) else { return day }
-        let parts = calendar.dateComponents([.month, .day], from: date)
-        let weekdayName = weekday(day).dropFirst()
-        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 星期\(weekdayName)"
+        fields(for: day)?.longDate ?? day
     }
 
     static func addingDays(_ offset: Int, to day: String) -> String? {
@@ -174,13 +265,51 @@ struct SchoolWeek {
     let days: [String]
     let courses: [CourseMeeting]
     let fetchedAt: Date
-    var isImported = false
+    let isImported: Bool
+    let presentationID = UUID()
 
-    var hasCourses: Bool { courses.contains { $0.visiblePeriods(isImported: isImported) != nil } }
+    private let presentation = Presentation()
+
+    init(selection: WeekSelection, days: [String], courses: [CourseMeeting], fetchedAt: Date, isImported: Bool = false) {
+        self.selection = selection
+        self.days = days
+        self.courses = courses
+        self.fetchedAt = fetchedAt
+        self.isImported = isImported
+    }
+
+    var hasCourses: Bool {
+        presentation.lock.withLock { !indexedCourses().isEmpty }
+    }
 
     func courses(on day: String) -> [CourseMeeting] {
-        courses.filter { $0.day == day && $0.visiblePeriods(isImported: isImported) != nil }
-            .sorted { ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id) }
+        presentation.lock.withLock { indexedCourses()[day] ?? [] }
+    }
+
+    var gridBlocks: [String: [TimetableGridBlock]] {
+        presentation.lock.withLock {
+            if let cached = presentation.blocks { return cached }
+            let blocks = indexedCourses().mapValues { TimetableGridBlock.merge(sortedCourses: $0, isImported: isImported) }
+            presentation.blocks = blocks
+            return blocks
+        }
+    }
+
+    // The presentation lock protects both indexes. Weeks built during import are indexed on first use.
+    private func indexedCourses() -> [String: [CourseMeeting]] {
+        if let cached = presentation.courses { return cached }
+        let visible = courses.filter { $0.visiblePeriods(isImported: isImported) != nil }
+        let grouped = Dictionary(grouping: visible, by: \.day).mapValues { meetings in
+            meetings.sorted { ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id) }
+        }
+        presentation.courses = grouped
+        return grouped
+    }
+
+    private final class Presentation {
+        let lock = NSLock()
+        var courses: [String: [CourseMeeting]]?
+        var blocks: [String: [TimetableGridBlock]]?
     }
 
     func nextCourse(at now: Date, time: (CourseMeeting) -> BellTime?) -> CourseMeeting? {

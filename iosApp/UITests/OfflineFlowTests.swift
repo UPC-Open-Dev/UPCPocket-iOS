@@ -32,6 +32,40 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["校园通讯录"].waitForExistence(timeout: 10))
     }
 
+    func testServiceSearchSurvivesTabSwitchAndDetailNavigation() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+        let search = app.textFields["搜索服务"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("calendar")
+        app.buttons["校务与成长"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+
+        app.buttons["课表"].tap()
+        let help = app.buttons["课表说明"]
+        XCTAssertTrue(help.waitForExistence(timeout: 10))
+        XCTAssertFalse(search.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        help.tap()
+        let helpBar = app.navigationBars["课表说明"]
+        XCTAssertTrue(helpBar.waitForExistence(timeout: 10))
+        helpBar.buttons["完成"].tap()
+
+        app.buttons["服务"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertEqual(search.value as? String, "calendar")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["清除搜索"].firstMatch.tap()
+        app.buttons["校园通讯录"].tap()
+        let bar = app.navigationBars["校园通讯录"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        bar.buttons.firstMatch.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["校园通讯录"].exists)
+    }
+
     func testDirectoryCampusAndUnitNavigation() {
         let app = XCUIApplication()
         app.launch()

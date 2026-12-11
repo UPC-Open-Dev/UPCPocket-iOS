@@ -60,6 +60,12 @@ actor CustomBackgroundStore {
         Self.loadDecodedImage(from: fileURL(for: slot), maxEdgePixels: slot.maxEdgePixels)
     }
 
+    func loadForDisplay(_ slot: CustomBackgroundSlot) -> CustomBackgroundOutput? {
+        guard let image = load(for: slot) else { return nil }
+        let seeds = slot == .global ? Self.extractSeedHexes(from: image, maxColors: 4) : []
+        return CustomBackgroundOutput(image: image.preparingForDisplay() ?? image, extractedHexes: seeds)
+    }
+
     nonisolated static func loadDecodedImage(from target: URL, maxEdgePixels: Int) -> UIImage? {
         guard FileManager.default.fileExists(atPath: target.path),
               let data = try? Data(contentsOf: target),
@@ -103,7 +109,7 @@ actor CustomBackgroundStore {
             Self.excludeFromBackup(targetURL)
 
             let hexes = slot == .global ? Self.extractSeedHexes(from: image, maxColors: 4) : []
-            return .success(CustomBackgroundOutput(image: image, extractedHexes: hexes))
+            return .success(CustomBackgroundOutput(image: image.preparingForDisplay() ?? image, extractedHexes: hexes))
         } catch {
             try? fileManager.removeItem(at: tempURL)
             return .failure(.saveFailed)
