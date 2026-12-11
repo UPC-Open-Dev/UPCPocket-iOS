@@ -12,6 +12,10 @@ final class ClassroomModel {
     private(set) var latestResult: ClassroomAvailability?
     private(set) var isLoading = false
     private(set) var lastError: PocketIssue?
+    private var directories: [CampusChoice: [AvailableClassroom]] = [:]
+    private var buildingDirectories: [CampusChoice: [String]] = [:]
+    private var selectedBuildings: [CampusChoice: String] = [:]
+    private var selectedWings: [CampusChoice: ZhuoyueWingFilter] = [:]
 
     @ObservationIgnored private let service: any ClassroomService
     @ObservationIgnored private let defaults: UserDefaults
@@ -33,6 +37,29 @@ final class ClassroomModel {
         return latestResult.query == filters ? latestResult : nil
     }
 
+    var directoryRooms: [AvailableClassroom] {
+        (directories[filters.campus] ?? []).filter {
+            (filters.building == ClassroomFilters.allBuildings || filters.building == $0.building) &&
+                wingFilter.matches($0)
+        }
+    }
+
+    var wingFilter: ZhuoyueWingFilter {
+        selectedWings[filters.campus] ?? .all
+    }
+
+    func selectWing(_ wing: ZhuoyueWingFilter) {
+        selectedWings[filters.campus] = wing
+    }
+
+    func setInlinePeriods(_ periods: Set<Int>) {
+        applyDetailedFilters(building: filters.building, periods: periods, customPeriodsExplicitlySelected: true)
+    }
+
+    func schedule(for room: AvailableClassroom, on day: String) async -> Result<ClassroomDaySchedule, PocketIssue> {
+        await service.schedule(roomID: room.id, day: day)
+    }
+
     var hasCurrentResult: Bool { matchingResult != nil }
 
     func setPreferredCampus(_ campus: CampusChoice) {
@@ -45,8 +72,8 @@ final class ClassroomModel {
         guard campus != filters.campus else { return }
         invalidateInFlight()
         filters.campus = campus
-        filters.building = ClassroomFilters.allBuildings
-        buildings = [ClassroomFilters.allBuildings]
+        filters.building = selectedBuildings[campus] ?? ClassroomFilters.allBuildings
+        buildings = knownBuildings(campus)
         latestResult = nil
         lastError = nil
         availability = .idle
@@ -73,6 +100,7 @@ final class ClassroomModel {
         guard building != filters.building, buildings.contains(building) else { return }
         invalidateInFlight()
         filters.building = building
+        selectedBuildings[filters.campus] = building
         lastError = nil
         syncAvailabilityWithCurrentFilter()
     }
@@ -114,6 +142,7 @@ final class ClassroomModel {
             lastError = nil
         }
         filters.building = normalizedBuilding
+        selectedBuildings[filters.campus] = normalizedBuilding
         filters.periods = normalizedPeriods
         if enterCustomMode {
             mode = .custom
@@ -123,7 +152,7 @@ final class ClassroomModel {
         }
     }
 
-    func prepareForVisit(now: Date = .now) async {
+    func prepareForVisit(now: Date = .now) {
         let today = CampusClock.day(now)
         if latestResult == nil && filters.day != today {
             invalidateInFlight()
@@ -131,7 +160,6 @@ final class ClassroomModel {
             lastError = nil
             syncAvailabilityWithCurrentFilter()
         }
-        await autoQueryIfNeeded()
     }
 
     func autoQueryIfNeeded() async {
@@ -143,8 +171,24 @@ final class ClassroomModel {
 
     func query() async {
         guard !filters.periods.isEmpty else { return }
-        if isLoading && activeQuery == filters { return }
-        let request = filters
+        await performQuery(directoryOnly: false)
+    }
+
+    func refreshSelection(forceDirectory: Bool = false) async {
+        guard filters.periods.isEmpty else {
+            await query()
+            return
+        }
+        if forceDirectory || directories[filters.campus] == nil {
+            await performQuery(directoryOnly: true)
+        }
+    }
+
+    private func performQuery(directoryOnly: Bool) async {
+        let request = directoryOnly
+            ? ClassroomFilters(campus: filters.campus, day: filters.day)
+            : filters
+        if isLoading && activeQuery == request { return }
         let id = UUID()
         queryID = id
         activeQuery = request
@@ -168,17 +212,24 @@ final class ClassroomModel {
                 fetchedAt: rawResult.fetchedAt,
                 query: rawResult.query ?? request
             )
-            var nextBuildings = stamped.buildings.isEmpty ? [ClassroomFilters.allBuildings] : stamped.buildings
+            rememberRooms(stamped.rooms, for: request)
+            let priorBuildings = buildingDirectories[request.campus] ?? []
+            let observedBuildings = stamped.buildings + priorBuildings.filter { !stamped.buildings.contains($0) }
+            buildingDirectories[request.campus] = observedBuildings
+            var nextBuildings = stamped.buildings.isEmpty ? knownBuildings(request.campus) : stamped.buildings
+            for building in knownBuildings(request.campus) where !nextBuildings.contains(building) {
+                nextBuildings.append(building)
+            }
             if !nextBuildings.contains(ClassroomFilters.allBuildings) {
                 nextBuildings.insert(ClassroomFilters.allBuildings, at: 0)
             }
-            if !nextBuildings.contains(request.building) {
-                nextBuildings.append(request.building)
+            if !nextBuildings.contains(filters.building) {
+                nextBuildings.append(filters.building)
             }
             buildings = nextBuildings
-            latestResult = stamped
+            if !directoryOnly { latestResult = stamped }
             lastError = nil
-            availability = .ready(stamped)
+            syncAvailabilityWithCurrentFilter()
         case .failure(let issue):
             lastError = issue
             if let preserved = matchingResult {
@@ -187,6 +238,20 @@ final class ClassroomModel {
                 availability = .failed(issue)
             }
         }
+    }
+
+    private func rememberRooms(_ rooms: [AvailableClassroom], for request: ClassroomFilters) {
+        if request.building == ClassroomFilters.allBuildings {
+            directories[request.campus] = rooms
+        } else {
+            let otherBuildings = (directories[request.campus] ?? []).filter { $0.building != request.building }
+            directories[request.campus] = otherBuildings + rooms
+        }
+    }
+
+    private func knownBuildings(_ campus: CampusChoice) -> [String] {
+        let observed = Set(buildingDirectories[campus] ?? []).union((directories[campus] ?? []).map(\.building))
+        return [ClassroomFilters.allBuildings] + observed.subtracting([ClassroomFilters.allBuildings]).sorted()
     }
 
     private func invalidateInFlight() {

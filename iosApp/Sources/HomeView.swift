@@ -606,12 +606,13 @@ struct HomeView: View {
                                 icon: "creditcard", color: card.tint) { openService(card) }
                 }
                 if let powerService {
-                    let reading = powerID == "power" ? power.entry : nil
+                    let reading = power.entry(for: classrooms.preferredCampus)
                     let masked = overviewMasked && reading != nil
                     let powerDetail: String = {
                         if masked { return "已隐藏" }
                         if powerID == "power" { return power.homeCacheDetail }
-                        return EditionViews.online ? "古镇口西区查询" : "古镇口西区 · 在线查询已闭源"
+                        if let reading { return "古镇口西区 · \(reading.room)" }
+                        return EditionViews.online ? "古镇口西区 · 暂无本机记录" : "古镇口西区 · 在线查询已闭源"
                     }()
                     accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",
                                 detail: powerDetail,

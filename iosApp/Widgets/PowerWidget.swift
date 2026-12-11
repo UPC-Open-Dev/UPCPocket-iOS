@@ -47,7 +47,7 @@ struct PowerWidget: Widget {
             PowerWidgetView(entry: entry)
         }
         .configurationDisplayName(PocketWidget.power.title)
-        .description("显示唐岛湾上次查询或记录的宿舍房间、剩余电量与更新时间。")
+        .description("显示常用校区上次查询或记录的宿舍房间、剩余电量与更新时间。")
         .supportedFamilies(PocketWidget.power.families)
     }
 }
@@ -184,7 +184,7 @@ private struct PowerWidgetView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
                         .widgetAccentable()
-                    Text("唐岛湾电量")
+                    Text("\(entry.payload?.campusName ?? "唐岛湾")电量")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }

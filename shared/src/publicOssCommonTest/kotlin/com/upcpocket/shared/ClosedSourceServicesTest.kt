@@ -29,6 +29,7 @@ class ClosedSourceServicesTest {
         val query = FreeClassroomQuery(Campus.GUZHENKOU, "2026-12-08", "", listOf(1))
         assertClosed(
             UpcPocket.classrooms.query(query),
+            UpcPocket.classrooms.schedule("fixture-101", "2026-09-07"),
             UpcPocket.eStation.loadCatalog(),
             UpcPocket.power.fetchBuildings(),
             UpcPocket.power.queryTangdaowan("example", "101"),

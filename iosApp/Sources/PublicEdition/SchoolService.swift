@@ -26,6 +26,7 @@ protocol TimetableService {
 @MainActor
 protocol ClassroomService {
     func query(_ filters: ClassroomFilters) async -> Result<ClassroomAvailability, PocketIssue>
+    func schedule(roomID: String, day: String) async -> Result<ClassroomDaySchedule, PocketIssue>
 }
 
 @MainActor

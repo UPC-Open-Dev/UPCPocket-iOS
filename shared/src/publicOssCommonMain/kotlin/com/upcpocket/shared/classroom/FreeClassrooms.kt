@@ -35,6 +35,8 @@ class FreeClassroomResult internal constructor(
 class FreeClassroomRepository internal constructor() {
     suspend fun query(query: FreeClassroomQuery): PocketResult<FreeClassroomResult> = closedSourceResult()
 
+    suspend fun schedule(roomCode: String, date: String): PocketResult<ClassroomSchedule> = closedSourceResult()
+
     companion object {
         const val ALL_BUILDINGS = "全部"
     }

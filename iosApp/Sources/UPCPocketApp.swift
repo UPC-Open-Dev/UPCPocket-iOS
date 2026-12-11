@@ -175,9 +175,12 @@ struct CampusRootView: View {
         return "\(String(describing: cardBalance.gate))|\(cardBalance.busy)|\(cardBalance.hasSettledCache)|\(fetched)|\(total)|\(cardBalance.history.count)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
+    private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
+
     private var powerWidgetSyncTrigger: String {
-        let recorded = power.entry.map { Int64($0.recordedAt.timeIntervalSince1970 * 1000) } ?? -1
-        return "\(power.hasRestored)|\(power.entry?.building ?? "")|\(power.entry?.room ?? "")|\(power.entry?.kwh ?? "")|\(recorded)|\(power.entry?.isQueried ?? false)"
+        let reading = power.entry(for: powerWidgetCampus)
+        let recorded = reading.map { Int64($0.recordedAt.timeIntervalSince1970 * 1000) } ?? -1
+        return "\(powerWidgetCampus)|\(power.hasRestored)|\(reading?.building ?? "")|\(reading?.room ?? "")|\(reading?.kwh ?? "")|\(recorded)|\(reading?.isQueried ?? false)"
     }
 
     private var canRefreshHomeAccounts: Bool {
@@ -434,7 +437,7 @@ struct CampusRootView: View {
     private func syncWidgetSnapshots() async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult] {
         let now = Date.now
         let card = cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount, now: now, force: true)
-        let power = powerWidgetBridge.sync(power: power, now: now, force: true)
+        let power = powerWidgetBridge.sync(power: power, campus: powerWidgetCampus, now: now, force: true)
         let todo = todoWidgetBridge.sync(planner: planner, now: now, force: true)
         let timetable = await syncWidgets(now: now, force: true)
         return [.timetable: timetable, .cardBalance: card, .power: power, .todo: todo]
@@ -458,7 +461,7 @@ struct CampusRootView: View {
     }
 
     private func syncPowerWidget() {
-        powerWidgetBridge.sync(power: power)
+        powerWidgetBridge.sync(power: power, campus: powerWidgetCampus)
     }
 
     private func syncTodoWidget() {
@@ -489,7 +492,7 @@ struct CampusRootView: View {
             timetable.clearLoginJump()
             widgetTodoModal = nil
             destination = .home
-            path = [.power(.tangdaowan)]
+            path = [.power(powerWidgetCampus)]
         case .todo(let action):
             pendingCampusJump = nil
             timetable.clearLoginJump()

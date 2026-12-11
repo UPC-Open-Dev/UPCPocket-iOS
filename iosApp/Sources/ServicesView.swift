@@ -103,7 +103,7 @@ final class ServiceDirectory {
         CampusService(id: "estation", title: "e站通", subtitle: (EditionViews.online ? "公开办事事项与指南" : "办事指南与个人办件接口已闭源"), icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),
         web("schools", "学院官网", "教学科研单位", "building.columns", .campus, CampusGuideBridge.shared.schoolDirectory),
-        CampusService(id: "gzkpower", title: "古镇口电费", subtitle: (EditionViews.online ? "西区本科生 · 学号直达校方页" : "西区本科生 · 在线查询已闭源"), icon: "bolt", tint: .orange,
+        CampusService(id: "gzkpower", title: "古镇口电费", subtitle: (EditionViews.online ? "西区本科生 · 楼栋、楼层与房间查询" : "西区本科生 · 在线查询已闭源"), icon: "bolt", tint: .orange,
                       route: .power(.guzhenkou), category: .life),
         web("zhidao", "知到（智慧树）", "学习平台 · 网页登录", "graduationcap", .study, CampusGuideBridge.shared.zhidao),
         web("weizhen", "惟真学堂", "石大专属 · 智慧树", "book", .study, CampusGuideBridge.shared.weizhen),

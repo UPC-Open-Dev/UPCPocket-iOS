@@ -142,6 +142,45 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertFalse(viewTarget.exists)
     }
 
+    func testClassroomInlinePeriodsAndClear() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+        app.buttons["空闲教室"].tap()
+        let period1 = app.buttons["classroom.period.1"]
+        let period3 = app.buttons["classroom.period.3"]
+        let period13 = app.buttons["classroom.period.13"]
+        XCTAssertTrue(period1.waitForExistence(timeout: 10))
+        XCTAssertTrue(period1.isSelected)
+        XCTAssertTrue(app.switches["仅看空闲"].exists)
+        if !period13.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        period13.tap()
+        XCTAssertTrue(period13.isSelected)
+        period1.press(forDuration: 0.12, thenDragTo: period3)
+        XCTAssertFalse(period1.isSelected)
+        XCTAssertFalse(period3.isSelected)
+        app.buttons["清空"].tap()
+        XCTAssertFalse(period13.isSelected)
+        XCTAssertTrue(app.buttons["全部"].exists)
+    }
+
+    func testPowerShowsBothLocalMeters() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+        app.buttons["校园生活"].tap()
+        let power = app.buttons["宿舍电量"]
+        XCTAssertTrue(power.waitForExistence(timeout: 10))
+        power.tap()
+        let room = app.buttons["power.meter.room"]
+        let air = app.buttons["power.meter.airConditioner"]
+        XCTAssertTrue(room.waitForExistence(timeout: 10))
+        XCTAssertTrue(air.exists)
+        air.tap()
+        XCTAssertTrue(air.isSelected)
+        XCTAssertFalse(room.isSelected)
+    }
+
     func testImportedTimetableSurvivesRejectedReplacementAndRelaunch() throws {
         let fixture = try TimetableFixture()
         let app = XCUIApplication()
