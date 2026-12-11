@@ -166,7 +166,7 @@ struct CampusRootView: View {
     let todoWidgetBridge: TodoWidgetBridge
 
     private var widgetSyncTrigger: String {
-        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
     private var cardWidgetSyncTrigger: String {
@@ -449,6 +449,7 @@ struct CampusRootView: View {
             timetable: timetable,
             imported: imported,
             account: schoolAccount,
+            planner: planner,
             showImported: showImported,
             palette: appearance.palette,
             now: now,

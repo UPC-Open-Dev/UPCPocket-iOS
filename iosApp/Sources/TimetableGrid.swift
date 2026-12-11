@@ -1,19 +1,14 @@
 import SwiftUI
 
 enum CoursePalette {
-    static let colorCount = 8
+    static let colorCount = WidgetCoursePalette.count
 
     static func index(for name: String) -> Int {
-        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
-        var hash: UInt32 = 2_166_136_261
-        for byte in key.utf8 {
-            hash = (hash ^ UInt32(byte)) &* 16_777_619
-        }
-        return Int(hash % UInt32(colorCount))
+        WidgetCoursePalette.paletteIndex(for: name)
     }
 
     static func color(for course: CourseMeeting, palette: AppearancePalette) -> Color {
-        palette.colors[index(for: course.name)]
+        WidgetCoursePalette.tile(for: index(for: course.name), paletteRawValue: palette.rawValue, dark: false).fill.color
     }
 }
 

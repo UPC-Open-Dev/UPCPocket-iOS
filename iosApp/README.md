@@ -85,6 +85,8 @@ iOS 版包含独立 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.wid
 - **宿舍电量**：支持桌面小/中号与锁屏矩形/行内组件，独立展示楼栋与房号、剩余度数（< 20 kWh 提示偏低）、数据来源（校方查询/手工记录）与更新时间。
 - **待办清单**：支持桌面小/中/大号与锁屏矩形组件，按 `LocalPlanner` 的日期/重要度/手动排序展示未完成待办、逾期/截止时间与 `+` 快捷新建。
 
+三个桌面课表组件会同时显示本机日程和带截止时间的未完成待办。今天无课或课程结束时，今日组件优先显示首条个人安排。「本周课表」顶栏可在已缓存的前后两周间切换，周日按上海时间回到本周。所有本周课表实例共享周偏移。海洋、暖色和经典配色各含 20 色。
+
 在「设置 → 桌面与锁屏小组件」可查看系统添加步骤、支持尺寸和 App Group 快照状态。「立即同步」使用已有的本机数据重写快照并请求系统刷新。 [iOS 小组件契约](../docs/ios-integration.md#桌面与锁屏小组件)
 
 主 App 在启动、前后台切换以及相关数据变化时，将只读快照分别写入 App Group 容器（`group.com.upcpocket.ios`，或按 `UPCPocketAppGroupIdentifier` / 主包 Bundle ID 推导）中的 `Library/Application Support/UPCPocketWidget/` 目录（`timetable-widget-v1.json`、`card-balance-widget-v1.json`、`power-widget-v1.json`、`todo-widget-v1.json`）；无 App Group 授权侧载或改用其他 Bundle ID 时会跳过容器写入并保留缺省引导提示。点按组件通过 `upcpocket://timetable?day=YYYY-MM-DD`、`upcpocket://card`、`upcpocket://power`、`upcpocket://todo`（支持 `?action=create` 与 `?id=<UUID>`）或 `upcpocket://account` 拉起主应用对应页面。换号、改密或删除保存账号时会同步清除校园课表和校园卡余额组件快照。 [课表组件桥接](Sources/TimetableWidgetBridge.swift) · [校园数据组件桥接](Sources/CompanionWidgetBridges.swift) · [Widget 扩展入口](Widgets/UPCPocketWidgets.swift)

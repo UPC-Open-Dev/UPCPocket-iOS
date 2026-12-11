@@ -1,13 +1,16 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
 struct TimetableWidgetEntry: TimelineEntry {
     let date: Date
     let payload: TimetableWidgetPayload?
+    var weekOffset = 0
 }
 
 struct TimetableWidgetTimelineProvider: TimelineProvider {
     private let store = TimetableWidgetStore()
+    var loadsWeekOffset = false
 
     func placeholder(in context: Context) -> TimetableWidgetEntry {
         TimetableWidgetEntry(date: .now, payload: Self.placeholderPayload(now: .now))
@@ -16,14 +19,18 @@ struct TimetableWidgetTimelineProvider: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (TimetableWidgetEntry) -> Void) {
         let now = Date.now
         let payload = store.load() ?? (context.isPreview ? Self.placeholderPayload(now: now) : nil)
-        completion(TimetableWidgetEntry(date: now, payload: payload))
+        let offset = loadsWeekOffset && !context.isPreview ? TimetableWeekOffsetStore().load()?.offset(on: WidgetCampusClock.day(now)) : nil
+        completion(TimetableWidgetEntry(date: now, payload: payload, weekOffset: offset ?? 0))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TimetableWidgetEntry>) -> Void) {
         let now = Date.now
         let payload = store.load()
         let schedule = TimetableWidgetTimeline.entryDates(for: payload, from: now)
-        let entries = schedule.entries.map { TimetableWidgetEntry(date: $0, payload: payload) }
+        let selection = loadsWeekOffset ? TimetableWeekOffsetStore().load() : nil
+        let entries = schedule.entries.map {
+            TimetableWidgetEntry(date: $0, payload: payload, weekOffset: selection?.offset(on: WidgetCampusClock.day($0)) ?? 0)
+        }
         completion(Timeline(entries: entries, policy: .after(schedule.reloadAfter)))
     }
 
@@ -110,7 +117,7 @@ struct TodayTimetableWidget: Widget {
             TodayTimetableWidgetView(entry: entry)
         }
         .configurationDisplayName(PocketWidget.today.title)
-        .description("显示今天正在上、即将开始或刚结束的课程与后续安排。")
+        .description("显示今日课程与本机日程、待办。")
         .supportedFamilies(PocketWidget.today.families)
     }
 }
@@ -121,18 +128,18 @@ struct TodayTomorrowTimetableWidget: Widget {
             TodayTomorrowWidgetView(entry: entry)
         }
         .configurationDisplayName(PocketWidget.todayTomorrow.title)
-        .description("同屏对比今天与明天的课程节次和名称。")
+        .description("同屏显示今明两天的课程、日程与待办。")
         .supportedFamilies(PocketWidget.todayTomorrow.families)
     }
 }
 
 struct WeekTimetableWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: TimetableWidgetKind.week, provider: TimetableWidgetTimelineProvider()) { entry in
+        StaticConfiguration(kind: TimetableWidgetKind.week, provider: TimetableWidgetTimelineProvider(loadsWeekOffset: true)) { entry in
             WeekTimetableWidgetView(entry: entry)
         }
         .configurationDisplayName(PocketWidget.week.title)
-        .description("查看周日至周六本周七天课程概览。")
+        .description("查看七天的课程、日程与待办，可切换前后两周。")
         .supportedFamilies(PocketWidget.week.families)
     }
 }
@@ -142,7 +149,8 @@ private struct TodayTimetableWidgetView: View {
     let entry: TimetableWidgetEntry
 
     var body: some View {
-        let model = TodayTimetablePresentation.build(from: entry.payload, now: entry.date)
+        let desktop = family != .accessoryInline && family != .accessoryRectangular
+        let model = TodayTimetablePresentation.build(from: entry.payload, now: entry.date, includeAgenda: desktop)
         content(model)
             .privacySensitive()
             .widgetURL(model.deepLinkURL)
@@ -172,6 +180,8 @@ private struct TodayTimetableWidgetView: View {
             Label("\(course.startsAt ?? course.compactPeriodLabel) \(course.name)", systemImage: "calendar")
         case .unknownTime(let course):
             Label("\(course.compactPeriodLabel) \(course.name)", systemImage: "calendar")
+        case .agenda:
+            Label("今日有本机安排", systemImage: "calendar")
         case .ended:
             Label("今日课程已结束", systemImage: "checkmark.circle")
         case .empty:
@@ -221,6 +231,8 @@ private struct TodayTimetableWidgetView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+            case .agenda:
+                Text("今日有本机安排").font(.headline)
             case .ended(let last):
                 Text("今日已结束")
                     .font(.caption2.weight(.semibold))
@@ -255,6 +267,9 @@ private struct TodayTimetableWidgetView: View {
             todayHeader(model, compact: true)
             Spacer(minLength: 2)
             mainCourseBlock(model)
+            if let item = model.sideAgenda.first {
+                WidgetAgendaLine(item: item, date: entry.date)
+            }
             Spacer(minLength: 2)
             todayFooter(model, compact: true)
         }
@@ -271,36 +286,18 @@ private struct TodayTimetableWidgetView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-                if !model.sideCourses.isEmpty {
+                let sideItems = TimetableWidgetItem.visible(courses: model.sideCourses, agenda: model.sideAgenda, limit: 3)
+                if !sideItems.isEmpty {
                     Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(model.sideHeader)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.sideAgenda.isEmpty ? model.sideHeader : "今日安排")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        ForEach(model.sideCourses.prefix(3)) { course in
-                            HStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(WidgetCoursePalette.color(for: course.colorIndex, paletteRawValue: model.paletteRawValue))
-                                    .frame(width: 3, height: 24)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(course.name)
-                                        .font(.caption.weight(.semibold))
-                                        .lineLimit(1)
-                                    Text([course.startsAt ?? course.compactPeriodLabel, nonEmpty(course.location)].compactMap { $0 }.joined(separator: " · "))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
+                        ForEach(sideItems) { item in
+                            TimetableWidgetItemLine(item: item, palette: model.paletteRawValue, date: entry.date)
                         }
-                        if model.sideCourses.count > 3 {
-                            Text("还有 \(model.sideCourses.count - 3) 节")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
             }
             todayFooter(model, compact: false)
@@ -342,6 +339,8 @@ private struct TodayTimetableWidgetView: View {
             Text("待定")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
+        case .agenda:
+            Text("本机安排").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
         case .ended:
             Text("已结束")
                 .font(.caption2.weight(.medium))
@@ -365,21 +364,16 @@ private struct TodayTimetableWidgetView: View {
                 HStack(spacing: 4) {
                     Text(course.timeLabel ?? course.periodLabel)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
                     Text("·")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                     if endDate > entry.date {
                         Text("剩 \(remaining) 分")
                             .font(.caption.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Color.accentColor)
-                            .widgetAccentable()
                     }
                 }
                 if let loc = nonEmpty(course.location) {
                     Text(loc)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
@@ -387,11 +381,9 @@ private struct TodayTimetableWidgetView: View {
             courseHeadline(course, paletteRawValue: model.paletteRawValue) {
                 Text(course.timeLabel ?? course.periodLabel)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
                 if let loc = nonEmpty(course.location) {
                     Text(loc)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
@@ -399,19 +391,23 @@ private struct TodayTimetableWidgetView: View {
             courseHeadline(course, paletteRawValue: model.paletteRawValue) {
                 Text(course.periodLabel)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
                 if let loc = nonEmpty(course.location) {
                     Text(loc)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+            }
+        case .agenda(let item):
+            VStack(alignment: .leading, spacing: 3) {
+                Label(item.label(at: entry.date), systemImage: item.isTodo ? "checklist" : "calendar")
+                    .font(.caption.weight(.semibold))
+                Text(item.title).font(.headline).lineLimit(2)
+                Text(item.timeLabel).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
             }
         case .ended(let last):
             courseHeadline(last, paletteRawValue: model.paletteRawValue) {
                 Text("今日课程已结束 · \(last.timeLabel ?? last.periodLabel)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
         case .empty:
@@ -441,11 +437,7 @@ private struct TodayTimetableWidgetView: View {
         paletteRawValue: String,
         @ViewBuilder meta: () -> Meta
     ) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            RoundedRectangle(cornerRadius: 2.5)
-                .fill(WidgetCoursePalette.color(for: course.colorIndex, paletteRawValue: paletteRawValue))
-                .frame(width: 4)
-                .frame(maxHeight: 54)
+        WidgetCourseTile(index: course.colorIndex, palette: paletteRawValue) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(course.name)
                     .font(.headline.weight(.bold))
@@ -534,39 +526,17 @@ private struct TodayTomorrowWidgetView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            switch column.state {
-            case .courses:
-                ForEach(column.courses.prefix(maxLines)) { course in
-                    HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(WidgetCoursePalette.color(for: course.colorIndex, paletteRawValue: paletteRawValue))
-                            .frame(width: 2.5, height: 14)
-                        Text(course.compactPeriodLabel)
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                        Text(course.name)
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                    }
+            let items = TimetableWidgetItem.visible(courses: column.courses, agenda: column.agenda, limit: maxLines)
+            if items.isEmpty {
+                TimetableDayStatusLabel(state: column.state)
+            } else {
+                ForEach(items) { item in
+                    TimetableWidgetItemLine(item: item, palette: paletteRawValue, date: entry.date)
                 }
-                if column.courses.count > maxLines {
-                    Text("+\(column.courses.count - maxLines) 节")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                let hidden = column.courses.count + column.agenda.count - items.count
+                if hidden > 0 {
+                    Text("+\(hidden)").font(.caption2).foregroundStyle(.secondary)
                 }
-            case .empty:
-                Text("无课")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            case .unsynced:
-                Text("未同步")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            case .outsideTerm:
-                Text("非教学周")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 0)
         }
@@ -579,7 +549,7 @@ private struct WeekTimetableWidgetView: View {
     let entry: TimetableWidgetEntry
 
     var body: some View {
-        let model = WeekTimetablePresentation.build(from: entry.payload, now: entry.date)
+        let model = WeekTimetablePresentation.build(from: entry.payload, now: entry.date, offset: entry.weekOffset)
         content(model)
             .privacySensitive()
             .widgetURL(model.deepLinkURL)
@@ -588,9 +558,9 @@ private struct WeekTimetableWidgetView: View {
 
     @ViewBuilder
     private func content(_ model: WeekTimetablePresentation) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text("本周课表")
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Text(model.offset == 0 ? "本周课表" : "课表")
                     .font(.subheadline.weight(.bold))
                 if let weekNumber = model.weekNumber {
                     Text("第\(weekNumber)周")
@@ -598,14 +568,19 @@ private struct WeekTimetableWidgetView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if model.source == .imported {
-                    Text("导入")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
                 Text(model.rangeLabel)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if entry.payload != nil {
+                    weekButton(.previous, icon: "chevron.left", title: "上一周")
+                        .disabled(model.offset == -2)
+                    if model.offset != 0 {
+                        weekButton(.reset, icon: "arrow.uturn.backward", title: "回到本周")
+                    }
+                    weekButton(.next, icon: "chevron.right", title: "下一周")
+                        .disabled(model.offset == 2)
+                }
             }
 
             switch model.state {
@@ -619,13 +594,13 @@ private struct WeekTimetableWidgetView: View {
             case .emptyWeek:
                 Spacer(minLength: 0)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("本周无课").font(.headline.weight(.bold))
-                    Text("已同步本周七天，均无排课安排。").font(.caption).foregroundStyle(.secondary)
+                    Text(model.offset == 0 ? "本周无课" : "该周无课").font(.headline.weight(.bold))
+                    Text("已同步七天，均无排课安排。").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             case .days(let rows):
                 let maxLinesPerDay = family == .systemExtraLarge ? 3 : 2
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 3) {
                     ForEach(rows) { row in
                         weekRowView(row, paletteRawValue: model.paletteRawValue, maxLines: maxLinesPerDay)
                         if row.id != rows.last?.id {
@@ -637,6 +612,17 @@ private struct WeekTimetableWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func weekButton(_ shift: TimetableWeekShift, icon: String, title: String) -> some View {
+        Button(intent: TimetableWeekShiftIntent(shift)) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.semibold))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private func weekRowView(
@@ -659,45 +645,102 @@ private struct WeekTimetableWidgetView: View {
             }
             .frame(width: 36, alignment: .leading)
 
-            VStack(alignment: .leading, spacing: 2) {
-                switch row.state {
-                case .courses:
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(row.courses.prefix(maxLines)) { course in
-                                HStack(spacing: 4) {
-                                    RoundedRectangle(cornerRadius: 1)
-                                        .fill(WidgetCoursePalette.color(for: course.colorIndex, paletteRawValue: paletteRawValue))
-                                        .frame(width: 2.5, height: 11)
-                                    Text("\(course.compactPeriodLabel) \(course.name)")
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
-                        Spacer(minLength: 0)
-                        if row.courses.count > maxLines {
-                            Text("+\(row.courses.count - maxLines)")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
-                        }
+            let items = TimetableWidgetItem.visible(courses: row.courses, agenda: row.agenda, limit: maxLines)
+            if items.isEmpty {
+                TimetableDayStatusLabel(state: row.state)
+                Spacer(minLength: 0)
+            } else {
+                HStack(spacing: 4) {
+                    ForEach(items) { item in
+                        TimetableWidgetItemLine(item: item, palette: paletteRawValue, date: entry.date)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                case .empty:
-                    Text("无课")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                case .unsynced:
-                    Text("未同步")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                case .outsideTerm:
-                    Text("非教学周")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                    let hidden = row.courses.count + row.agenda.count - items.count
+                    if hidden > 0 {
+                        Text("+\(hidden)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct WidgetCourseTile<Content: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let index: Int
+    let palette: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let tile = WidgetCoursePalette.tile(for: index, paletteRawValue: palette, dark: scheme == .dark)
+        // Accented and vibrant modes supply their own foreground and background treatment.
+        let fullColor = renderingMode == .fullColor
+        content
+            .foregroundStyle(fullColor ? tile.text.color : Color.primary)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(fullColor ? tile.fill.color : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+            .overlay {
+                if !fullColor {
+                    RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.30))
+                }
+            }
+    }
+}
+
+private struct WidgetAgendaLine: View {
+    let item: TimetableWidgetAgendaItem
+    let date: Date
+
+    var body: some View {
+        let icon = item.isOverdue(at: date) ? "exclamationmark.circle" : (item.isTodo ? "checklist" : "calendar")
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .accessibilityHidden(true)
+            Text(item.timeLabel).monospacedDigit().fixedSize()
+            Text(item.title).fontWeight(.medium).lineLimit(1)
+        }
+        .font(.caption2)
+        .foregroundStyle(.primary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.label(at: date))，\(item.timeLabel)，\(item.title)")
+    }
+}
+
+private struct TimetableWidgetItemLine: View {
+    let item: TimetableWidgetItem
+    let palette: String
+    let date: Date
+
+    var body: some View {
+        switch item {
+        case .course(let course):
+            WidgetCourseTile(index: course.colorIndex, palette: palette) {
+                HStack(spacing: 4) {
+                    Text(course.compactPeriodLabel).monospacedDigit().fixedSize()
+                    Text(course.name).fontWeight(.semibold).lineLimit(1)
+                }
+                .font(.caption2)
+            }
+        case .agenda(let item):
+            WidgetAgendaLine(item: item, date: date)
+        }
+    }
+}
+
+private struct TimetableDayStatusLabel: View {
+    let state: TimetableWidgetDayState
+
+    var body: some View {
+        let text = switch state {
+        case .courses, .empty: "无课"
+        case .unsynced: "未同步"
+        case .outsideTerm: "非教学周"
+        }
+        Text(text).font(.caption2).foregroundStyle(.secondary)
     }
 }
 

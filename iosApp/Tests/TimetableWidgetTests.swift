@@ -182,23 +182,57 @@ final class TimetableWidgetTests: XCTestCase {
         let account = SchoolAccountModel(vault: vault)
         account.restore()
 
-        await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        let planner = LocalPlanner(defaults: defaults)
+        let knownDue = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 540))
+        let earlier = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 450))
+        let dueID = try XCTUnwrap(planner.saveItem(title: "交报告", scheduledAt: earlier, todo: PlannerTodoDetails(dueAt: knownDue)))
+        _ = planner.saveItem(title: "组会", scheduledAt: earlier)
+        let completed = try XCTUnwrap(planner.saveItem(title: "已完成", scheduledAt: nil, todo: PlannerTodoDetails(dueAt: knownDue)))
+        _ = planner.toggleItem(completed)
+        _ = planner.saveItem(title: "无截止日期", scheduledAt: nil, todo: PlannerTodoDetails())
+        let futureDue = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-19", minute: 0))
+        _ = planner.saveItem(title: "两周后", scheduledAt: nil, todo: PlannerTodoDetails(dueAt: futureDue))
+
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(samplePayload())) as? [String: Any])
+        legacy["schemaVersion"] = 2
+        legacy["days"] = try XCTUnwrap(legacy["days"] as? [[String: Any]]).map { entry in
+            var day = entry
+            day.removeValue(forKey: "agenda")
+            return day
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: legacy).write(to: widgetFile)
+        XCTAssertNil(store.load())
+
+        await bridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .ocean, now: now)
         XCTAssertEqual(reloadCount, 1)
         let savedCampus = try XCTUnwrap(store.load())
         XCTAssertEqual(savedCampus.source, .campus)
+        XCTAssertEqual(savedCampus.schemaVersion, 3)
+        XCTAssertEqual(savedCampus.days.count, 35)
+        XCTAssertEqual(savedCampus.days.first?.day, "2026-08-16")
+        XCTAssertEqual(savedCampus.days.last?.day, "2026-09-19")
+        let local = try XCTUnwrap(savedCampus.days.first { $0.day == "2026-09-01" }?.agenda)
+        XCTAssertEqual(local.map(\.title), ["组会", "交报告"])
+        XCTAssertEqual(local.map(\.timeLabel), ["07:30", "09:00"])
+        XCTAssertEqual(local.filter { $0.id == dueID }.count, 1)
+        XCTAssertEqual(savedCampus.days.last?.agenda.map(\.title), ["两周后"])
+        XCTAssertEqual(local.last?.isOverdue(at: now), false)
+        XCTAssertEqual(local.last?.isOverdue(at: knownDue.addingTimeInterval(1)), true)
         XCTAssertEqual(savedCampus.paletteRawValue, "ocean")
         XCTAssertEqual(savedCampus.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "电路原理")
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(savedCampus), as: UTF8.self).contains("teacher"))
 
         // Repeated identical sync skips reload
-        await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        await bridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .ocean, now: now)
         XCTAssertEqual(reloadCount, 1)
 
         // Switching to imported uses imported courses
-        await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: true, palette: .classic, now: now)
+        await bridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: true, palette: .classic, now: now)
         XCTAssertEqual(reloadCount, 2)
         let savedImported = try XCTUnwrap(store.load())
         XCTAssertEqual(savedImported.source, .imported)
+        XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.agenda, local)
         XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "导入物理")
 
         // An imported snapshot remains available while that source is selected.
@@ -212,6 +246,7 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(reloadCount, 3)
         XCTAssertEqual(store.load()?.status, .noAccount)
         XCTAssertEqual(store.load()?.days, [])
+        XCTAssertEqual(planner.allItems.count, 5)
     }
 
     func testBridgeDiscardsStaleAsyncSyncAfterAccountClearAndRetriesAfterSaveFailure() async throws {
@@ -242,6 +277,8 @@ final class TimetableWidgetTests: XCTestCase {
         let store = TimetableWidgetStore(fileURL: widgetFile)
         let bridge = TimetableWidgetBridge(store: store) { reloadCount += 1 }
 
+        let planner = LocalPlanner(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+
         // Suspend an in-flight sync inside buildPayload while account change clears widget snapshot.
         let entered = AsyncStream<Void>.makeStream()
         let release = AsyncStream<Void>.makeStream()
@@ -255,7 +292,7 @@ final class TimetableWidgetTests: XCTestCase {
         }
 
         let syncTask = Task {
-            await bridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+            await bridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .ocean, now: now)
         }
         for await _ in entered.stream {}
 
@@ -278,12 +315,12 @@ final class TimetableWidgetTests: XCTestCase {
         let retryBridge = TimetableWidgetBridge(store: failingStore) { lockedReloads += 1 }
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: roDir.path)
 
-        await retryBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        await retryBridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .ocean, now: now)
         XCTAssertEqual(lockedReloads, 0)
         XCTAssertNil(failingStore.load())
 
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: roDir.path)
-        await retryBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .ocean, now: now)
+        await retryBridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .ocean, now: now)
         XCTAssertEqual(lockedReloads, 1)
         XCTAssertNotNil(failingStore.load())
 
@@ -302,12 +339,95 @@ final class TimetableWidgetTests: XCTestCase {
         }
 
         // Subsequent sync skips while clear remains blocked, then recovers once writable.
-        await pendingBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .classic, now: now)
+        await pendingBridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .classic, now: now)
         XCTAssertTrue(pendingBridge.cleanupPending)
 
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: roDir.path)
-        await pendingBridge.sync(timetable: timetable, imported: imported, account: account, showImported: false, palette: .classic, now: now)
+        await pendingBridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .classic, now: now)
         XCTAssertFalse(pendingBridge.cleanupPending)
+    }
+
+    func testAgendaPresentationWithActiveEndedAndUnavailableCourses() throws {
+        let day = "2026-09-02"
+        let beforeClass = try XCTUnwrap(WidgetCampusClock.date(on: day, minute: 570))
+        let afterClass = try XCTUnwrap(WidgetCampusClock.date(on: day, minute: 720))
+        let due = try XCTUnwrap(WidgetCampusClock.date(on: day, minute: 600))
+        let todo = TimetableWidgetAgendaItem(id: UUID(), title: "交作业", timeLabel: "10:00", startMinute: 600,
+                                            isAllDay: false, isTodo: true, dueAtEpochMillis: Int64(due.timeIntervalSince1970 * 1000))
+        let courseDay = try XCTUnwrap(samplePayload().days.first { $0.day == day })
+        var dated = courseDay
+        dated.agenda = [todo]
+        let earlierDay = TimetableWidgetDay(day: "2026-09-01", weekNumber: 1, state: .empty, fetchedAtEpochMillis: nil, courses: [], agenda: [todo])
+        let payload = TimetableWidgetPayload(schemaVersion: 3, source: .imported, status: .ready,
+                                             generatedAtEpochMillis: 0, paletteRawValue: "classic", days: [earlierDay, dated])
+        let upcoming = TodayTimetablePresentation.build(from: payload, now: beforeClass)
+        guard case .upcoming = upcoming.mode else { return XCTFail("Expected the upcoming class") }
+        XCTAssertEqual(upcoming.sideAgenda, [todo])
+        XCTAssertEqual(TodayTimetablePresentation.build(from: payload, now: afterClass).mode, .agenda(todo))
+        let emptyTime = try XCTUnwrap(WidgetCampusClock.date(on: earlierDay.day, minute: 660))
+        XCTAssertEqual(TodayTimetablePresentation.build(from: payload, now: emptyTime).mode, .agenda(todo))
+        guard case .ended = TodayTimetablePresentation.build(from: payload, now: afterClass, includeAgenda: false).mode else {
+            return XCTFail("Expected the course-only accessory presentation")
+        }
+        guard case .ready(let today, let tomorrow) = TodayTomorrowPresentation.build(from: payload, now: emptyTime).state else {
+            return XCTFail("Expected agendas for both days")
+        }
+        XCTAssertEqual(today.agenda, [todo])
+        XCTAssertEqual(tomorrow.courses, courseDay.courses)
+        XCTAssertEqual(tomorrow.agenda, [todo])
+        let mixed = TimetableWidgetItem.visible(courses: samplePayload().days.first { $0.day == "2026-09-01" }?.courses ?? [], agenda: [todo], limit: 2)
+        XCTAssertEqual(mixed.count, 2)
+        XCTAssertTrue(mixed.contains { $0.id == "agenda-\(todo.id)" })
+        let hiddenCourses = TimetableWidgetPayload(schemaVersion: 3, source: .campus, status: .cleanupRequired,
+                                                   generatedAtEpochMillis: 0, paletteRawValue: "classic", days: [dated])
+        let shiftedNow = try XCTUnwrap(WidgetCampusClock.date("2026-09-09"))
+        let week = WeekTimetablePresentation.build(from: hiddenCourses, now: shiftedNow, offset: -1)
+        guard case .days(let rows) = week.state else { return XCTFail("Expected local agenda while clearing school courses") }
+        XCTAssertEqual(week.deepLinkURL, TimetableWidgetDeepLink.timetableURL(day: "2026-08-30"))
+        XCTAssertEqual(rows.flatMap(\.courses), [])
+        XCTAssertEqual(rows.flatMap(\.agenda), [todo])
+        XCTAssertTrue(TimetableWidgetTimeline.entryDates(for: payload, from: beforeClass).entries.contains(due.addingTimeInterval(1)))
+    }
+
+    func testWeekOffsetActionsClampPersistAndResetOnShanghaiSunday() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("week.json")
+        let weekStore = TimetableWeekOffsetStore(fileURL: url)
+        let saturday = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-05", minute: 1439))
+        let sunday = saturday.addingTimeInterval(60)
+        XCTAssertNil(weekStore.load())
+        for _ in 0..<3 {
+            let tap = TimetableWeekShiftIntent(.next)
+            XCTAssertTrue(weekStore.apply(tap.shift, now: saturday))
+        }
+        let saved = try XCTUnwrap(TimetableWeekOffsetStore(fileURL: url).load())
+        XCTAssertEqual(saved.anchorWeekStart, "2026-08-30")
+        XCTAssertEqual(saved.offset(on: WidgetCampusClock.day(saturday)), 2)
+        XCTAssertEqual(saved.offset(on: WidgetCampusClock.day(sunday)), 0)
+        for _ in 0..<3 {
+            XCTAssertTrue(weekStore.apply(TimetableWeekShiftIntent(.previous).shift, now: sunday))
+        }
+        XCTAssertEqual(weekStore.load()?.anchorWeekStart, "2026-09-06")
+        XCTAssertEqual(weekStore.load()?.offset, -2)
+        XCTAssertTrue(weekStore.apply(TimetableWeekShiftIntent(.reset).shift, now: sunday))
+        XCTAssertEqual(weekStore.load()?.offset, 0)
+    }
+
+    func testCoursePaletteMatchesAndroidHashAndMaintainsContrast() {
+        XCTAssertEqual(CoursePalette.colorCount, 20)
+        XCTAssertEqual(CoursePalette.index(for: "高等数学"), 5)
+        XCTAssertEqual(WidgetCoursePalette.paletteIndex(for: "高等数学"), CoursePalette.index(for: "高等数学"))
+        XCTAssertEqual(CoursePalette.index(for: "Café"), CoursePalette.index(for: "  Café "))
+        for palette in AppearancePalette.allCases {
+            for dark in [false, true] {
+                let tiles = (0..<20).map { WidgetCoursePalette.tile(for: $0, paletteRawValue: palette.rawValue, dark: dark) }
+                XCTAssertEqual(tiles.filter { tile in tiles.filter { $0.fill == tile.fill }.count == 1 }.count, 20)
+                for tile in tiles { XCTAssertGreaterThanOrEqual(tile.fill.contrast(with: tile.text), 4.5) }
+            }
+        }
+        XCTAssertEqual(WidgetCoursePalette.tile(for: 0, paletteRawValue: "classic", dark: false).fill, .init(0x8DD3C7))
+        XCTAssertEqual(WidgetCoursePalette.tile(for: 0, paletteRawValue: "classic", dark: true).fill, .init(0x285E55))
     }
 
     private func samplePayload() -> TimetableWidgetPayload {
