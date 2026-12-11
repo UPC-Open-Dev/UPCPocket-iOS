@@ -27,7 +27,7 @@ class CampusDirectoryTest {
     @Test fun rejectsInvalidAndUnsafeData() {
         assertNull(CampusDirectory.parse("not json"))
         assertNull(CampusDirectory.parse(raw.replace("https://jwc.upc.edu.cn/list.htm", "http://jwc.upc.edu.cn/")))
-        assertNull(CampusDirectory.parse(raw.replace("0532-86981600", "13800000000")))
+        assertNull(CampusDirectory.parse(raw.replace("0532-86981600", "12800000000")))
         assertNull(CampusDirectory.parse("""{"offices":[{"id":"empty","unit":"学院","name":"办公室","campus":"tdw","sources":["https://upol.upc.edu.cn/"]}]}"""))
     }
     @Test fun acceptsSchoolWideAndHotlineAndDutiedOfficesWithoutPhones() {
@@ -42,6 +42,21 @@ class CampusDirectoryTest {
         assertEquals(listOf("all1", "hot1", "duty1"), directory.search("all", "").map { it.id })
         assertEquals(listOf("hot1"), directory.search("tdw", "400-640-1953 培训").map { it.id })
         assertEquals(listOf("duty1"), directory.search("tdw", "普通话测试").map { it.id })
+    }
+
+    @Test fun loadsDongyingAndPreservesOfficialDirectoryFields() {
+        val updated = """{"units":[{"id":"logistics","name":"后勤","introduction":"报修指南","aliases":["后勤保障"]}],
+            "offices":[{"id":"dy1","unitId":"logistics","name":"维修","campus":"dy","region":"东营科教园区",
+            "consultations":["供暖"],"email":"test@upc.edu.cn","phones":[{"number":"0546-8392644"},{"number":"18562521585"}],
+            "sources":["https://hqc.upc.edu.cn/"]}]}"""
+        val directory = CampusDirectory.parse(updated)!!
+        val office = directory.search("dy", "后勤保障 供暖 东营").single()
+        assertEquals("后勤", office.unit)
+        assertEquals("test@upc.edu.cn", office.email)
+        assertEquals("报修指南", directory.unitsForCampus("dy").single().introduction)
+        assertEquals(emptyList(), directory.search("tdw", ""))
+        assertNull(CampusDirectory.parse(updated.replace("0546-8392644", "0546-839264")))
+        assertNull(CampusDirectory.parse(updated.replace("https://hqc.upc.edu.cn/", "https://hqc.upc.edu.cn.invalid/")))
     }
 
     @Test fun parsesOptionalMapTargetAndRejectsMalformedTargets() {

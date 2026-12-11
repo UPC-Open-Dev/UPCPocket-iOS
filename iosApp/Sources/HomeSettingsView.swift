@@ -280,6 +280,7 @@ struct HomeAnniversarySettingsView: View {
     @State private var title = ""
     @State private var selectedDate = Date()
     @State private var mode: HomeAnniversaryMode = .countDown
+    @State private var textSize: HomeAnniversaryTextSize = .standard
     @State private var visible = false
 
     private var trimmedTitle: String {
@@ -291,7 +292,8 @@ struct HomeAnniversarySettingsView: View {
             title: trimmedTitle,
             day: CampusClock.day(selectedDate),
             mode: mode,
-            visible: visible
+            visible: visible,
+            textSize: textSize
         )
     }
 
@@ -314,16 +316,7 @@ struct HomeAnniversarySettingsView: View {
                     PocketCard {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("首页展示预览").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                            HStack {
-                                Text(previewLine.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Spacer()
-                                Text(previewLine.countText)
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(appearance.resolvedAccentColor.opacity(0.16), in: Capsule())
-                                    .foregroundStyle(appearance.resolvedAccentColor)
-                            }
+                            HomeAnniversaryBadge(line: previewLine, size: textSize)
                             if !visible {
                                 Text("当前未开启「显示在首页」，保存后暂不会在首页出现。")
                                     .font(.caption)
@@ -357,6 +350,10 @@ struct HomeAnniversarySettingsView: View {
                                 ForEach(HomeAnniversaryMode.allCases) { Text($0.label).tag($0) }
                             }
                             .pickerStyle(.segmented)
+                        }
+
+                        Picker("纪念日字号", selection: $textSize) {
+                            ForEach(HomeAnniversaryTextSize.allCases) { Text($0.label).tag($0) }
                         }
 
                         Toggle("显示在首页", isOn: $visible)
@@ -396,8 +393,28 @@ struct HomeAnniversarySettingsView: View {
                 selectedDate = date
             }
             mode = current.mode
+            textSize = current.textSize
             visible = current.visible
             initialized = true
         }
+    }
+}
+
+
+struct HomeAnniversaryBadge: View {
+    @Environment(\.appearance) private var appearance
+    let line: HomeAnniversaryLine
+    let size: HomeAnniversaryTextSize
+
+    var body: some View {
+        Text("\(line.title) · \(line.countText)")
+            .font(size.font.weight(.semibold).monospacedDigit())
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .foregroundStyle(.white)
+            .background(appearance.resolvedSelectionColor, in: Capsule())
+            .accessibilityElement(children: .combine)
     }
 }

@@ -7,6 +7,10 @@ struct CurriculumTarget: Codable, Equatable {
     let majorId: String
     let directionCode: String?
     let accountVersion: String?
+
+    func matches(_ entry: CurriculumCatalog.Entry) -> Bool {
+        cohort == entry.cohort && collegeId == entry.college.collegeId && majorId == entry.major.majorId
+    }
 }
 
 enum CurriculumTargetError: Error {
@@ -142,19 +146,19 @@ final class CurriculumTargetStore {
     }
 
     func clear() throws {
-        target = nil
-        storageIssue = nil
-        restoredAccountKey = nil
-        guard let fileURL else { return }
-        if FileManager.default.fileExists(atPath: fileURL.path) {
+        if let fileURL, FileManager.default.fileExists(atPath: fileURL.path) {
             do {
                 try FileManager.default.removeItem(at: fileURL)
             } catch {
                 if FileManager.default.fileExists(atPath: fileURL.path) {
+                    storageIssue = "培养方案目标清除失败，请重试。"
                     throw CurriculumTargetError.storage
                 }
             }
         }
+        target = nil
+        storageIssue = nil
+        restoredAccountKey = nil
         pendingClear = false
     }
 

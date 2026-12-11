@@ -153,12 +153,13 @@ enum AppearanceAccentHelper {
 }
 
 enum AppearanceAccent: String, CaseIterable, Identifiable {
-    case blue, teal, purple, rose, green, amber, graphite, custom
+    case blue, teal, purple, rose, green, amber, graphite, custom, upcBlue
     var id: Self { self }
 
     var title: String {
         switch self {
         case .blue: "海蓝"
+        case .upcBlue: "石油大学蓝"
         case .teal: "青绿"
         case .purple: "紫色"
         case .rose: "玫红"
@@ -169,6 +170,9 @@ enum AppearanceAccent: String, CaseIterable, Identifiable {
         }
     }
 
+    static let upcBlueSeed = "#133F62"
+    private static let upcBlueSelection = AppearanceAccentHelper.rawColor(hex: upcBlueSeed)
+    private static let upcBlueAdaptive = AppearanceAccentHelper.adaptiveAccentColor(hex: upcBlueSeed)
     private static let blueSelection = Color(uiColor: UIColor(red: 0.10, green: 0.36, blue: 0.58, alpha: 1))
     private static let tealSelection = Color(uiColor: UIColor(red: 0, green: 0.38, blue: 0.35, alpha: 1))
     private static let purpleSelection = Color(uiColor: UIColor(red: 0.37, green: 0.25, blue: 0.65, alpha: 1))
@@ -207,6 +211,7 @@ enum AppearanceAccent: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .blue: PocketStyle.accent
+        case .upcBlue: Self.upcBlueAdaptive
         case .teal: Self.tealAdaptive
         case .purple: Self.purpleAdaptive
         case .rose: Self.roseAdaptive
@@ -221,6 +226,7 @@ enum AppearanceAccent: String, CaseIterable, Identifiable {
     var selection: Color {
         switch self {
         case .blue: Self.blueSelection
+        case .upcBlue: Self.upcBlueSelection
         case .teal: Self.tealSelection
         case .purple: Self.purpleSelection
         case .rose: Self.roseSelection

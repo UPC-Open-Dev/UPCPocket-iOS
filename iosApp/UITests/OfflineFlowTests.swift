@@ -42,13 +42,104 @@ final class OfflineFlowTests: XCTestCase {
         let entry = app.buttons["校园通讯录"]
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         entry.tap()
-        let guzhenkou = app.buttons["古镇口"]
-        XCTAssertTrue(guzhenkou.waitForExistence(timeout: 10))
-        guzhenkou.tap()
+        let campus = app.buttons["directory.campusFilter"]
+        XCTAssertTrue(campus.waitForExistence(timeout: 10))
+        campus.tap()
+        app.buttons["东营科教园区"].tap()
+        XCTAssertTrue(app.buttons["后勤管理与保障处"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["学院"].exists)
+        campus.tap()
+        app.buttons["古镇口"].tap()
         XCTAssertTrue(app.buttons["学院"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["学生就业指导中心"].exists)
         app.buttons["学院"].tap()
         XCTAssertTrue(app.navigationBars["学院"].waitForExistence(timeout: 10))
+    }
+
+    func testNativeCalendarFromPinnedServiceAndPhaseSelection() {
+        let app = XCUIApplication()
+        app.launch()
+        let scroll = app.scrollViews.firstMatch
+        let calendar = app.buttons["校历"].firstMatch
+        for _ in 0..<5 where !calendar.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(calendar.isHittable)
+        calendar.tap()
+        XCTAssertTrue(app.navigationBars["校历"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["2026-2027 学年"].exists)
+        let phase = app.buttons["academicCalendar.phase"]
+        XCTAssertTrue(phase.exists)
+        phase.tap()
+        app.buttons["寒假"].tap()
+        let month = app.staticTexts["academicCalendar.month"]
+        XCTAssertEqual(month.label, "2027年1月")
+        XCTAssertTrue(app.staticTexts["寒假 · 寒1"].exists)
+        app.buttons["下个月"].tap()
+        XCTAssertEqual(month.label, "2027年2月")
+        app.navigationBars["校历"].buttons.firstMatch.tap()
+        let teachingWeek = app.buttons["home.teachingWeek"]
+        for _ in 0..<5 where !teachingWeek.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(teachingWeek.isHittable)
+        teachingWeek.tap()
+        XCTAssertTrue(app.navigationBars["校历"].waitForExistence(timeout: 10))
+    }
+
+    func testTargetDirectionFromBothPagesAndSharedClear() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+        app.buttons["学习与空间"].tap()
+        let curriculum = app.buttons["公开培养方案"]
+        XCTAssertTrue(curriculum.waitForExistence(timeout: 10))
+        curriculum.tap()
+        let cohort = app.buttons["curriculum.cohort"]
+        for _ in 0..<5 where !cohort.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(cohort.isHittable)
+        cohort.tap()
+        app.buttons["2023 级"].tap()
+        let search = app.textFields["搜索专业、代码或学院"]
+        search.tap()
+        search.typeText("080902")
+        let major = app.buttons.containing(.staticText, identifier: "软件工程").firstMatch
+        for _ in 0..<3 where !major.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(major.isHittable)
+        major.tap()
+        let direction = app.buttons["工业互联网软件开发"]
+        for _ in 0..<4 where !direction.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(direction.isHittable)
+        direction.tap()
+        let save = app.buttons["设为目标"]
+        for _ in 0..<3 where !save.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(save.isHittable)
+        save.tap()
+        app.navigationBars["软件工程"].buttons.firstMatch.tap()
+        let viewTarget = app.buttons["查看目标方案"]
+        for _ in 0..<5 where !viewTarget.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssertTrue(viewTarget.isHittable)
+        viewTarget.tap()
+        XCTAssertTrue(app.navigationBars["软件工程"].waitForExistence(timeout: 10))
+        for _ in 0..<3 where !direction.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(direction.isSelected)
+        app.navigationBars["软件工程"].buttons.firstMatch.tap()
+        let gradesLink = app.buttons["打开成绩页"]
+        for _ in 0..<5 where !gradesLink.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssertTrue(gradesLink.isHittable)
+        gradesLink.tap()
+        XCTAssertTrue(app.navigationBars["成绩与学分"].waitForExistence(timeout: 10))
+        for _ in 0..<8 where !viewTarget.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(viewTarget.isHittable)
+        viewTarget.tap()
+        XCTAssertTrue(app.navigationBars["软件工程"].waitForExistence(timeout: 10))
+        for _ in 0..<3 where !direction.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(direction.isSelected)
+        app.navigationBars["软件工程"].buttons.firstMatch.tap()
+        let clear = app.buttons["清除目标"]
+        for _ in 0..<8 where !clear.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(clear.isHittable)
+        clear.tap()
+        XCTAssertTrue(app.staticTexts["尚未设置培养方案目标"].waitForExistence(timeout: 10))
+        app.navigationBars["成绩与学分"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["公开培养方案"].waitForExistence(timeout: 10))
+        XCTAssertFalse(viewTarget.exists)
     }
 
     func testImportedTimetableSurvivesRejectedReplacementAndRelaunch() throws {

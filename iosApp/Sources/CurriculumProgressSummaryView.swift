@@ -8,7 +8,6 @@ struct CurriculumProgressSummaryView: View {
     let compactHeader: Bool
     let showSelectionButton: Bool
     let onOpenTargetSelection: (() -> Void)?
-    let onOpenMajorDetail: ((CurriculumCatalog.Entry) -> Void)?
     let onOpenGrades: (() -> Void)?
 
     @State private var loadedCatalog: CurriculumCatalog?
@@ -35,7 +34,6 @@ struct CurriculumProgressSummaryView: View {
         compactHeader: Bool = false,
         showSelectionButton: Bool = true,
         onOpenTargetSelection: (() -> Void)? = nil,
-        onOpenMajorDetail: ((CurriculumCatalog.Entry) -> Void)? = nil,
         onOpenGrades: (() -> Void)? = nil
     ) {
         self.targetStore = targetStore
@@ -44,7 +42,6 @@ struct CurriculumProgressSummaryView: View {
         self.compactHeader = compactHeader
         self.showSelectionButton = showSelectionButton
         self.onOpenTargetSelection = onOpenTargetSelection
-        self.onOpenMajorDetail = onOpenMajorDetail
         self.onOpenGrades = onOpenGrades
     }
 
@@ -68,10 +65,10 @@ struct CurriculumProgressSummaryView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if showSelectionButton, let onOpenTargetSelection {
+            if showSelectionButton {
                 ViewThatFits(in: .horizontal) {
-                    selectionButtons(onOpenTargetSelection: onOpenTargetSelection, vertical: false)
-                    selectionButtons(onOpenTargetSelection: onOpenTargetSelection, vertical: true)
+                    selectionButtons(vertical: false)
+                    selectionButtons(vertical: true)
                 }
             }
         }
@@ -80,19 +77,35 @@ struct CurriculumProgressSummaryView: View {
         }
     }
 
-    private func selectionButtons(onOpenTargetSelection: @escaping () -> Void, vertical: Bool) -> some View {
+    private func selectionButtons(vertical: Bool) -> some View {
         let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Button(targetStore.target == nil ? "选择培养方案目标" : "更换培养方案目标", action: onOpenTargetSelection)
-                .fixedSize(horizontal: !vertical, vertical: false)
-                .pocketSecondaryButton()
-            if let target = targetStore.target,
-               let activeCatalog,
-               let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId),
-               let onOpenMajorDetail {
-                Button("查看目标方案") { onOpenMajorDetail(entry) }
+            if let onOpenTargetSelection {
+                Button(targetStore.target == nil ? "选择培养方案目标" : "更换培养方案目标", action: onOpenTargetSelection)
                     .fixedSize(horizontal: !vertical, vertical: false)
                     .pocketSecondaryButton()
+            }
+            if let target = targetStore.target {
+                if let activeCatalog,
+                   let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId) {
+                    NavigationLink {
+                        CurriculumMajorView(
+                            catalog: activeCatalog,
+                            entry: entry,
+                            grades: gradesModel,
+                            curriculumTarget: targetStore,
+                            openGrades: onOpenGrades
+                        )
+                    } label: {
+                        Text("查看目标方案").fixedSize(horizontal: !vertical, vertical: false)
+                    }
+                    .pocketSecondaryButton()
+                }
+                Button("清除目标", role: .destructive) {
+                    try? targetStore.clear()
+                }
+                .fixedSize(horizontal: !vertical, vertical: false)
+                .pocketSecondaryButton(tint: .red)
             }
         }
     }
@@ -258,6 +271,7 @@ struct CurriculumProgressSummaryView: View {
         } else {
             do {
                 let loaded = try await CurriculumCatalog.loadAsync()
+                guard !Task.isCancelled else { return }
                 loadedCatalog = loaded
                 catalogLoadFailed = false
                 currentCatalog = loaded
@@ -277,12 +291,16 @@ struct CurriculumProgressSummaryView: View {
         }
         do {
             if let pair = try await currentCatalog.detailAsync(for: entry.major) {
+                let loadedElectives = try? await currentCatalog.electivesAsync(for: target.cohort)
+                guard !Task.isCancelled, targetStore.target == target else { return }
                 detail = pair.0
                 names = pair.1
-                electives = try? await currentCatalog.electivesAsync(for: target.cohort)
+                electives = loadedElectives
                 resolvedTargetKey = targetKey
             } else {
+                guard !Task.isCancelled, targetStore.target == target else { return }
                 detail = nil
+                detailFailed = true
                 resolvedTargetKey = targetKey
             }
         } catch {

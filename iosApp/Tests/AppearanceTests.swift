@@ -26,6 +26,22 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(restored.textSize, .larger)
     }
 
+    func testUPCBlueSeedAndExistingAccentKeys() {
+        let suite = "AppearanceAccentTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacyKeys = ["blue", "teal", "purple", "rose", "green", "amber", "graphite", "custom"]
+        for key in legacyKeys {
+            defaults.set(key, forKey: "appearance.accent")
+            XCTAssertEqual(AppearanceModel(defaults: defaults).accent.rawValue, key)
+        }
+        let model = AppearanceModel(defaults: defaults)
+        model.accent = .upcBlue
+        XCTAssertEqual(AppearanceModel(defaults: defaults).accent, .upcBlue)
+        XCTAssertEqual(AppearanceAccent.upcBlue.title, "石油大学蓝")
+        XCTAssertEqual(AppearanceAccent.upcBlueSeed, "#133F62")
+    }
+
     func testInvalidValuesFallBackSafely() {
         let suite = "AppearanceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

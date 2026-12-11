@@ -4,8 +4,8 @@ import XCTest
 final class CurriculumCatalogTests: XCTestCase {
     func testBundledCohortsAndAutomationPlan() throws {
         let catalog = try CurriculumCatalog.load()
-        XCTAssertEqual(Set(catalog.index.cohorts.map(\.id)), ["2024", "2025", "2026"])
-        for (cohort, count, electiveCount) in [("2024", 81, 316), ("2025", 80, 318), ("2026", 86, 297)] {
+        XCTAssertEqual(Set(catalog.index.cohorts.map(\.id)), ["2023", "2024", "2025", "2026"])
+        for (cohort, count, electiveCount) in [("2023", 69, 310), ("2024", 81, 316), ("2025", 80, 318), ("2026", 86, 297)] {
             let entries = catalog.entries.filter { $0.cohort == cohort }
             XCTAssertEqual(entries.count, count)
             XCTAssertEqual(catalog.index.cohorts.first { $0.id == cohort }?.colleges.count, 14)
@@ -16,6 +16,10 @@ final class CurriculumCatalogTests: XCTestCase {
                 XCTAssertEqual(detail.majorId, entry.major.id)
             }
         }
+        XCTAssertEqual(catalog.entries.count, 316)
+        let resourceRoot = try XCTUnwrap(Bundle.main.url(forResource: "CurriculumResources", withExtension: nil))
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: resourceRoot, includingPropertiesForKeys: nil))
+        XCTAssertEqual(files.compactMap { $0 as? URL }.filter { $0.pathExtension == "json" }.count, 118)
         XCTAssertFalse(catalog.search("计算机科学与技术", cohort: "2024", college: "computer").isEmpty)
         let newCohort = try XCTUnwrap(catalog.index.cohorts.first { $0.id == "2026" })
         XCTAssertTrue(Set(["mse", "ocean", "sci", "sem"]).isSubset(of: Set(newCohort.colleges.map(\.id))))
@@ -30,6 +34,17 @@ final class CurriculumCatalogTests: XCTestCase {
         XCTAssertFalse(names.courses.isEmpty)
         XCTAssertFalse(try XCTUnwrap(catalog.electives(for: "2026")).modules.isEmpty)
         XCTAssertTrue(catalog.search("不存在的专业", cohort: "2025").isEmpty)
+    }
+
+    func test2023VerifiedCreditsFromOfficial754PagePlan() throws {
+        let catalog = try CurriculumCatalog.load()
+        let electronics = try XCTUnwrap(catalog.search("080701", cohort: "2023", college: "ocean").first)
+        let software = try XCTUnwrap(catalog.search("080902", cohort: "2023", college: "computer").first)
+        let processSafety = try XCTUnwrap(catalog.search("081306T", cohort: "2023", college: "cce").first)
+        XCTAssertEqual(electronics.major.additiveModules.first { $0.name == "选修课程" }?.minCredits, "30")
+        XCTAssertEqual(software.major.additiveModules.first { $0.name == "选修课程" }?.minCredits, "32.5")
+        XCTAssertEqual(processSafety.major.graduationMinCredits, "171.5")
+        XCTAssertEqual(catalog.index.sources.first { $0.sourceId == "2023_official" }?.pageCount, 754)
     }
 
     func testComputerPlanPageAnchorsAndSoftwareConflict() throws {

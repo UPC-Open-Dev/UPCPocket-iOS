@@ -138,11 +138,49 @@ enum HomeAnniversaryMode: String, CaseIterable, Identifiable, Codable, Sendable 
     }
 }
 
+enum HomeAnniversaryTextSize: String, CaseIterable, Identifiable, Codable, Sendable {
+    case small, standard, large
+
+    var id: Self { self }
+    var label: String {
+        switch self {
+        case .small: "较小"
+        case .standard: "标准"
+        case .large: "较大"
+        }
+    }
+
+    var font: Font {
+        switch self {
+        case .small: .caption2
+        case .standard: .caption
+        case .large: .subheadline
+        }
+    }
+}
+
 struct HomeAnniversarySettings: Equatable, Codable, Sendable {
     var title: String = ""
     var day: String? = nil
     var mode: HomeAnniversaryMode = .countDown
     var visible: Bool = false
+    private var savedTextSize: HomeAnniversaryTextSize?
+
+    var textSize: HomeAnniversaryTextSize {
+        get { savedTextSize ?? .standard }
+        set { savedTextSize = newValue == .standard ? nil : newValue }
+    }
+
+    init(
+        title: String = "", day: String? = nil, mode: HomeAnniversaryMode = .countDown,
+        visible: Bool = false, textSize: HomeAnniversaryTextSize = .standard
+    ) {
+        self.title = title
+        self.day = day
+        self.mode = mode
+        self.visible = visible
+        self.textSize = textSize
+    }
 }
 
 struct HomeAnniversaryLine: Equatable, Sendable {

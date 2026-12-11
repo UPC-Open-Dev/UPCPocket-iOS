@@ -125,7 +125,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 private enum CampusPage: Hashable {
-    case settings, homeSettings, schoolAccount, classrooms, directory, floorPlan, curriculum
+    case settings, homeSettings, schoolAccount, classrooms, directory, floorPlan, curriculum, academicCalendar
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
@@ -147,6 +147,7 @@ private enum WidgetTodoModal: Identifiable {
 struct CampusRootView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.diagnostics) private var diagnostics
+    @Environment(\.homePreferences) private var homePreferences
     @Environment(SchoolAccountModel.self) private var schoolAccount
     let timetable: TimetableModel
     let classrooms: ClassroomModel
@@ -177,6 +178,21 @@ struct CampusRootView: View {
     private var powerWidgetSyncTrigger: String {
         let recorded = power.entry.map { Int64($0.recordedAt.timeIntervalSince1970 * 1000) } ?? -1
         return "\(power.hasRestored)|\(power.entry?.building ?? "")|\(power.entry?.room ?? "")|\(power.entry?.kwh ?? "")|\(recorded)|\(power.entry?.isQueried ?? false)"
+    }
+
+    private var canRefreshHomeAccounts: Bool {
+        EditionViews.online && scenePhase == .active && destination == .home && path.isEmpty &&
+            homePreferences.isModuleVisible(.campusOverview) &&
+            schoolAccount.hasSavedAccount && !schoolAccount.isChanging
+    }
+
+    private var homeBalanceRefreshTrigger: Int? {
+        canRefreshHomeAccounts && cardBalance.hasSettledCache && !cardBalance.readingCache ? schoolAccount.revision : nil
+    }
+
+    private var homePowerRefreshTrigger: Int? {
+        canRefreshHomeAccounts && classrooms.preferredCampus == .tangdaowan && power.hasRestored && !power.readingCache
+            ? schoolAccount.revision : nil
     }
 
     private var todoWidgetSyncTrigger: String {
@@ -218,22 +234,33 @@ struct CampusRootView: View {
             }
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
-            async let restoreTimetable: Void = timetable.restore()
-            async let restoreBalance: Void = cardBalance.restore(account: schoolAccount)
-            _ = await (restoreTimetable, restoreBalance)
-            syncCardWidget()
+            await timetable.restore()
         }
         .task {
             await appearance.restoreCustomBackgrounds()
         }
         .task {
             async let restoreDiagnostics: Void = diagnostics.restore()
-            async let restorePower: Void = power.restore()
             async let restoreImported: Void = imported.restoreAsync()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
             syncTodoWidget()
-            _ = await (restoreDiagnostics, restorePower, restoreImported)
-            syncPowerWidget()
+            _ = await (restoreDiagnostics, restoreImported)
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await power.restore()
+        }
+        .task(id: "\(scenePhase)|\(schoolAccount.status)|\(schoolAccount.revision)|\(schoolAccount.isChanging)|\(schoolAccount.cleanupRequired)") {
+            guard scenePhase == .active else { return }
+            await cardBalance.restore(account: schoolAccount)
+        }
+        .task(id: homeBalanceRefreshTrigger) {
+            guard homeBalanceRefreshTrigger != nil else { return }
+            await cardBalance.refreshHomeIfStale(account: schoolAccount)
+        }
+        .task(id: homePowerRefreshTrigger) {
+            guard homePowerRefreshTrigger != nil else { return }
+            await power.refreshHomeIfStale(account: schoolAccount)
         }
         .task(id: widgetSyncTrigger) {
             await syncWidgets()
@@ -275,10 +302,6 @@ struct CampusRootView: View {
                     grades.restore(account: schoolAccount)
                     curriculumTarget.restore(account: schoolAccount)
                 }
-                await cardBalance.restore(account: schoolAccount)
-                syncCardWidget()
-                await power.restore()
-                syncPowerWidget()
                 await timetable.loadToday(on: CampusClock.day(.now))
                 await syncWidgets()
             }
@@ -298,7 +321,6 @@ struct CampusRootView: View {
             chaoxing.handleAccountRevisionChange(revision)
             grades.restore(account: schoolAccount)
             curriculumTarget.restore(account: schoolAccount)
-            Task { await cardBalance.restore(account: schoolAccount) }
         }
         .onChange(of: timetable.allowsWeekActions) { _, available in
             guard available, let jump = pendingCampusJump else { return }
@@ -349,6 +371,8 @@ struct CampusRootView: View {
             CampusMapView(preferredCampus: classrooms.preferredCampus, initialRequest: request)
         case .floorPlan:
             FloorPlanView()
+        case .academicCalendar:
+            AcademicCalendarView { browser.open($0) }
         case .curriculum:
             CurriculumView(
                 grades: grades,
@@ -385,7 +409,8 @@ struct CampusRootView: View {
         switch item {
         case .home:
             HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
-                     cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:), openSettings: { path.append(.settings) },
+                     cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:),
+                     openAcademicCalendar: { path.append(.academicCalendar) }, openSettings: { path.append(.settings) },
                      openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
                      openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .timetable:
@@ -531,6 +556,8 @@ struct CampusRootView: View {
             path.append(.floorPlan)
         case .curriculum:
             path.append(.curriculum)
+        case .academicCalendar:
+            path.append(.academicCalendar)
         case .sportsVenue(let venue):
             path.append(.sportsVenue(venue))
         case .library:

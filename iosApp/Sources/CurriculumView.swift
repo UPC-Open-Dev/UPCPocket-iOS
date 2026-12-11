@@ -10,7 +10,6 @@ struct CurriculumView: View {
     @State private var cohort = ""
     @State private var college = ""
     @State private var query = ""
-    @State private var selectedTargetEntry: CurriculumCatalog.Entry?
 
     @MainActor
     init(
@@ -35,21 +34,8 @@ struct CurriculumView: View {
                                     targetStore: curriculumTarget,
                                     gradesModel: grades,
                                     catalog: catalog,
-                                    showSelectionButton: false,
-                                    onOpenMajorDetail: { selectedTargetEntry = $0 },
                                     onOpenGrades: openGrades
                                 )
-                                HStack(spacing: 12) {
-                                    if let target = curriculumTarget.target,
-                                       let entry = catalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId) {
-                                        Button("查看目标方案") { selectedTargetEntry = entry }
-                                            .pocketSecondaryButton()
-                                    }
-                                    Button("清除目标", role: .destructive) {
-                                        try? curriculumTarget.clear()
-                                    }
-                                    .pocketSecondaryButton(tint: .red)
-                                }
                             }
                         }
                     }
@@ -92,17 +78,6 @@ struct CurriculumView: View {
         }
         .navigationTitle("公开培养方案")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $selectedTargetEntry) { entry in
-            if let catalog {
-                CurriculumMajorView(
-                    catalog: catalog,
-                    entry: entry,
-                    grades: grades,
-                    curriculumTarget: curriculumTarget,
-                    openGrades: openGrades
-                )
-            }
-        }
         .task {
             curriculumTarget.restore(account: account)
             grades.restore(account: account)
@@ -129,6 +104,7 @@ struct CurriculumView: View {
                     Text("全部年级").tag("")
                     ForEach(catalog.index.cohorts) { Text($0.label).tag($0.id) }
                 }
+                .accessibilityIdentifier("curriculum.cohort")
                 .onChange(of: cohort) { _, _ in college = "" }
                 if let selected {
                     Picker("学院", selection: $college) {
@@ -157,13 +133,13 @@ struct CurriculumView: View {
     }
 }
 
-private struct CurriculumMajorView: View {
+struct CurriculumMajorView: View {
     @Environment(SchoolAccountModel.self) private var account
     let catalog: CurriculumCatalog
     let entry: CurriculumCatalog.Entry
     let grades: GradesModel
     let curriculumTarget: CurriculumTargetStore
-    let openGrades: () -> Void
+    let openGrades: (() -> Void)?
     @State private var detail: CurriculumCatalog.Detail?
     @State private var availableSemesters: [String] = []
     @State private var names: CurriculumCatalog.CourseNames?
@@ -174,6 +150,21 @@ private struct CurriculumMajorView: View {
     @State private var selectedDirection: String?
     @State private var saveFailed = false
     @State private var saveSucceeded = false
+
+    init(
+        catalog: CurriculumCatalog,
+        entry: CurriculumCatalog.Entry,
+        grades: GradesModel,
+        curriculumTarget: CurriculumTargetStore,
+        openGrades: (() -> Void)? = nil
+    ) {
+        self.catalog = catalog
+        self.entry = entry
+        self.grades = grades
+        self.curriculumTarget = curriculumTarget
+        self.openGrades = openGrades
+        _selectedDirection = State(initialValue: curriculumTarget.target.flatMap { $0.matches(entry) ? $0.directionCode : nil })
+    }
 
     private var major: CurriculumCatalog.Major { entry.major }
     private var source: CurriculumCatalog.Source? { catalog.index.sources.first { $0.sourceId == major.sourceId } }
@@ -231,16 +222,12 @@ private struct CurriculumMajorView: View {
     }
 
     private func syncDirectionFromTarget() {
-        if let target = curriculumTarget.target,
-           target.cohort == entry.cohort,
-           target.majorId == major.majorId {
-            selectedDirection = target.directionCode
-        }
+        selectedDirection = curriculumTarget.target.flatMap { $0.matches(entry) ? $0.directionCode : nil }
     }
 
     private var targetCard: some View {
         let target = curriculumTarget.target
-        let isCurrent = target?.cohort == entry.cohort && target?.majorId == major.majorId
+        let isCurrent = target?.matches(entry) == true
         let isSelectedSame = isCurrent && target?.directionCode == selectedDirection
         return PocketCard {
             VStack(alignment: .leading, spacing: 10) {
@@ -261,6 +248,7 @@ private struct CurriculumMajorView: View {
                             }
                         }
                         .pocketSecondaryButton()
+                        .accessibilityAddTraits(selectedDirection == dir.code ? .isSelected : [])
                     }
                 }
                 HStack(spacing: 12) {
