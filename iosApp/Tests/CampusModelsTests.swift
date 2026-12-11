@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import UPCPocket
 
@@ -619,6 +621,71 @@ final class CampusModelsTests: XCTestCase {
         for period in 2...5 { model.togglePeriod(period) }
         await model.query()
         XCTAssertEqual(service.requests.count, 1, "Empty period filter must not query")
+    }
+
+    func testIcpFilingFooterTextAndLookupURL() {
+        XCTAssertEqual(IcpFilingFooter.filingNumber, "蜀ICP备2026078494号-2A")
+        XCTAssertEqual(IcpFilingFooter.lookupURL.absoluteString, "https://beian.miit.gov.cn/")
+        XCTAssertEqual(IcpFilingFooter(showLabel: false).displayText, "蜀ICP备2026078494号-2A")
+        XCTAssertEqual(IcpFilingFooter(showLabel: true).displayText, "ICP 备案号：蜀ICP备2026078494号-2A")
+    }
+
+    private struct SlotFrameKey: PreferenceKey {
+        static let defaultValue: [ClosedRange<Int>: CGRect] = [:]
+        static func reduce(value: inout [ClosedRange<Int>: CGRect], nextValue: () -> [ClosedRange<Int>: CGRect]) {
+            value.merge(nextValue(), uniquingKeysWith: { $1 })
+        }
+    }
+
+    func testTimetableGridMixedDurationCoursesDoNotOverlap() throws {
+        let ranges = [1...2, 8...9, 10...12]
+        var captured: [ClosedRange<Int>: CGRect] = [:]
+        let content = TimetableColumnLayout(
+            columnWidth: 100,
+            gridHeight: 12 * 56,
+            rowHeight: 56,
+            horizontalInset: 2
+        ) {
+            ForEach(ranges, id: \.self) { range in
+                Color.clear
+                    .frame(height: CGFloat(range.count) * 56 - 4)
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: SlotFrameKey.self, value: [range: proxy.frame(in: .named("col"))])
+                        }
+                    }
+                    .layoutValue(key: TimetablePeriodRangeKey.self, value: range)
+            }
+        }
+        .coordinateSpace(name: "col")
+        .onPreferenceChange(SlotFrameKey.self) { captured = $0 }
+
+        let windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = windowScene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let host = UIHostingController(rootView: VStack(alignment: .leading, spacing: 0) { content; Spacer(minLength: 0) })
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.25))
+
+        let f1 = try XCTUnwrap(captured[1...2], "Missing 1...2 frame in \(captured)")
+        let f2 = try XCTUnwrap(captured[8...9], "Missing 8...9 frame in \(captured)")
+        let f3 = try XCTUnwrap(captured[10...12], "Missing 10...12 frame in \(captured)")
+
+        XCTAssertEqual(f1.minY, 2, accuracy: 0.5)
+        XCTAssertEqual(f1.height, 2 * 56 - 4, accuracy: 0.5)
+        XCTAssertEqual(f2.minY, 7 * 56 + 2, accuracy: 0.5)
+        XCTAssertEqual(f2.height, 2 * 56 - 4, accuracy: 0.5)
+        XCTAssertEqual(f3.minY, 9 * 56 + 2, accuracy: 0.5)
+        XCTAssertEqual(f3.height, 3 * 56 - 4, accuracy: 0.5)
+        XCTAssertLessThan(f1.maxY, f2.minY)
+        XCTAssertEqual(f3.minY - f2.maxY, 4, accuracy: 0.5)
     }
 }
 

@@ -168,12 +168,15 @@ struct TimetableGrid: View {
             .accessibilityHint("查看这一天的个人日程")
             .accessibilityIdentifier("timetable.day.\(day)")
 
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                    .frame(width: width, height: gridHeight)
+            TimetableColumnLayout(
+                columnWidth: width,
+                gridHeight: gridHeight,
+                rowHeight: rowHeight,
+                horizontalInset: compact ? 1 : 3
+            ) {
                 ForEach(blocks) { block in
                     courseButton(block, width: width, compact: compact)
-                        .offset(x: compact ? 1 : 3, y: CGFloat(block.firstPeriod - 1) * rowHeight + 2)
+                        .layoutValue(key: TimetablePeriodRangeKey.self, value: block.firstPeriod...block.lastPeriod)
                 }
             }
             .frame(width: width, height: gridHeight, alignment: .topLeading)
@@ -247,5 +250,34 @@ struct TimetableGrid: View {
 
     private var separator: some View {
         Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 1).allowsHitTesting(false)
+    }
+}
+
+struct TimetablePeriodRangeKey: LayoutValueKey {
+    static let defaultValue = 1...1
+}
+
+struct TimetableColumnLayout: Layout {
+    let columnWidth: CGFloat
+    let gridHeight: CGFloat
+    let rowHeight: CGFloat
+    let horizontalInset: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: columnWidth, height: gridHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let itemWidth = max(0, columnWidth - horizontalInset * 2)
+        for subview in subviews {
+            let periods = subview[TimetablePeriodRangeKey.self]
+            let y = bounds.minY + CGFloat(periods.lowerBound - 1) * rowHeight + 2
+            let height = CGFloat(periods.count) * rowHeight - 4
+            subview.place(
+                at: CGPoint(x: bounds.minX + horizontalInset, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: itemWidth, height: height)
+            )
+        }
     }
 }
