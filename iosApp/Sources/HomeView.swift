@@ -390,6 +390,7 @@ struct HomeView: View {
                 }
                 .foregroundStyle(.primary)
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
         .accessibilityIdentifier("home.teachingWeek")
