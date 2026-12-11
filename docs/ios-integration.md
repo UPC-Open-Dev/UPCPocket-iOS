@@ -50,6 +50,8 @@ flowchart LR
 ```
 
 
+Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压缩成 LZMA，并逐文件校验解压字节与源码一致。Git 里的 JSON 和许可继续作为原始输入。App 优先读取压缩资源，测试夹具可用原始 JSON。Kotlin/Native 的 `smallBinary` 只用于 Release 框架。 [构建压缩脚本](../scripts/pack-bundled-json.swift) · [Kotlin/Native 编译参数](https://kotlinlang.org/docs/native-binary-options.html)
+
 ## 学校账号
 
 2026-12-08 起，校内网络接口、CAS 认证、校园地图和卓越楼平面图数据已按安全要求闭源抽离。公开仓库保留可编译的接口骨架和本机离线功能。

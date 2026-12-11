@@ -12,8 +12,7 @@ struct AcademicCalendarData: Decodable {
     let classSchedule: [AcademicCalendarPeriod]
 
     static let bundled: AcademicCalendarData? = {
-        guard let url = Bundle.main.url(forResource: "AcademicCalendar2026_2027", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = try? BundledJSONLoader.data(named: "AcademicCalendar2026_2027") else { return nil }
         return try? parse(data)
     }()
 

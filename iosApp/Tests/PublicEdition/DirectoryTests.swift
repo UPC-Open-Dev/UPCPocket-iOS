@@ -4,8 +4,7 @@ import UPCPocketKit
 
 final class DirectoryTests: XCTestCase {
     func testBundledDirectoryLoadsFiltersAndKeepsMapReferences() throws {
-        let dirURL = try XCTUnwrap(Bundle.main.url(forResource: "DirectoryData", withExtension: "json"))
-        let dirRaw = try String(contentsOf: dirURL, encoding: .utf8)
+        let dirRaw = try BundledJSONLoader.string(named: "DirectoryData")
         let directory = try XCTUnwrap(CampusDirectory.companion.parse(raw: dirRaw))
 
         let tdw = directory.search(campus: "tdw", keyword: "")

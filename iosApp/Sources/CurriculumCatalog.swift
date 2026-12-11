@@ -473,7 +473,7 @@ struct CurriculumCatalog {
         guard elements.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") }),
               path.hasSuffix(".json") else { throw LoadError.invalidData }
         let url = elements.reduce(root) { $0.appendingPathComponent(String($1)) }
-        return try JSONDecoder().decode(T.self, from: Data(contentsOf: url, options: .mappedIfSafe))
+        return try JSONDecoder().decode(T.self, from: BundledJSONLoader.data(at: url))
     }
 
     private static let cache = Cache()

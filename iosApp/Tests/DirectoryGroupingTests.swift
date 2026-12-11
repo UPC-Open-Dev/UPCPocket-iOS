@@ -4,8 +4,7 @@ import UPCPocketKit
 
 final class DirectoryGroupingTests: XCTestCase {
     func testBundledUnitGroupingAndCampusCounts() throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "DirectoryData", withExtension: "json"))
-        let directory = try XCTUnwrap(CampusDirectory.companion.parse(raw: String(contentsOf: url, encoding: .utf8)))
+        let directory = try XCTUnwrap(CampusDirectory.companion.parse(raw: BundledJSONLoader.string(named: "DirectoryData")))
         XCTAssertEqual(directory.search(campus: "all", keyword: "").count, 124)
         XCTAssertEqual(directory.search(campus: "tdw", keyword: "").count, 93)
         XCTAssertEqual(directory.search(campus: "gzk", keyword: "").count, 33)

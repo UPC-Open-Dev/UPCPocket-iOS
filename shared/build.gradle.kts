@@ -1,5 +1,6 @@
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
 plugins {
@@ -54,6 +55,7 @@ kotlin {
             baseName = frameworkName
             isStatic = true
             binaryOption("bundleId", "com.upcpocket.shared.UPCPocketKit")
+            if (buildType == NativeBuildType.RELEASE) binaryOption("smallBinary", "true")
             freeCompilerArgs += "-Xoverride-konan-properties=minVersion.ios=15.0"
             xcframework.add(this)
         }
