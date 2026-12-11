@@ -31,14 +31,14 @@ App 支持 iPhone 和 iPad，最低版本为 iOS/iPadOS 17.0。首页、课表�
 
 ## macOS 构建
 
-构建共享框架使用 Xcode 26.0.1 和 JDK 17 或更新版本。首次使用可通过 `brew install xcodegen` 安装 XcodeGen。CI 使用 Xcode 26.2 和 iOS 26.2 平台构建宿主及运行模拟器测试。 [XcodeGen 安装说明](https://github.com/yonaskolb/XcodeGen#installing)
+构建共享框架使用 Xcode 26.0.1、JDK 17 或更新版本及 Python 3。首次使用可通过 `brew install xcodegen` 安装 XcodeGen。CI 使用 Xcode 26.2 和 iOS 26.2 平台构建宿主及运行模拟器测试。 [XcodeGen 安装说明](https://github.com/yonaskolb/XcodeGen#installing)
 
 ```sh
 ./scripts/prepare-ios.sh --build
 open iosApp/UPCPocket.xcodeproj
 ```
 
-如使用 CI 构建的框架，将 `UPCPocketKit.xcframework` 解包至 `iosApp/Frameworks/` 后运行 `./scripts/prepare-ios.sh --allow-prebuilt` 验证切片并生成工程；`scripts/prepare-ios.sh` 默认校验 staged 框架的源码 SHA-256 戳记，若检测到 `shared/` 已改动但未重编则会明确报错阻止使用过期二进制。公开工程由 `project.yml` 引入 `project.shared.yml`，版本专属视图与测试分别位于 `Sources/PublicEdition/` 和 `Tests/PublicEdition/`；修改目标配置后再次生成。 [准备脚本](../scripts/prepare-ios.sh) · [框架下载说明](../docs/ios-integration.md#从-github-actions-获取框架)
+预构建框架用 `./scripts/prepare-ios.sh --from-ci <run-id>` 安装。复用框架时直接运行脚本，它会校验公开版标识、当前提交、构建输入、框架内容和三种切片。切换提交或修改共享构建输入后，重新构建或选取对应的 CI 产物。公开工程由 `project.yml` 引入 `project.shared.yml`，版本专属视图和测试位于 `Sources/PublicEdition/` 和 `Tests/PublicEdition/`。修改目标配置后再次生成。 [准备脚本](../scripts/prepare-ios.sh) · [框架下载说明](../docs/ios-integration.md#从-github-actions-获取框架)
 
 在 Xcode 选择 `UPCPocket` Scheme 和一个 iPad 或 iPhone 模拟器，执行 **Product → Test**。命令行可用 `xcodebuild -project iosApp/UPCPocket.xcodeproj -scheme UPCPocket -showdestinations` 列出设备，再使用相应的模拟器 ID。
 

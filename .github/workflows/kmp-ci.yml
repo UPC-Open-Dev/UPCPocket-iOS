@@ -60,13 +60,17 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphonesimulator --show-sdk-version
-      - name: Run Core adapter tests and build release XCFramework
+      - name: Test public framework verification
+        run: python3 -m unittest discover -s scripts -p test_framework_artifact.py
+      - name: Run Core adapter tests
         run: |
-          ./gradlew :shared:iosSimulatorArm64Test \
-            :shared:assembleUPCPocketKitReleaseXCFramework --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
+          ./gradlew :shared:iosSimulatorArm64Test -Pupcpocket.edition=publicOss -Pupcpocket.privateOverlayDir= \
+            --no-daemon --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g
+      - name: Build and stage the public release XCFramework
+        run: ./scripts/prepare-ios.sh --build --skip-xcodegen
       - name: Verify the slices and Swift import
         run: |
-          framework=shared/build/XCFrameworks/release/UPCPocketKit.xcframework
+          framework=iosApp/Frameworks/UPCPocketKit.xcframework
           simulator_slice="$framework/ios-arm64_x86_64-simulator"
           xcrun lipo "$framework/ios-arm64/UPCPocketKit.framework/UPCPocketKit" -verify_arch arm64
           xcrun lipo "$simulator_slice/UPCPocketKit.framework/UPCPocketKit" -verify_arch arm64
@@ -90,8 +94,8 @@ jobs:
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -F "$simulator_slice" "$smoke_test"
       - name: Package XCFramework
         run: |
-          tar -czf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" \
-            -C shared/build/XCFrameworks/release UPCPocketKit.xcframework \
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" \
+            -C iosApp/Frameworks UPCPocketKit.xcframework .upcpocketkit-stamp \
             -C "$GITHUB_WORKSPACE/iosApp/Sources" UPCPocketCore-MIT.txt AndroidBannerLicense.txt \
             -C "$GITHUB_WORKSPACE" LICENSE
           tar -xOf "$RUNNER_TEMP/UPCPocketKit.xcframework.tar.gz" UPCPocketCore-MIT.txt | cmp iosApp/Sources/UPCPocketCore-MIT.txt -
@@ -105,10 +109,10 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-      - name: Install XcodeGen and stage framework
+      - name: Verify the staged framework and generate the Xcode project
         run: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          ./scripts/prepare-ios.sh --from shared/build/XCFrameworks/release/UPCPocketKit.xcframework
+          ./scripts/prepare-ios.sh
       - name: Build and verify unsigned IPA
         env:
           KMP_DEVELOPER_DIR: ${{ env.DEVELOPER_DIR }}

@@ -4,18 +4,16 @@
 
 ## 从 GitHub Actions 获取框架
 
-1. 登录 GitHub，在 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 中选中对应提交的成功运行。工作流在 `main` 推送、面向 `main` 的 PR 或手动触发时运行。
-2. 在运行概要的 **Artifacts** 中下载 `UPCPocketKit-xcframework`。产物保存 30 天。解开下载的 ZIP，得到保留框架目录结构和文件权限的 `UPCPocketKit.xcframework.tar.gz`。 [GitHub 下载步骤](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
-3. 在仓库根目录解包，将 `UPCPocketKit.xcframework` 放入 `iosApp/Frameworks/`。更新产物时，先将上一个框架目录移出 `Frameworks/`，再解包新版本。
+1. 在 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml) 找到当前 Git 提交对应的成功构建。用于准备公开 iOS 工程的产物来自官方 `main` 的推送构建。运行 ID 是地址中 `/actions/runs/` 后的数字。
+2. 安装 GitHub CLI，用 `gh auth login` 登录。从仓库根目录运行以下命令，将 `<run-id>` 换成上一步的数字。
 
 ```sh
-mkdir -p iosApp/Frameworks
-tar -xzf ~/Downloads/UPCPocketKit-xcframework/UPCPocketKit.xcframework.tar.gz -C iosApp/Frameworks
+./scripts/prepare-ios.sh --from-ci <run-id>
 ```
 
-归档中的 `LICENSE` 提供本项目与 UPCPocketCore 0.4.1 共用的 AGPL-3.0 正文。`UPCPocketCore-MIT.txt` 和 `AndroidBannerLicense.txt` 保留对应上游的 MIT 署名与许可。分发框架时保留这些文件。
+脚本从该运行下载 `UPCPocketKit-xcframework`，核对公开版标识、提交、源码和框架 SHA-256，再替换 `iosApp/Frameworks/` 中的框架。旧产物若缺少新格式的构建记录，可用 `./scripts/prepare-ios.sh --build` 重建。CI 产物保存 30 天。
 
-如解压到其他目录，将命令中的归档路径改为实际位置。CI 的 Release 框架可用于宿主联调，包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。
+如需在其他宿主使用框架，可以从运行的 **Artifacts** 下载归档。Release 框架包含 ARM64 真机切片和 ARM64、x86_64 模拟器切片。分发时保留归档内的 `LICENSE`、`UPCPocketCore-MIT.txt` 和 `AndroidBannerLicense.txt`。 [GitHub 下载步骤](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 
 ## macOS 本地构建
 
