@@ -4,8 +4,7 @@ import UPCPocketKit
 
 final class PublicCampusResourcesTests: XCTestCase {
     func testAndroidFacultySnapshotLoadsAndMatchesNamesAndPinyin() throws {
-        let file = try XCTUnwrap(Bundle.main.url(forResource: "FacultyData", withExtension: "json"))
-        let directory = try XCTUnwrap(FacultyDirectory.companion.parse(raw: String(contentsOf: file, encoding: .utf8)))
+        let directory = try XCTUnwrap(FacultyDirectory.companion.parse(raw: BundledJSONLoader.string(named: "FacultyData")))
         XCTAssertEqual(directory.colleges.count, 18)
         XCTAssertEqual(directory.colleges.reduce(0) { $0 + $1.faculty.count }, 1_860)
         XCTAssertTrue(directory.search(collegeId: "auto", keyword: "BAO YING CHUN").contains { $0.person.name == "薄迎春" })
@@ -18,6 +17,7 @@ final class PublicCampusResourcesTests: XCTestCase {
     func testFloorPlanResourcesAreAbsentAndLoadFailsClosed() async {
         for name in ["ZhuoyueFloorA", "ZhuoyueFloorB", "ZhuoyueFloorPage5"] {
             XCTAssertNil(Bundle.main.url(forResource: name, withExtension: "json"))
+            XCTAssertNil(Bundle.main.url(forResource: name, withExtension: "lzma"))
         }
         XCTAssertThrowsError(try FloorPlanCatalog.load()) {
             XCTAssertEqual($0 as? PocketIssue, .closedSource)

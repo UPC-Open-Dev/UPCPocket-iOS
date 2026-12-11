@@ -147,8 +147,14 @@ jobs:
           assert info.get("CFBundleShortVersionString") == appex_info.get("CFBundleShortVersionString"), "App and widget marketing versions differ"
           assert info.get("CFBundleVersion") == appex_info.get("CFBundleVersion"), "App and widget build numbers differ"
           '
-          for resource in CampusMapResources ZhuoyueFloorA.json ZhuoyueFloorB.json ZhuoyueFloorPage5.json; do
-            test ! -e "$app/$resource"
+          test ! -e "$app/CampusMapResources"
+          for resource in ZhuoyueFloorA ZhuoyueFloorB ZhuoyueFloorPage5; do
+            test ! -e "$app/$resource.json"
+            test ! -e "$app/$resource.lzma"
+          done
+          for resource in FacultyData DirectoryData AcademicCalendar2026_2027; do
+            test ! -e "$app/$resource.json"
+            test -f "$app/$resource.lzma"
           done
           cmp iosApp/Sources/UPCPocketCore-MIT.txt "$app/UPCPocketCore-MIT.txt"
           cmp LICENSE "$app/LICENSE"

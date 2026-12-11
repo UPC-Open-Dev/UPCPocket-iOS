@@ -14,6 +14,9 @@ settings:
   configs:
     Release:
       SWIFT_OPTIMIZATION_LEVEL: -Osize
+      SWIFT_COMPILATION_MODE: wholemodule
+      GCC_OPTIMIZATION_LEVEL: z
+      COPY_PHASE_STRIP: YES
       DEAD_CODE_STRIPPING: YES
       DEPLOYMENT_POSTPROCESSING: YES
       STRIP_INSTALLED_PRODUCT: YES
@@ -23,6 +26,15 @@ targets:
   UPCPocket:
     type: application
     platform: iOS
+    putResourcesBeforeSourcesBuildPhase: true
+    postCompileScripts:
+      - name: Pack bundled JSON losslessly
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          exec /usr/bin/xcrun --sdk macosx swift "$UPC_BUNDLED_JSON_SCRIPT" \
+            "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" "$UPC_BUNDLED_JSON_SOURCE_ROOT" \
+            "${UPC_BUNDLED_JSON_EXTRA_ROOT:-}" "${UPC_BUNDLED_JSON_EXTRA_FILES:-}"
     sources:
       - path: Sources
         excludes: [CurriculumResources, PublicEdition]
@@ -45,6 +57,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.upcpocket.ios
+        UPC_BUNDLED_JSON_SCRIPT: $(SRCROOT)/../scripts/pack-bundled-json.swift
+        UPC_BUNDLED_JSON_SOURCE_ROOT: $(SRCROOT)/Sources
         CODE_SIGN_ENTITLEMENTS: UPCPocket.entitlements
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

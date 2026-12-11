@@ -39,8 +39,7 @@ final class AcademicCalendarTests: XCTestCase {
     }
 
     func testParseRejectsInvalidShanghaiDate() throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "AcademicCalendar2026_2027", withExtension: "json"))
-        let raw = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "2026-09-06", with: "2026-09-31")
+        let raw = try BundledJSONLoader.string(named: "AcademicCalendar2026_2027").replacingOccurrences(of: "2026-09-06", with: "2026-09-31")
         XCTAssertThrowsError(try AcademicCalendarData.parse(Data(raw.utf8)))
     }
 }

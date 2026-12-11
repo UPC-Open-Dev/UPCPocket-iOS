@@ -19,8 +19,7 @@ private enum FacultyDirectoryStore {
 
     private static func loadSynchronously() -> FacultyDirectory? {
         if let cached = cached() { return cached }
-        guard let url = Bundle.main.url(forResource: "FacultyData", withExtension: "json"),
-              let raw = try? String(contentsOf: url, encoding: .utf8),
+        guard let raw = try? BundledJSONLoader.string(named: "FacultyData"),
               let parsed = FacultyDirectory.companion.parse(raw: raw) else { return nil }
         cache.lock.withLock {
             if cache.value == nil { cache.value = parsed }
