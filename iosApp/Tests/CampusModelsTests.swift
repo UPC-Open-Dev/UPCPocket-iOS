@@ -83,7 +83,7 @@ final class CampusModelsTests: XCTestCase {
     }
 
     func testCoursePaletteUsesStableNormalizedNames() {
-        XCTAssertEqual(CoursePalette.index(for: "高等数学"), 7)
+        XCTAssertEqual(CoursePalette.index(for: "高等数学"), 5)
         XCTAssertEqual(CoursePalette.index(for: "  高等数学\n"), CoursePalette.index(for: "高等数学"))
         XCTAssertEqual(CoursePalette.index(for: "Café"), CoursePalette.index(for: "Cafe\u{0301}"))
     }

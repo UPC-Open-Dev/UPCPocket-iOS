@@ -45,6 +45,10 @@ V3 是早期 Web/PWA 课表导出的离线文件格式。文件或粘贴文本�
 
 唐岛湾按楼栋名称中的「空调」区分两块表，同一楼栋与房间保留最近 60 点，8 小时内更新最新点。配对优先使用已读取的楼栋目录，离线时也可匹配 Android 2.2.2 公开测试中的三对楼栋。完整版可用古镇口西区的楼栋、楼层与房间查电量，首页与组件按常用校区显示已保存的读数。 [Android 双表与历史](https://github.com/dlam12138/UPCPocket/pull/72) · [楼栋配对夹具](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/power/src/test/kotlin/com/upcpocket/app/data/power/TangdaowanMeterHistoryTest.kt) · [Android 古镇口电量](https://github.com/dlam12138/UPCPocket/pull/74)
 
+## 桌面课表组件
+
+桌面课表接入本机安排，三个课表组件共用 20 色日间与夜间课块。iOS 按课程名称计算稳定槽位，采用 Android 的 SHA-256 哈希回退算法与公开色值（AGPL-3.0）。本周组件可在已保存的 35 天内翻周，周日起点和跨周复位按上海时间计算。 [Android 课程色值](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableCourseColors.kt) · [Android 周组件](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableWeekWidgetRenderer.kt)
+
 ## 校内服务接口
 
 课表同步、教务、成绩、空闲教室、校园卡、宿舍电量在线查询、e站通、图书馆座位和石光活动的在线实现已抽离。公开共享层的兼容签名返回 `CLOSED_SOURCE`，界面显示闭源说明。 [共享结果契约](ios-integration.md#仓库与状态)

@@ -255,10 +255,8 @@ enum AppearancePalette: String, CaseIterable, Identifiable {
     }
 
     var colors: [Color] {
-        switch self {
-        case .classic: [.blue, .teal, .orange, .indigo, .pink, .green, .purple, .cyan]
-        case .ocean: [.blue, .teal, .indigo, .cyan, .mint, .purple, .green, .blue]
-        case .warm: [.orange, .pink, .red, .purple, .brown, .yellow, .indigo, .teal]
+        (0..<WidgetCoursePalette.count).map {
+            WidgetCoursePalette.tile(for: $0, paletteRawValue: rawValue, dark: false).fill.color
         }
     }
 }

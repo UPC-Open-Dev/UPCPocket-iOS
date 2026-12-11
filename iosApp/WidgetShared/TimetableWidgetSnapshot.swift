@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 enum TimetableWidgetKind {
     static let today = "com.upcpocket.ios.widget.timetable.today"
@@ -74,6 +73,25 @@ struct TimetableWidgetCourse: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+struct TimetableWidgetAgendaItem: Codable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let timeLabel: String
+    let startMinute: Int
+    let isAllDay: Bool
+    let isTodo: Bool
+    let dueAtEpochMillis: Int64?
+
+    func isOverdue(at date: Date) -> Bool {
+        guard isTodo, let dueAtEpochMillis else { return false }
+        return date.timeIntervalSince1970 * 1000 > Double(dueAtEpochMillis)
+    }
+
+    func label(at date: Date) -> String {
+        isTodo ? (isOverdue(at: date) ? "逾期待办" : "待办") : "日程"
+    }
+}
+
 struct TimetableWidgetDay: Codable, Equatable, Identifiable, Sendable {
     var id: String { day }
     let day: String
@@ -81,10 +99,11 @@ struct TimetableWidgetDay: Codable, Equatable, Identifiable, Sendable {
     let state: TimetableWidgetDayState
     let fetchedAtEpochMillis: Int64?
     let courses: [TimetableWidgetCourse]
+    var agenda: [TimetableWidgetAgendaItem] = []
 }
 
 struct TimetableWidgetPayload: VersionedWidgetPayload {
-    static let currentSchemaVersion = 2
+    static let currentSchemaVersion = 3
 
     let schemaVersion: Int
     let source: TimetableWidgetSource
@@ -153,6 +172,11 @@ enum WidgetCampusClock {
         return calendar.date(byAdding: .day, value: -weekdayIndex, to: base).map(self.day) ?? day
     }
 
+    static func timetableWindow(containing day: String) -> [String] {
+        let anchor = weekStart(containing: day)
+        return (-14..<21).compactMap { addingDays($0, to: anchor) }
+    }
+
     static func weekdayShort(_ day: String) -> String {
         guard let date = date(day) else { return "" }
         let idx = max(0, min(6, calendar.component(.weekday, from: date) - 1))
@@ -209,31 +233,6 @@ enum WidgetCampusClock {
             return midnight
         }
         return date.addingTimeInterval(3600)
-    }
-}
-
-enum WidgetCoursePalette {
-    private static let classicColors: [Color] = [.blue, .teal, .orange, .indigo, .pink, .green, .purple, .cyan]
-    private static let oceanColors: [Color] = [.blue, .teal, .indigo, .cyan, .mint, .purple, .green, .blue]
-    private static let warmColors: [Color] = [.orange, .pink, .red, .purple, .brown, .yellow, .indigo, .teal]
-
-    static func color(for index: Int, paletteRawValue: String) -> Color {
-        let palette: [Color] = switch paletteRawValue {
-        case "ocean": oceanColors
-        case "warm": warmColors
-        default: classicColors
-        }
-        let safeIndex = ((index % palette.count) + palette.count) % palette.count
-        return palette[safeIndex]
-    }
-
-    static func paletteIndex(for name: String) -> Int {
-        let key = name.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCanonicalMapping
-        var hash: UInt32 = 2_166_136_261
-        for byte in key.utf8 {
-            hash = (hash ^ UInt32(byte)) &* 16_777_619
-        }
-        return Int(hash % 8)
     }
 }
 
