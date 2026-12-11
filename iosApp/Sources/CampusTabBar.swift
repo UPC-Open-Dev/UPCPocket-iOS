@@ -68,7 +68,6 @@ struct CampusTabBar: View {
 
     @State private var dragProgress: CGFloat?
     @State private var anchorProgress: CGFloat?
-    @State private var isDragging = false
     @State private var isLensLifted = false
     @State private var stretch: CGFloat = 0
     @State private var previousTranslationX: CGFloat = 0
@@ -285,9 +284,7 @@ struct CampusTabBar: View {
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
             .accessibilityAction {
                 PocketHaptics.selection()
-                PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                    select(item)
-                }
+                select(item)
             }
     }
 
@@ -298,6 +295,8 @@ struct CampusTabBar: View {
         selectedIndex: Int
     ) {
         if anchorProgress == nil {
+            // A tap should never mount the lifted lens or update drag state.
+            guard abs(value.translation.width) > 8 else { return }
             let startSlot = CampusTabDragMath.slotIndex(
                 forX: value.startLocation.x,
                 barWidth: barWidth,
@@ -314,15 +313,6 @@ struct CampusTabBar: View {
                 )
             previousTranslationX = value.translation.width
             lastHapticSlot = selectedIndex
-            if startSlot == selectedIndex && !reduceMotion {
-                withAnimation(PocketMotion.tactile) {
-                    isLensLifted = true
-                }
-            }
-        }
-
-        if !isDragging && abs(value.translation.width) > 8 {
-            isDragging = true
             if !reduceMotion {
                 withAnimation(PocketMotion.tactile) {
                     isLensLifted = true
@@ -330,7 +320,7 @@ struct CampusTabBar: View {
             }
         }
 
-        guard isDragging, let anchor = anchorProgress else { return }
+        guard let anchor = anchorProgress else { return }
         let nextProgress = CampusTabDragMath.dragProgress(
             anchorProgress: anchor,
             translationX: value.translation.width,
@@ -358,33 +348,37 @@ struct CampusTabBar: View {
     ) {
         defer {
             anchorProgress = nil
-            isDragging = false
             previousTranslationX = 0
             lastHapticSlot = nil
         }
 
-        let targetIndex: Int = if isDragging, let dragProgress {
-            CampusTabDragMath.resolvedDropIndex(progress: dragProgress, count: count)
+        let targetIndex: Int
+        if let anchor = anchorProgress {
+            let finalProgress = CampusTabDragMath.dragProgress(
+                anchorProgress: anchor,
+                translationX: value.translation.width,
+                barWidth: barWidth,
+                horizontalInset: horizontalInset,
+                count: count
+            )
+            targetIndex = CampusTabDragMath.resolvedDropIndex(progress: finalProgress, count: count)
+            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                dragProgress = nil
+                isLensLifted = false
+                stretch = 0
+            }
         } else {
-            CampusTabDragMath.slotIndex(
+            targetIndex = CampusTabDragMath.slotIndex(
                 forX: value.location.x,
                 barWidth: barWidth,
                 horizontalInset: horizontalInset,
                 count: count
             )
-        }
-
-        if !isDragging {
             PocketHaptics.selection()
         }
 
-        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-            dragProgress = nil
-            isLensLifted = false
-            stretch = 0
-            if destinations.indices.contains(targetIndex) {
-                select(destinations[targetIndex])
-            }
+        if destinations.indices.contains(targetIndex) {
+            select(destinations[targetIndex])
         }
     }
 }
