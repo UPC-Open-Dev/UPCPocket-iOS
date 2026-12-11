@@ -93,6 +93,7 @@ struct CampusTabBar: View {
                 count: count
             )
             let pillWidth = min(max(slotWidth - 8, 54), 86)
+            let firstSlotCenterX = horizontalInset + slotWidth / 2
             let centerX = CampusTabDragMath.pillCenterX(
                 progress: displayedProgress,
                 barWidth: barWidth,
@@ -109,7 +110,9 @@ struct CampusTabBar: View {
                         accent: accent,
                         pillWidth: pillWidth
                     )
-                    .position(x: centerX, y: barHeight / 2)
+                    .offset(x: centerX - firstSlotCenterX)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: selection)
+                    .position(x: firstSlotCenterX, y: barHeight / 2)
                 }
 
                 HStack(spacing: 0) {
@@ -158,10 +161,6 @@ struct CampusTabBar: View {
         }
         .frame(maxWidth: 420)
         .frame(height: barHeight)
-        .animation(
-            PocketMotion.animation(PocketMotion.snappy, reduceMotion: reduceMotion),
-            value: selection
-        )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("主导航")
     }
@@ -276,7 +275,6 @@ struct CampusTabBar: View {
         return Image(systemName: selected ? item.selectedIcon : item.icon)
             .font(.system(size: 23, weight: selected ? .semibold : .medium))
             .foregroundStyle(foreground)
-            .scaleEffect(selected && !reduceMotion ? 1.05 : 1.0)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
