@@ -29,18 +29,64 @@ enum CampusClock {
         return calendar
     }()
 
-    static func day(_ date: Date) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    private struct DayFields: Sendable {
+        let date: Date
+        let weekday: String
+        let longDate: String
+
+        init(date: Date, parts: DateComponents, weekday: String) {
+            self.date = date
+            self.weekday = weekday
+            longDate = "\(parts.month ?? 0)月\(parts.day ?? 0)日 星期\(weekday.dropFirst())"
+        }
     }
 
-    static func date(_ day: String) -> Date? {
-        let parts = day.split(separator: "-")
-        guard parts.count == 3,
-              let year = Int(parts[0]), let month = Int(parts[1]), let dayOfMonth = Int(parts[2]),
-              let date = calendar.date(from: DateComponents(year: year, month: month, day: dayOfMonth)),
-              self.day(date) == day else { return nil }
-        return date
+    private static let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+    private static let datesByDay = BoundedCache<String, DayFields>(limit: 512)
+    private static let daysByDate = BoundedCache<Date, String>(limit: 512)
+
+    static func day(_ date: Date) -> String {
+        if let cached = daysByDate[date] { return cached }
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        let year = parts.year ?? 0
+        let month = parts.month ?? 0
+        let day = parts.day ?? 0
+        let formatted: String
+        if (0...9999).contains(year), (0...99).contains(month), (0...99).contains(day) {
+            let digits = [year / 1000, year / 100 % 10, year / 10 % 10, year % 10, -1,
+                          month / 10, month % 10, -1, day / 10, day % 10]
+            formatted = String(decoding: digits.map { $0 == -1 ? 45 : UInt8(48 + $0) }, as: UTF8.self)
+        } else {
+            formatted = String(format: "%04d-%02d-%02d", year, month, day)
+        }
+        daysByDate[date] = formatted
+        return formatted
+    }
+
+    static func date(_ day: String) -> Date? { fields(for: day)?.date }
+
+    private static func fields(for day: String) -> DayFields? {
+        if let cached = datesByDay[day] { return cached }
+        let bytes = Array(day.utf8)
+        let year: Int
+        let month: Int
+        let dayOfMonth: Int
+        if bytes.count == 10, bytes[4] == 45, bytes[7] == 45,
+           [0, 1, 2, 3, 5, 6, 8, 9].allSatisfy({ (48...57).contains(bytes[$0]) }) {
+            year = bytes[0..<4].reduce(0) { $0 * 10 + Int($1 - 48) }
+            month = Int(bytes[5] - 48) * 10 + Int(bytes[6] - 48)
+            dayOfMonth = Int(bytes[8] - 48) * 10 + Int(bytes[9] - 48)
+        } else {
+            let parts = day.split(separator: "-")
+            guard parts.count == 3, let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2]) else { return nil }
+            (year, month, dayOfMonth) = (y, m, d)
+        }
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: dayOfMonth)),
+              Self.day(date) == day else { return nil }
+        let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
+        let info = DayFields(date: date, parts: parts, weekday: weekdays[(parts.weekday ?? 1) - 1])
+        datesByDay[day] = info
+        return info
     }
 
     static func minuteOfDay(_ date: Date) -> Int {
@@ -49,8 +95,7 @@ enum CampusClock {
     }
 
     static func weekday(_ day: String) -> String {
-        guard let date = date(day) else { return "" }
-        return ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][calendar.component(.weekday, from: date) - 1]
+        fields(for: day)?.weekday ?? ""
     }
 
     static func shortDate(_ day: String) -> String {
@@ -58,10 +103,7 @@ enum CampusClock {
     }
 
     static func longDate(_ day: String) -> String {
-        guard let date = date(day) else { return day }
-        let parts = calendar.dateComponents([.month, .day], from: date)
-        let weekdayName = weekday(day).dropFirst()
-        return "\(parts.month ?? 0)月\(parts.day ?? 0)日 星期\(weekdayName)"
+        fields(for: day)?.longDate ?? day
     }
 
     static func addingDays(_ offset: Int, to day: String) -> String? {
@@ -174,13 +216,51 @@ struct SchoolWeek {
     let days: [String]
     let courses: [CourseMeeting]
     let fetchedAt: Date
-    var isImported = false
+    let isImported: Bool
+    let presentationID = UUID()
 
-    var hasCourses: Bool { courses.contains { $0.visiblePeriods(isImported: isImported) != nil } }
+    private let presentation = Presentation()
+
+    init(selection: WeekSelection, days: [String], courses: [CourseMeeting], fetchedAt: Date, isImported: Bool = false) {
+        self.selection = selection
+        self.days = days
+        self.courses = courses
+        self.fetchedAt = fetchedAt
+        self.isImported = isImported
+    }
+
+    var hasCourses: Bool {
+        presentation.lock.withLock { !indexedCourses().isEmpty }
+    }
 
     func courses(on day: String) -> [CourseMeeting] {
-        courses.filter { $0.day == day && $0.visiblePeriods(isImported: isImported) != nil }
-            .sorted { ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id) }
+        presentation.lock.withLock { indexedCourses()[day] ?? [] }
+    }
+
+    var gridBlocks: [String: [TimetableGridBlock]] {
+        presentation.lock.withLock {
+            if let cached = presentation.blocks { return cached }
+            let blocks = indexedCourses().mapValues { TimetableGridBlock.merge(sortedCourses: $0, isImported: isImported) }
+            presentation.blocks = blocks
+            return blocks
+        }
+    }
+
+    // The presentation lock protects both indexes. Weeks built during import are indexed on first use.
+    private func indexedCourses() -> [String: [CourseMeeting]] {
+        if let cached = presentation.courses { return cached }
+        let visible = courses.filter { $0.visiblePeriods(isImported: isImported) != nil }
+        let grouped = Dictionary(grouping: visible, by: \.day).mapValues { meetings in
+            meetings.sorted { ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id) }
+        }
+        presentation.courses = grouped
+        return grouped
+    }
+
+    private final class Presentation {
+        let lock = NSLock()
+        var courses: [String: [CourseMeeting]]?
+        var blocks: [String: [TimetableGridBlock]]?
     }
 
     func nextCourse(at now: Date, time: (CourseMeeting) -> BellTime?) -> CourseMeeting? {

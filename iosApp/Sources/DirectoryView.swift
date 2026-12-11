@@ -51,6 +51,20 @@ struct DirectoryView: View {
     @State private var loadFailed = false
     private let openMapTarget: ((CampusChoice, String, String) -> Void)?
 
+    private struct OfficeKey: Equatable {
+        let directory: ObjectIdentifier
+        let campus: CampusFilter
+        let keyword: String
+    }
+
+    private struct OfficeResults {
+        let matches: [DirectoryOffice]
+        let colleges: [DirectoryUnit]
+        let otherUnits: [DirectoryUnit]
+    }
+
+    @State private var officeCache = LastDerivedValue<OfficeKey, OfficeResults>()
+
     init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
         _campus = State(initialValue: preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou)
         _directory = State(initialValue: CampusDirectoryStore.cached())
@@ -83,24 +97,28 @@ struct DirectoryView: View {
         .pickerStyle(.menu)
         .accessibilityIdentifier("directory.campusFilter")
         if let directory {
-            let matches = directory.search(campus: campus.code, keyword: keyword)
-            let ids = Set(matches.map(\.unitId))
-            let units = directory.unitsForCampus(campus: campus.code).filter { ids.contains($0.id) }
-            let colleges = units.filter(\.college)
-            if units.isEmpty {
+            let key = OfficeKey(directory: ObjectIdentifier(directory), campus: campus, keyword: keyword)
+            let results = officeCache.value(for: key) {
+                let matches = directory.search(campus: campus.code, keyword: keyword)
+                let ids = Set(matches.map(\.unitId))
+                let units = directory.unitsForCampus(campus: campus.code).filter { ids.contains($0.id) }
+                return OfficeResults(matches: matches, colleges: units.filter(\.college),
+                                     otherUnits: units.filter { !$0.college })
+            }
+            if results.colleges.isEmpty && results.otherUnits.isEmpty {
                 StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
             } else if !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ForEach(matches, id: \.id) { office in
+                ForEach(results.matches, id: \.id) { office in
                     NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: {
                         directoryRow(office.name == office.unit ? office.name : "\(office.unit) · \(office.name)")
                     }.buttonStyle(.plain)
                 }
             } else {
-                if !colleges.isEmpty {
-                    NavigationLink { unitList(colleges, directory: directory) } label: { directoryRow("学院") }
+                if !results.colleges.isEmpty {
+                    NavigationLink { unitList(results.colleges, directory: directory) } label: { directoryRow("学院") }
                         .buttonStyle(.plain)
                 }
-                ForEach(units.filter { !$0.college }, id: \.id) { unit in
+                ForEach(results.otherUnits, id: \.id) { unit in
                     unitLink(unit, directory: directory)
                 }
             }

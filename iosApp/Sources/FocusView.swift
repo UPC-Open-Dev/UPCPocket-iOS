@@ -4,6 +4,7 @@ struct FocusView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: LocalPlanner
+    var isActive = true
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("focus.nextPhase") private var phase: FocusPhase = .work
     @AppStorage("focus.workMinutes") private var workMinutes = 25
@@ -29,7 +30,7 @@ struct FocusView: View {
                     CampusIconButton(icon: "slider.horizontal.3", label: "设置") { showSettings = true }
                 }
                 if let issue = model.storageIssue { Text(issue).foregroundStyle(.red) }
-                TimelineView(.animation(minimumInterval: 1.0, paused: model.timer?.deadline == nil)) { context in
+                TimelineView(.animation(minimumInterval: 1.0, paused: !isActive || model.timer?.deadline == nil)) { context in
                     VStack(spacing: 16) {
                         let timer = model.timer
                         let activePhase = timer?.phase ?? phase
@@ -159,8 +160,10 @@ struct FocusView: View {
         .sheet(isPresented: $showTagsFromPage) { tagManager(isPresented: $showTagsFromPage) }
         .environment(\.calendar, CampusClock.calendar)
         .environment(\.timeZone, CampusClock.timeZone)
-        .onAppear { model.reconcile() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.reconcile() } }
+        .onChange(of: isActive, initial: true) { _, active in
+            if active { model.reconcile() }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase == .active && isActive { model.reconcile() } }
     }
 
     @ViewBuilder private var timerActions: some View {

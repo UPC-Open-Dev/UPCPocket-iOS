@@ -9,6 +9,7 @@ struct TimetableView: View {
     @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
+    let clock: CampusDisplayClock
     let imported: ImportedTimetableStore
     let openAccount: () -> Void
     @Binding var focusedDay: String?
@@ -38,37 +39,34 @@ struct TimetableView: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let today = CampusClock.day(context.date)
-            GeometryReader { geometry in
-                let width = max(0, min(1120, geometry.size.width - 40))
-                let selectedDay = shownWeek.value.flatMap { day(in: $0, today: today) }
-                PageScroll {
-                    VStack(spacing: 14) {
-                        pageHeader
-                        Picker("显示范围", selection: $displayMode) {
-                            Text("全部").tag("all")
-                            Text("仅看课程").tag("courses")
-                        }.pickerStyle(.segmented)
-                        if displayMode != "courses" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
-                        controls
-                        if !useImported, let issue = model.notice {
-                            issuePanel(issue)
-                            if EditionViews.online && model.session == .signedOut {
-                                Button("使用校方网页登录") { Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) } }
-                            }
+        let today = clock.day
+        GeometryReader { geometry in
+            let width = max(0, min(1120, geometry.size.width - 40))
+            let selectedDay = shownWeek.value.flatMap { day(in: $0, today: today) }
+            PageScroll {
+                VStack(spacing: 14) {
+                    pageHeader
+                    Picker("显示范围", selection: $displayMode) {
+                        Text("全部").tag("all")
+                        Text("仅看课程").tag("courses")
+                    }.pickerStyle(.segmented)
+                    if displayMode != "courses" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
+                    controls
+                    if !useImported, let issue = model.notice {
+                        issuePanel(issue)
+                        if EditionViews.online && model.session == .signedOut {
+                            Button("使用校方网页登录") { Task { await model.beginLogin(thenSync: true, account: account, useSavedCredentials: false) } }
                         }
-                        if let issue = imported.loadIssue {
-                            StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
-                        }
-                        content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
                     }
+                    if let issue = imported.loadIssue {
+                        StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
+                    }
+                    content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
                 }
             }
         }
         .onAppear { if displayMode != "courses" && displayMode != "all" { displayMode = "all" } }
         .onChange(of: displayMode) { _, value in if value == "courses" { showAgenda = false } }
-        .navigationTitle("课表")
         .timetableImport(imported, requested: $importAction) {
             showImported = true
             focusedDay = nil

@@ -3,8 +3,13 @@ import SwiftUI
 enum CoursePalette {
     static let colorCount = WidgetCoursePalette.count
 
+    private static let indices = BoundedCache<String, Int>(limit: 256)
+
     static func index(for name: String) -> Int {
-        WidgetCoursePalette.paletteIndex(for: name)
+        if let cached = indices[name] { return cached }
+        let index = WidgetCoursePalette.paletteIndex(for: name)
+        indices[name] = index
+        return index
     }
 
     static func color(for course: CourseMeeting, palette: AppearancePalette) -> Color {
@@ -21,10 +26,15 @@ struct TimetableGridBlock: Identifiable, Equatable {
 
     // Courses with overlapping periods share a block so every meeting stays selectable on narrow screens.
     static func make(for courses: [CourseMeeting], isImported: Bool = false) -> [TimetableGridBlock] {
-        var blocks: [TimetableGridBlock] = []
-        for course in courses.sorted(by: {
+        let sorted = courses.sorted {
             ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id)
-        }) {
+        }
+        return merge(sortedCourses: sorted, isImported: isImported)
+    }
+
+    static func merge(sortedCourses: [CourseMeeting], isImported: Bool) -> [TimetableGridBlock] {
+        var blocks: [TimetableGridBlock] = []
+        for course in sortedCourses {
             guard let visible = course.visiblePeriods(isImported: isImported) else { continue }
             if let index = blocks.indices.last, visible.lowerBound <= blocks[index].lastPeriod {
                 blocks[index].lastPeriod = max(blocks[index].lastPeriod, visible.upperBound)
@@ -78,10 +88,11 @@ struct TimetableGrid: View {
         let compact = availableWidth < 560
         let axisWidth = min(compact ? 33 : regularAxisWidth, availableWidth / 8)
         let columnWidth = (availableWidth - axisWidth) / CGFloat(max(1, week.days.count))
+        let blocksByDay = week.gridBlocks
         return HStack(alignment: .top, spacing: 0) {
             axis(width: axisWidth)
             ForEach(week.days, id: \.self) { day in
-                dayColumn(day, width: columnWidth, compact: compact)
+                dayColumn(day, blocks: blocksByDay[day] ?? [], width: columnWidth, compact: compact)
             }
         }
         .frame(width: availableWidth)
@@ -118,9 +129,8 @@ struct TimetableGrid: View {
         .background(appearance.accent.color.opacity(0.06))
     }
 
-    private func dayColumn(_ day: String, width: CGFloat, compact: Bool) -> some View {
+    private func dayColumn(_ day: String, blocks: [TimetableGridBlock], width: CGFloat, compact: Bool) -> some View {
         let selected = selectedDay == day
-        let blocks = TimetableGridBlock.make(for: week.courses(on: day), isImported: week.isImported)
         return VStack(spacing: 0) {
             Button {
                 selectDay(day)

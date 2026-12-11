@@ -105,6 +105,14 @@ enum CampusDestination: String, CaseIterable, Identifiable {
         }
     }
 
+    var navigationTitle: String {
+        switch self {
+        case .services: "校园服务"
+        case .focus: ""
+        default: title
+        }
+    }
+
     var icon: String {
         switch self {
         case .home: "house"
@@ -205,6 +213,9 @@ struct CampusRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("timetable.showImported") private var showImported = false
     @State private var destination: CampusDestination = .home
+    @State private var visited: Set<CampusDestination> = [.home]
+    @State private var clock = CampusDisplayClock()
+    @State private var firstFramePresented = false
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
     @State private var timetableDay: String?
@@ -228,26 +239,36 @@ struct CampusRootView: View {
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
-        .background { OfficialBrowserAnchor(presenter: browser).frame(width: 0, height: 0).accessibilityHidden(true) }
+        .background {
+            OfficialBrowserAnchor(presenter: browser) { firstFramePresented = true }
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        }
         .tint(appearance.resolvedAccentColor)
         .task {
             schoolAccount.restore()
             if schoolAccount.cleanupRequired {
                 _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
             }
-            grades.restore(account: schoolAccount)
-            curriculumTarget.restore(account: schoolAccount)
+            restoreAccountDetails()
             await timetable.restore()
         }
         .task {
             await appearance.restoreCustomBackgrounds()
         }
-        .task {
-            async let restoreDiagnostics: Void = diagnostics.restore()
-            async let restoreImported: Void = imported.restoreAsync()
+        .task { await imported.restoreAsync() }
+        .task(id: firstFramePresented, priority: .utility) {
+            guard firstFramePresented else { return }
+            restoreAccountDetails()
             if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            syncTodoWidget()
-            _ = await (restoreDiagnostics, restoreImported)
+            await diagnostics.restore()
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await clock.run()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            clock.update(.now)
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
@@ -265,17 +286,17 @@ struct CampusRootView: View {
             guard homePowerRefreshTrigger != nil else { return }
             await power.refreshHomeIfStale(account: schoolAccount)
         }
-        .task(id: widgetSyncTrigger) {
-            await syncWidgets()
+        .task(id: firstFramePresented ? widgetSyncTrigger : nil, priority: .utility) {
+            if firstFramePresented { await syncWidgets() }
         }
-        .task(id: cardWidgetSyncTrigger) {
-            syncCardWidget()
+        .task(id: firstFramePresented ? cardWidgetSyncTrigger : nil, priority: .utility) {
+            if firstFramePresented { syncCardWidget() }
         }
-        .task(id: powerWidgetSyncTrigger) {
-            syncPowerWidget()
+        .task(id: firstFramePresented ? powerWidgetSyncTrigger : nil, priority: .utility) {
+            if firstFramePresented { syncPowerWidget() }
         }
-        .task(id: todoWidgetSyncTrigger) {
-            syncTodoWidget()
+        .task(id: firstFramePresented ? todoWidgetSyncTrigger : nil, priority: .utility) {
+            if firstFramePresented { syncTodoWidget() }
         }
         .task(id: scenePhase == .active ? planner.timer?.deadline : nil) {
             guard scenePhase == .active, let deadline = planner.timer?.deadline else { return }
@@ -287,6 +308,7 @@ struct CampusRootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active || phase == .background else { return }
             if phase == .background {
+                guard firstFramePresented else { return }
                 syncCardWidget()
                 syncPowerWidget()
                 syncTodoWidget()
@@ -294,19 +316,19 @@ struct CampusRootView: View {
                 return
             }
             schoolAccount.restore()
-            grades.restore(account: schoolAccount)
-            curriculumTarget.restore(account: schoolAccount)
+            restoreAccountDetails()
             planner.reconcile()
-            if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-            syncTodoWidget()
+            if firstFramePresented {
+                if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+                syncTodoWidget()
+            }
             Task {
                 if schoolAccount.cleanupRequired {
                     _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
-                    grades.restore(account: schoolAccount)
-                    curriculumTarget.restore(account: schoolAccount)
+                    restoreAccountDetails()
                 }
                 await timetable.loadToday(on: CampusClock.day(.now))
-                await syncWidgets()
+                if firstFramePresented { await syncWidgets() }
             }
         }
         .onOpenURL(perform: handleDeepLink)
@@ -322,8 +344,7 @@ struct CampusRootView: View {
         }
         .onChange(of: schoolAccount.revision) { _, revision in
             chaoxing.handleAccountRevisionChange(revision)
-            grades.restore(account: schoolAccount)
-            curriculumTarget.restore(account: schoolAccount)
+            restoreAccountDetails()
         }
         .onChange(of: timetable.allowsWeekActions) { _, available in
             guard available, let jump = pendingCampusJump else { return }
@@ -342,12 +363,24 @@ struct CampusRootView: View {
 
     private var stack: some View {
         NavigationStack(path: $path) {
-            screen(destination)
-                .toolbar(.hidden, for: .navigationBar)
-                .navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: CampusPage.self) { page in
-                    detail(page).toolbar(.visible, for: .navigationBar)
+            ZStack {
+                let inactive = CampusDestination.allCases.filter { $0 != destination && visited.contains($0) }
+                ForEach([destination] + inactive) { item in
+                    let selected = item == destination
+                    screen(item, isActive: selected && path.isEmpty)
+                        .opacity(selected ? 1 : 0)
+                        .allowsHitTesting(selected)
+                        .accessibilityElement(children: selected ? .contain : .ignore)
+                        .accessibilityHidden(!selected)
+                        .zIndex(selected ? 1 : 0)
                 }
+            }
+            .navigationTitle(destination.navigationTitle)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: CampusPage.self) { page in
+                detail(page).toolbar(.visible, for: .navigationBar)
+            }
         }
     }
 
@@ -408,22 +441,22 @@ struct CampusRootView: View {
     }
 
     @ViewBuilder
-    private func screen(_ item: CampusDestination) -> some View {
+    private func screen(_ item: CampusDestination, isActive: Bool) -> some View {
         switch item {
         case .home:
-            HomeView(timetable: timetable, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
+            HomeView(timetable: timetable, clock: clock, isActive: isActive, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
                      cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:),
                      openAcademicCalendar: { path.append(.academicCalendar) }, openSettings: { path.append(.settings) },
                      openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
                      openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .timetable:
-            TimetableView(model: timetable, planner: planner, imported: imported,
+            TimetableView(model: timetable, planner: planner, clock: clock, imported: imported,
                           openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay,
                           openLocationOnMap: { openCampusMap(.timetableText($0)) })
         case .services:
-            ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
+            ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery, isActive: isActive)
         case .focus:
-            FocusView(model: planner)
+            FocusView(model: planner, isActive: isActive)
         }
     }
 
@@ -431,6 +464,7 @@ struct CampusRootView: View {
         guard destination != item else { return }
         if item != .timetable { pendingCampusJump = nil; timetable.clearLoginJump() }
         path = []
+        visited.insert(item)
         destination = item
     }
 
@@ -455,6 +489,12 @@ struct CampusRootView: View {
             now: now,
             force: force
         )
+    }
+
+    private func restoreAccountDetails() {
+        guard firstFramePresented else { return }
+        grades.restore(account: schoolAccount)
+        curriculumTarget.restore(account: schoolAccount)
     }
 
     private func syncCardWidget() {

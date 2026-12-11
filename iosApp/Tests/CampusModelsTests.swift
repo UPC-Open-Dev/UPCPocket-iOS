@@ -28,6 +28,37 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertNil(index.activeWeek(on: "2026-01-19"))
     }
 
+    func testDisplayClockUpdatesAtShanghaiDayAndGreetingBoundaries() {
+        let clock = CampusDisplayClock(now: instant("2026-12-10T15:59:59Z"))
+        XCTAssertEqual(clock.day, "2026-12-10")
+        XCTAssertEqual(clock.minute, 1439)
+        XCTAssertEqual(clock.period, .night)
+
+        clock.update(instant("2026-12-10T16:00:00Z"))
+        XCTAssertEqual(clock.day, "2026-12-11")
+        XCTAssertEqual(clock.minute, 0)
+        XCTAssertEqual(clock.period, .night)
+
+        clock.update(instant("2026-12-10T21:00:00Z"))
+        XCTAssertEqual(clock.day, "2026-12-11")
+        XCTAssertEqual(clock.minute, 300)
+        XCTAssertEqual(clock.period, .morning)
+    }
+
+    func testCachedCalendarLabelsFollowCanonicalDateValidation() {
+        for _ in 0..<2 {
+            XCTAssertEqual(CampusClock.date("2024-02-29"), instant("2024-02-28T16:00:00Z"))
+            XCTAssertEqual(CampusClock.weekday("2024-02-29"), "周四")
+            XCTAssertEqual(CampusClock.longDate("2024-02-29"), "2月29日 星期四")
+
+            for invalid in ["2025-02-29", "2024-2-29", "２０２４-02-29", "2024--02-29", "2024-02-29 "] {
+                XCTAssertNil(CampusClock.date(invalid))
+                XCTAssertEqual(CampusClock.weekday(invalid), "")
+                XCTAssertEqual(CampusClock.longDate(invalid), invalid)
+            }
+        }
+    }
+
     func testHomeNaturalWeekAndMergedOrder() {
         XCTAssertEqual(HomeDateWindow.days(containing: "2026-12-02"),
                        ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"])
@@ -52,13 +83,15 @@ final class CampusModelsTests: XCTestCase {
             CourseMeeting(id: id, name: id, day: "2025-09-01", firstPeriod: start, lastPeriod: end,
                           location: nil, teacher: nil, weeks: "")
         }
-        let blocks = TimetableGridBlock.make(for: [
+        let scheduled = week(courses: [
             course("晚课", start: 11, end: 12),
             course("早课 A", start: 1, end: 2),
             course("早课 B", start: 2, end: 4),
             course("早课 C", start: 4, end: 6),
             course("相邻课", start: 7, end: 7)
         ])
+        let blocks = scheduled.gridBlocks["2025-09-01"] ?? []
+        XCTAssertEqual(scheduled.gridBlocks.count, 1)
         XCTAssertEqual(blocks.map(\.firstPeriod), [1, 7, 11])
         XCTAssertEqual(blocks.map(\.lastPeriod), [6, 7, 12])
         XCTAssertEqual(blocks.map { $0.courses.map(\.id) }, [["早课 A", "早课 B", "早课 C"], ["相邻课"], ["晚课"]])

@@ -11,6 +11,13 @@ struct AcademicCalendarView: View {
     @State private var group = "all"
     @State private var month = CampusClock.calendar.startOfDay(for: .now)
 
+    private struct MonthGrid {
+        let weeks: [[Date]]
+        let milestones: [Date: [AcademicCalendarEvent]]
+    }
+
+    @State private var monthGridCache = LastDerivedValue<Date, MonthGrid>()
+
     var body: some View {
         PageScroll(maxWidth: 760) {
             if let data {
@@ -56,6 +63,14 @@ struct AcademicCalendarView: View {
             + Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
         let parts = calendar.dateComponents([.year, .month], from: month)
         let monthTitle = "\(parts.year ?? 0)年\(parts.month ?? 0)月"
+        let monthStart = calendar.dateInterval(of: .month, for: month)?.start ?? month
+        let grid = monthGridCache.value(for: monthStart) {
+            let weeks = AcademicCalendarData.weeks(in: month)
+            let milestones = Dictionary(uniqueKeysWithValues: weeks.flatMap { $0 }.map {
+                ($0, data.events(on: $0).filter(\.milestone))
+            })
+            return MonthGrid(weeks: weeks, milestones: milestones)
+        }
         return VStack(spacing: 8) {
             HStack {
                 monthButton(-1, data: data)
@@ -69,13 +84,13 @@ struct AcademicCalendarView: View {
             LazyVGrid(columns: columns, spacing: 4) {
                 Text("周次")
                 ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { Text($0) }
-                ForEach(AcademicCalendarData.weeks(in: month), id: \.self) { dates in
+                ForEach(grid.weeks, id: \.self) { dates in
                     Text(dates.first.flatMap { data.weekLabel(on: $0) } ?? "—")
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                     ForEach(dates, id: \.self) { day in
                         if calendar.isDate(day, equalTo: month, toGranularity: .month) {
-                            dayCell(day, data: data)
+                            dayCell(day, markers: grid.milestones[day] ?? [])
                         } else {
                             Color.clear.aspectRatio(1, contentMode: .fit)
                                 .accessibilityHidden(true)
@@ -102,8 +117,7 @@ struct AcademicCalendarView: View {
         .accessibilityLabel(delta < 0 ? "上个月" : "下个月")
     }
 
-    private func dayCell(_ day: Date, data: AcademicCalendarData) -> some View {
-        let markers = data.events(on: day).filter(\.milestone)
+    private func dayCell(_ day: Date, markers: [AcademicCalendarEvent]) -> some View {
         let marker = markers.first { $0.category == "exam" }
             ?? markers.first { $0.suspendClasses } ?? markers.first
         let tint = marker.map(eventTint) ?? appearance.resolvedAccentColor

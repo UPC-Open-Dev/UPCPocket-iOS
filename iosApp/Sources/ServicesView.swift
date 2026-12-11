@@ -124,6 +124,15 @@ struct ServicesView: View {
     let open: (CampusService) -> Void
     @Binding var category: ServiceCategory
     @Binding var query: String
+    var isActive = true
+
+    private struct FilterKey: Equatable {
+        let directory: ObjectIdentifier
+        let category: ServiceCategory
+        let query: String
+    }
+
+    @State private var groupsCache = LastDerivedValue<FilterKey, [ServiceCategory: [CampusService]]>()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -139,20 +148,23 @@ struct ServicesView: View {
                             filterButton(item)
                         }
                     }
-                    let items = directory.filtered(category: category, query: query)
-                    if items.isEmpty {
+                    let key = FilterKey(directory: ObjectIdentifier(directory), category: category, query: query)
+                    let groups = groupsCache.value(for: key) {
+                        Dictionary(grouping: directory.filtered(category: category, query: query)) {
+                            $0.isOfficial ? .official : $0.category
+                        }
+                    }
+                    if groups.isEmpty {
                         StatePanel(title: "没有匹配的服务", detail: "换个关键词，或切回全部。", icon: "magnifyingglass",
                                    actionLabel: query.isEmpty ? nil : "清除搜索") { query = "" }
                     } else if category == .official {
-                        serviceGroup(.official, items: items)
+                        serviceGroup(.official, items: groups[.official] ?? [])
                     } else {
                         ForEach([ServiceCategory.study, .life, .campus]) { group in
-                            let rows = items.filter { !$0.isOfficial && $0.category == group }
-                            if !rows.isEmpty { serviceGroup(group, items: rows) }
+                            if let rows = groups[group] { serviceGroup(group, items: rows) }
                         }
-                        if category == .all {
-                            let official = items.filter(\.isOfficial)
-                            if !official.isEmpty { serviceGroup(.official, items: official) }
+                        if category == .all, let official = groups[.official] {
+                            serviceGroup(.official, items: official)
                         }
                     }
                 }
@@ -161,7 +173,9 @@ struct ServicesView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .background { PocketBackdrop() }
-        .navigationTitle("校园服务")
+        .onChange(of: isActive) { _, active in
+            if !active { searchFocused = false }
+        }
     }
 
     private var header: some View {
@@ -187,6 +201,8 @@ struct ServicesView: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
                 .accessibilityLabel("搜索服务")
+                .accessibilityHidden(!isActive)
+                .disabled(!isActive)
             if !query.isEmpty {
                 Button {
                     query = ""
@@ -427,13 +443,29 @@ final class OfficialBrowserPresenter {
 
 struct OfficialBrowserAnchor: UIViewControllerRepresentable {
     let presenter: OfficialBrowserPresenter
+    let onFirstAppearance: () -> Void
 
-    func makeUIViewController(context: Context) -> UIViewController {
-        let controller = UIViewController()
+    final class Controller: UIViewController {
+        var onFirstAppearance: (() -> Void)?
+        private var didAppear = false
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard !didAppear else { return }
+            didAppear = true
+            let action = onFirstAppearance
+            onFirstAppearance = nil
+            Task(priority: .utility) { action?() }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
         controller.view.backgroundColor = .clear
+        controller.onFirstAppearance = onFirstAppearance
         presenter.host = controller
         return controller
     }
 
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    func updateUIViewController(_ controller: Controller, context: Context) {}
 }
