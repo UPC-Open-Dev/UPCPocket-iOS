@@ -109,6 +109,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                IcpFilingFooter(showLabel: false)
             }
         }
         .navigationTitle("设置")

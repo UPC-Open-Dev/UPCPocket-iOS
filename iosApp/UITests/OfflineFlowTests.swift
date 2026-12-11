@@ -246,6 +246,82 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(course(fixture.firstCourse, in: app).waitForExistence(timeout: 15))
     }
 
+    func testTimetableGridMixedDurationCoursesDoNotOverlap() throws {
+        let runID = UUID().uuidString.prefix(8)
+        let c1Name = "UI Early \(runID)"
+        let c2Name = "UI Mid \(runID)"
+        let c3Name = "UI Late \(runID)"
+        let slots: [String: [[String: Any]]] = [
+            "c_1": [["course_name": c1Name, "week": "1", "lessArr": [1, 2]]],
+            "c_8": [["course_name": c2Name, "week": "1", "lessArr": [8, 9]]],
+            "c_10": [["course_name": c3Name, "week": "1", "lessArr": [10, 11, 12]]]
+        ]
+        let fixture = try TimetableFixture(firstWeekDaySlots: slots)
+        let app = XCUIApplication()
+        app.launchArguments = ["-timetable.layout", "grid", "-timetable_display_mode", "courses"]
+        app.launch()
+        app.buttons["课表"].tap()
+
+        pasteTimetable(fixture.json, in: app)
+        let confirmation = app.alerts["确认导入课表"]
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 15))
+        confirmation.buttons["确认导入"].tap()
+
+        let c1 = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", c1Name)).firstMatch
+        let c2 = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", c2Name)).firstMatch
+        let c3 = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", c3Name)).firstMatch
+        XCTAssertTrue(c1.waitForExistence(timeout: 10))
+        XCTAssertTrue(c2.waitForExistence(timeout: 10))
+        XCTAssertTrue(c3.waitForExistence(timeout: 10))
+
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<4 where !c3.isHittable {
+            scroll.swipeUp()
+        }
+
+        let f1 = c1.frame
+        let f2 = c2.frame
+        let f3 = c3.frame
+        XCTAssertLessThan(f1.maxY, f2.minY)
+        XCTAssertLessThan(f2.maxY, f3.minY)
+        XCTAssertGreaterThanOrEqual(f3.minY - f2.maxY, 2)
+        XCTAssertLessThan(f2.height, f3.height * 0.8)
+    }
+
+    func testSettingsAndAboutShowIcpFilingFooter() {
+        let app = XCUIApplication()
+        app.launch()
+        let settings = app.buttons["设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+
+        let expectedLabel = "工信部 ICP 备案查询：蜀ICP备2026078494号-2A"
+        let scroll = app.scrollViews.firstMatch
+        let footer = app.descendants(matching: .any)["icp.filingFooter"]
+        for _ in 0..<4 where !footer.isHittable {
+            scroll.swipeUp()
+        }
+        XCTAssertTrue(footer.exists)
+        XCTAssertEqual(footer.label, expectedLabel)
+
+        let about = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "关于 UPC Pocket")).firstMatch
+        for _ in 0..<4 where !about.isHittable {
+            scroll.swipeDown()
+        }
+        XCTAssertTrue(about.waitForExistence(timeout: 5))
+        XCTAssertTrue(about.isHittable)
+        about.tap()
+
+        XCTAssertTrue(app.navigationBars["关于 UPC Pocket"].waitForExistence(timeout: 10))
+        let aboutScroll = app.scrollViews.firstMatch
+        let aboutFooter = app.descendants(matching: .any)["icp.filingFooter"]
+        for _ in 0..<8 where !aboutFooter.isHittable {
+            aboutScroll.swipeUp()
+        }
+        XCTAssertTrue(aboutFooter.exists)
+        XCTAssertEqual(aboutFooter.label, expectedLabel)
+    }
+
     func testLocalTodoEditsCompletionAndRelaunch() {
         let app = XCUIApplication()
         let title = "UI Todo \(UUID().uuidString.prefix(8))"
@@ -350,7 +426,7 @@ private struct TimetableFixture {
     let secondCourse: String
     let json: String
 
-    init() throws {
+    init(firstWeekDaySlots: [String: [[String: Any]]]? = nil) throws {
         let runID = UUID().uuidString.prefix(8)
         firstCourse = "UI Course A \(runID)"
         secondCourse = "UI Course B \(runID)"
@@ -368,8 +444,13 @@ private struct TimetableFixture {
                 let date = try XCTUnwrap(calendar.date(byAdding: .day, value: offset * 7 + day, to: start))
                 return formatter.string(from: date)
             }
-            let course: [String: Any] = ["course_name": name, "week": "\(offset + 1)", "lessArr": [1]]
-            return ["week": offset + 1, "dates": dates, "classes": dates.map { _ in ["c_1": [course]] }]
+            if offset == 0, let firstWeekDaySlots {
+                return ["week": offset + 1, "dates": dates,
+                        "classes": dates.indices.map { $0 == 0 ? firstWeekDaySlots : [:] }]
+            } else {
+                let course: [String: Any] = ["course_name": name, "week": "\(offset + 1)", "lessArr": [1]]
+                return ["week": offset + 1, "dates": dates, "classes": dates.map { _ in ["c_1": [course]] }]
+            }
         }
         let document: [String: Any] = [
             "version": 3, "encoding": "UTF-8", "errors": [],

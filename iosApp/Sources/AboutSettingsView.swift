@@ -30,6 +30,7 @@ struct AboutSettingsView: View {
                 sourcesAndBoundariesCard
                 communityCard
                 openSourceCard
+                IcpFilingFooter(showLabel: true)
             }
         }
         .navigationTitle("关于 UPC Pocket")
@@ -459,5 +460,32 @@ private struct OpenSourceLicensesView: View {
         }
         .navigationTitle("开源许可证")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct IcpFilingFooter: View {
+    static let filingNumber = "蜀ICP备2026078494号-2A"
+    static let lookupURL = URL(string: "https://beian.miit.gov.cn/")!
+
+    let showLabel: Bool
+
+    var displayText: String {
+        showLabel ? "ICP 备案号：\(Self.filingNumber)" : Self.filingNumber
+    }
+
+    var body: some View {
+        Link(destination: Self.lookupURL) {
+            Text(displayText)
+                .font(showLabel ? .footnote : .caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("工信部 ICP 备案查询：\(Self.filingNumber)")
+        .accessibilityIdentifier("icp.filingFooter")
     }
 }
