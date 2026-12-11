@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UPCPocketKit
 
-struct PowerEntry: Equatable {
+struct PowerEntry: Equatable, Codable {
     let building: String
     let room: String
     let kwh: String
@@ -117,6 +117,7 @@ final class PowerModel {
     private static let lastRoomKey = "power.lastRoom"
 
     private(set) var entry: PowerEntry?
+    let meters: TangdaowanPowerHistory
     private(set) var issue: String?
     private(set) var busy = false
     private(set) var hasRestored = false
@@ -139,6 +140,7 @@ final class PowerModel {
 
     init(defaults: UserDefaults = .standard, diagnostics: DiagnosticSettingsModel? = nil) {
         self.storage = SharedPowerStorage()
+        self.meters = TangdaowanPowerHistory(file: TangdaowanPowerHistory.localFile("tangdaowan-power-history-v1.json"))
         self.defaults = defaults
         self.diagnostics = diagnostics
         self.lastBuilding = defaults.string(forKey: Self.lastBuildingKey) ?? ""
@@ -147,6 +149,7 @@ final class PowerModel {
 
     init(storage: any PowerStorage, defaults: UserDefaults = .standard, diagnostics: DiagnosticSettingsModel? = nil) {
         self.storage = storage
+        self.meters = TangdaowanPowerHistory()
         self.defaults = defaults
         self.diagnostics = diagnostics
         self.lastBuilding = defaults.string(forKey: Self.lastBuildingKey) ?? ""
@@ -163,6 +166,10 @@ final class PowerModel {
         return cacheReadFailed ? "电量缓存读取失败" : "尚无本机记录"
     }
 
+    func entry(for campus: CampusChoice) -> PowerEntry? {
+        campus == .tangdaowan ? entry : nil
+    }
+
     func restore() async {
         guard !busy, !queryBusy, !readingCache else { return }
         let id = generation
@@ -173,13 +180,15 @@ final class PowerModel {
         cacheReadFailed = false
         switch result {
         case .success(let value):
-            entry = value
+            meters.restore(legacy: value)
+            entry = meters.newest ?? value
             issue = nil
             if lastBuilding.isEmpty && lastRoom.isEmpty {
                 saveSelection(building: value.building, room: value.room)
             }
         case .failure(.cacheMissing):
-            entry = nil
+            meters.restore(legacy: nil)
+            entry = meters.newest
             issue = nil
         case .failure(let error):
             cacheReadFailed = true
@@ -225,6 +234,7 @@ final class PowerModel {
         switch result {
         case .success(let output):
             if let reading = output.reading {
+                meters.record(reading)
                 entry = reading
                 candidates = []
                 queryIssue = nil
@@ -264,6 +274,7 @@ final class PowerModel {
         busy = false
         switch result {
         case .success(let value):
+            meters.record(value)
             entry = value
             issue = nil
             queryIssue = nil
@@ -285,15 +296,17 @@ final class PowerModel {
         }
     }
     func clearEstimate() { estimate = nil; estimateIssue = nil }
-    func clear() async {
+    func clear(meter: TangdaowanMeter? = nil) async {
         guard !busy, !queryBusy else { return }
         generation = UUID()
         busy = true
-        let result = await storage.clear()
+        let clearsLatest = meter == nil || entry.map { TangdaowanMeter.kind(of: $0.building) } == meter
+        let result: Result<Void, PocketIssue> = clearsLatest ? await storage.clear() : .success(())
         busy = false
         switch result {
         case .success:
-            entry = nil
+            meters.clear(meter)
+            entry = meters.newest
             issue = nil
             candidates = []
             queryIssue = nil

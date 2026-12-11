@@ -123,6 +123,44 @@ final class ClassroomParityTests: XCTestCase {
         XCTAssertEqual(model.filters.periods, ClassroomPeriodGroup.afternoon.periods)
     }
 
+    func testInlineDragUsesOriginalAnchorAndSupportsRetraction() {
+        let base: Set<Int> = [2, 3, 7]
+        XCTAssertEqual(ClassroomPresentation.dragPeriods(from: base, anchor: 1, end: 5), [1, 2, 3, 4, 5, 7])
+        XCTAssertEqual(ClassroomPresentation.dragPeriods(from: base, anchor: 1, end: 2), [1, 2, 3, 7])
+        XCTAssertEqual(ClassroomPresentation.dragPeriods(from: base, anchor: 3, end: 1), [7])
+        XCTAssertEqual(ClassroomPresentation.dragPeriods(from: base, anchor: 3, end: 3), [2, 7])
+        XCTAssertEqual(ClassroomPresentation.roomColumns(width: 304, accessibility: false), 4)
+        XCTAssertEqual(ClassroomPresentation.roomColumns(width: 220, accessibility: false), 2)
+        XCTAssertEqual(ClassroomPresentation.roomColumns(width: 304, accessibility: true), 1)
+        XCTAssertEqual(ClassroomPresentation.roomRowHeights([44, 74, 50, 90, 45], columns: 4), [90, 60])
+    }
+
+    func testClearPeriodsRetainsDirectoryAndPerCampusFilters() async {
+        let name = "ClassroomDirectoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let service = ParityFakeClassroomService()
+        let model = ClassroomModel(service: service, defaults: defaults)
+        model.selectCampus(.guzhenkou)
+        service.nextResult = .success(ClassroomAvailability(buildings: ["全部", "卓越教学楼"], rooms: [
+            AvailableClassroom(id: "a", name: "卓越A101", building: "卓越教学楼", capacity: 50, available: false),
+            AvailableClassroom(id: "b", name: "卓越B101", building: "卓越教学楼", capacity: nil),
+        ]))
+        await model.query()
+        model.selectBuilding("卓越教学楼")
+        model.selectWing(.a)
+        model.setInlinePeriods([])
+        await model.refreshSelection()
+        XCTAssertNil(model.matchingResult)
+        XCTAssertEqual(service.requests.count, 1)
+        XCTAssertEqual(model.directoryRooms.map(\.id), ["a"])
+        model.selectCampus(.tangdaowan)
+        model.selectCampus(.guzhenkou)
+        XCTAssertEqual(model.filters.building, "卓越教学楼")
+        XCTAssertEqual(model.wingFilter, .a)
+        XCTAssertEqual(model.directoryRooms.map(\.id), ["a"])
+    }
+
     func testCampusTabDragMathBoundsAndCenters() {
         let barWidth: CGFloat = 400
         let inset: CGFloat = 5

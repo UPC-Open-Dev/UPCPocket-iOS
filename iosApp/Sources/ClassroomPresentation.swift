@@ -81,6 +81,25 @@ struct BuildingRoomGroup: Identifiable, Equatable {
 }
 
 enum ClassroomPresentation {
+    static func dragPeriods(from base: Set<Int>, anchor: Int, end: Int) -> Set<Int> {
+        guard (1...13).contains(anchor), (1...13).contains(end) else { return base }
+        let range = min(anchor, end)...max(anchor, end)
+        return base.contains(anchor) ? base.subtracting(range) : base.union(range)
+    }
+
+    static func roomColumns(width: CGFloat, accessibility: Bool) -> Int {
+        if accessibility { return width >= 550 ? 2 : 1 }
+        if width >= 301 { return 4 }
+        if width >= 224 { return 3 }
+        return width >= 147 ? 2 : 1
+    }
+
+    static func roomRowHeights(_ heights: [CGFloat], columns: Int) -> [CGFloat] {
+        stride(from: 0, to: heights.count, by: columns).map { start in
+            max(60, heights[start..<min(start + columns, heights.count)].max() ?? 0)
+        }
+    }
+
     static func groupSelectionState(
         selected: Set<Int>,
         group: ClassroomPeriodGroup

@@ -119,6 +119,7 @@ struct PowerWidgetPayload: VersionedWidgetPayload {
     let kwh: String?
     let recordedAtEpochMillis: Int64?
     let isQueried: Bool
+    var campusName: String? = nil
 
     func contentEquals(_ other: PowerWidgetPayload?) -> Bool {
         guard let other else { return false }
@@ -129,6 +130,7 @@ struct PowerWidgetPayload: VersionedWidgetPayload {
             && kwh == other.kwh
             && recordedAtEpochMillis == other.recordedAtEpochMillis
             && isQueried == other.isQueried
+            && campusName == other.campusName
     }
 }
 

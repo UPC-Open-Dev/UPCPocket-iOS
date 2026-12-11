@@ -215,9 +215,9 @@ final class PowerWidgetBridge {
     }
 
     @discardableResult
-    func sync(power: PowerModel, now: Date = .now, force: Bool = false) -> WidgetSnapshotWriteResult {
+    func sync(power: PowerModel, campus: CampusChoice = .tangdaowan, now: Date = .now, force: Bool = false) -> WidgetSnapshotWriteResult {
         guard power.hasRestored else { return .deferred }
-        let payload = buildPayload(entry: power.entry, now: now)
+        let payload = buildPayload(entry: power.entry(for: campus), campus: campus, now: now)
         return CompanionWidgetPublishHelper.publish(
             payload,
             store: fileStore,
@@ -230,8 +230,9 @@ final class PowerWidgetBridge {
         )
     }
 
-    func buildPayload(entry: PowerEntry?, now: Date = .now) -> PowerWidgetPayload {
+    func buildPayload(entry: PowerEntry?, campus: CampusChoice = .tangdaowan, now: Date = .now) -> PowerWidgetPayload {
         let generatedAt = Int64(now.timeIntervalSince1970 * 1000)
+        let campusName = campus == .guzhenkou ? campus.name : nil
         guard let entry else {
             return PowerWidgetPayload(
                 schemaVersion: PowerWidgetPayload.currentSchemaVersion,
@@ -241,7 +242,8 @@ final class PowerWidgetBridge {
                 room: nil,
                 kwh: nil,
                 recordedAtEpochMillis: nil,
-                isQueried: false
+                isQueried: false,
+                campusName: campusName
             )
         }
         return PowerWidgetPayload(
@@ -252,7 +254,8 @@ final class PowerWidgetBridge {
             room: entry.room,
             kwh: entry.kwh,
             recordedAtEpochMillis: Int64(entry.recordedAt.timeIntervalSince1970 * 1000),
-            isQueried: entry.isQueried
+            isQueried: entry.isQueried,
+            campusName: campusName
         )
     }
 }

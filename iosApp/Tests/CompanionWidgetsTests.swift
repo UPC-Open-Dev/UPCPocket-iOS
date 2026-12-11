@@ -77,7 +77,7 @@ final class CompanionWidgetsTests: XCTestCase {
 
     func testWidgetGuideListsAllFamiliesUsedByTheExtension() {
         XCTAssertEqual(PocketWidget.allCases.map(\.title),
-                       ["今日课表", "今明课表", "本周课表", "校园卡余额", "唐岛湾电量", "待办清单"])
+                       ["今日课表", "今明课表", "本周课表", "校园卡余额", "宿舍电量", "待办清单"])
         XCTAssertEqual(PocketWidget.allCases.map(\.sizeLabel), [
             "桌面 小、中 · 锁屏 矩形、行内",
             "桌面 中、大",

@@ -64,7 +64,7 @@ flowchart LR
 
 `PocketResult<T>` 保留可空的 `value` 与 `error`。公开版在线认证、同步和查询返回 `value == nil`、`error == CLOSED_SOURCE`。Swift 通过 `PocketIssue.closedSource` 显示闭源提示。旧签名中无法携带错误的地址与导航方法返回空地址、`nil` 或 `false`。教务旧版解析状态包含 `CLOSED_SOURCE`，与成功但没有数据的 `EMPTY` 有明确区别。
 
-课表的 `cachedIndex()`、`cachedWeek()` 和 `cachedWeekForDate()` 保留离线读取。缺失快照时返回 `CACHE_MISSING`。`refreshIndex()` 和 `syncWeek()` 直接失败，已有缓存可继续使用。`signOut()` 清除校园课表缓存。空闲教室查询仍接受校区、日期、楼栋和节次，公开版返回闭源错误。
+课表的 `cachedIndex()`、`cachedWeek()` 和 `cachedWeekForDate()` 保留离线读取。缺失快照时返回 `CACHE_MISSING`。`refreshIndex()` 和 `syncWeek()` 直接失败，已有缓存可继续使用。`signOut()` 清除校园课表缓存。空闲教室查询接受校区、日期、楼栋和第 1–13 节。全天安排的 `schedule(roomCode:date:)` 接受教室代码及日期，成功结果含 13 节状态。公开版的两种查询均返回 `CLOSED_SOURCE`。
 
 ## 成绩与学分
 
@@ -100,7 +100,7 @@ flowchart LR
 
 ## 宿舍电量
 
-唐岛湾保留本机已有读数、手工记录、清除和按金额及单价估算电量。唐岛湾线上查询及古镇口线上入口显示闭源提示。
+唐岛湾保留既有单读数缓存供首页和组件使用。宿舍表、空调表与趋势另存于本机 `tangdaowan-power-history-v1.json`，文件原子写入，排除备份并使用首次解锁后可访问的文件保护。每个楼栋与房间保留最近 60 点，间隔不足 8 小时的读数替换最新点。唐岛湾线上查询和古镇口原生查询在公开版显示闭源提示。
 
 ## 校园地图
 
@@ -123,7 +123,7 @@ SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图
 
 桌面与锁屏小组件通过嵌入式 WidgetKit 扩展 `UPCPocketWidgets`（`com.upcpocket.ios.widgets`，支持 iPhone/iPad `1,2` 与 iOS 17.0 下限）与主应用共享只读快照。[WidgetShared](../iosApp/WidgetShared/) 与 [Widgets](../iosApp/Widgets/) 以 `APPLICATION_EXTENSION_API_ONLY=YES` 编译，不链接 `UPCPocketKit`。主应用内的 [TimetableWidgetBridge](../iosApp/Sources/TimetableWidgetBridge.swift) 与 [CompanionWidgetBridges](../iosApp/Sources/CompanionWidgetBridges.swift) 在启动（等待各缓存/存储就绪后）、场景前后台切换及对应数据变化时，经 [WidgetSnapshotFileStore](../iosApp/WidgetShared/WidgetSnapshotStore.swift) 将只读快照原子写入 App Group 容器的 `Library/Application Support/UPCPocketWidget/` 目录（包括 `timetable-widget-v1.json`、`card-balance-widget-v1.json`、`power-widget-v1.json` 与 `todo-widget-v1.json`，优先读取 `UPCPocketAppGroupIdentifier`，其次推导 `group.<hostBundleId>`，并在无 App Group 侧载场景安全降级不写盘）。自动写入仅在内容变更时请求 `WidgetCenter` 刷新。点按组件通过 `upcpocket://timetable?day=YYYY-MM-DD`、`upcpocket://card`、`upcpocket://power`、`upcpocket://todo`（含 `?action=create` / `?id=<UUID>`）或 `upcpocket://account` 拉起主应用对应页面；换号或删号时 `AccountCleanupCoordinator` 会立即清理校园课表与校园卡余额组件快照（校园卡组件快照不保存学号）。
 
-「设置 → 桌面与锁屏小组件」列出今日课表、今明课表、本周课表、校园卡余额、唐岛湾电量及待办清单的桌面和锁屏尺寸。组件扩展与设置页共用尺寸清单。状态页读取四份磁盘快照，显示上海时间写入时间、数据可用状态及 App Group 不可用、无文件或读取失败。「立即同步」使用当前本机数据强制重写可用快照，遵循现有缓存恢复、账号切换和清理约束。写入后请求 WidgetKit 刷新，显示时机由系统决定。 [尺寸清单](../iosApp/WidgetShared/PocketWidget.swift) · [设置与诊断](../iosApp/Sources/WidgetSettingsView.swift) · [Apple 组件刷新说明](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
+「设置 → 桌面与锁屏小组件」列出今日课表、今明课表、本周课表、校园卡余额、宿舍电量及待办清单的桌面和锁屏尺寸。组件扩展与设置页共用尺寸清单。状态页读取四份磁盘快照，显示上海时间写入时间、数据可用状态及 App Group 不可用、无文件或读取失败。「立即同步」使用当前本机数据强制重写可用快照，遵循现有缓存恢复、账号切换和清理约束。写入后请求 WidgetKit 刷新，显示时机由系统决定。 [尺寸清单](../iosApp/WidgetShared/PocketWidget.swift) · [设置与诊断](../iosApp/Sources/WidgetSettingsView.swift) · [Apple 组件刷新说明](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date/)
 
 课表组件快照 v2 只提供课程名称、地点、日期和时间等展示字段。主应用启动或同步组件时重建旧快照，换号清理以 App Group 中实际保存的课表来源为准。课表、余额、电量和待办组件内容标记为隐私敏感，WidgetKit 按系统的锁定访问设置遮盖内容。 [Android 组件数据边界](https://github.com/dlam12138/UPCPocket/blob/7106abb3614d5208e6f3f3e44cb6edb1d7c83781/docs/PRIVACY.md#小组件与刷新) · [Apple WidgetKit 隐私遮盖](https://developer.apple.com/documentation/widgetkit/creating-a-widget-extension#Hide-sensitive-content)
 

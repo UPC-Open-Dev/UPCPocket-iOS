@@ -11,7 +11,7 @@ enum PocketWidget: CaseIterable, Identifiable {
         case .todayTomorrow: "今明课表"
         case .week: "本周课表"
         case .cardBalance: "校园卡余额"
-        case .power: "唐岛湾电量"
+        case .power: "宿舍电量"
         case .todo: "待办清单"
         }
     }
