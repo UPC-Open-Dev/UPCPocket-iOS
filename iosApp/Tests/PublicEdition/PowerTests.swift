@@ -58,10 +58,12 @@ final class PowerTests: XCTestCase {
         let model = PowerModel(storage: storage, defaults: testDefaults())
         let task = Task { await model.restore() }
         while storage.pending == nil { await Task.yield() }
+        XCTAssertEqual(model.homeCacheDetail, "读取中…")
         await model.clear()
         storage.pending?.resume(returning: .success(PowerEntry(building: "旧楼", room: "101", kwh: "1", recordedAt: Date())))
         await task.value
         XCTAssertNil(model.entry)
+        XCTAssertEqual(model.homeCacheDetail, "尚无本机记录")
     }
     func testOldRestoreCannotOverwriteSave() async {
         let storage = DelayedPowerStorage()
@@ -78,6 +80,11 @@ final class PowerTests: XCTestCase {
         let model = PowerModel(storage: storage, defaults: testDefaults())
         await model.restore()
         XCTAssertEqual(model.summary, "尚无电量记录")
+        XCTAssertEqual(model.homeCacheDetail, "尚无本机记录")
+        storage.failure = .storage
+        await model.restore()
+        XCTAssertEqual(model.homeCacheDetail, "电量缓存读取失败")
+        storage.failure = nil
         await model.save(building: "一号楼", room: "101", kwh: "12")
         XCTAssertTrue(model.summary.contains("12 度"))
         storage.failure = .storage

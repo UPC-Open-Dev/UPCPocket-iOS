@@ -11,13 +11,16 @@
 | 学校账号 | 设备钥匙串储存，换号、改密或删号清理账号关联缓存。校内 CAS 登录实现已抽离。 |
 | 课表 | 可离线打开已有缓存或由用户导入 V3 学期课表。学期选周、周网格和日列表保留。 |
 | 成绩与学分 | 读取与当前账号绑定的已有 AES-GCM 加密成绩快照，可结合公开培养方案估算学分进度。 |
-| 办公通讯录与教师名录 | 111 条公开办公通讯录、1,860 位教师资料及已有学校官网链接可离线查找。 |
-| 公开培养方案 | 随包保留 2024–2026 级专业方案和公开来源，支持在本机选择专业目标。 |
+| 办公通讯录与教师名录 | 124 个公开办公窗口、202 个电话条目及 1,860 位教师资料可离线查找。支持筛选东营科教园区。 |
+| 公开培养方案 | 2023–2026 级共 316 个专业条目。培养方案与成绩页可直达已选专业和方向，并清除同一个本机目标。 |
+| 校历 | 服务与首页「教学周」可打开 2026–2027 学年离线月历，查看五个学年阶段、关键节点及作息节次。 |
 | 宿舍电量与校园卡 | 唐岛湾手工记录、充值估算及已有电量和余额快照留在本机，在线查询入口显示闭源说明。 |
 | 待办、日程与专注 | 支持本机跨日日程、待办排序和一次性系统提醒，番茄钟保留暂停、补录与统计。 |
 | 首页、外观及组件 | 保留本机偏好、隐私遮罩、桌面及锁屏快照深链，以及默认关闭的本机脱敏诊断。 |
 
-办公通讯录的单位 ID、学院标记及顺序来自 Android MIT 版本的 [目录数据](https://github.com/dlam12138/UPCPocket/blob/6001b5bd4834d70c4fae4611298e0f7656f48ed4/feature/directory/src/main/assets/campus_directory.json)；iOS 保留三条两校区通用记录的原有筛选行为。
+离线校历、办公通讯录、培养方案和首页诗词对照 Android 2.2.2 的固定提交 `7b8fe97`（AGPL-3.0），已有 MIT 许可文本继续随包保留。通讯录保留三条唐岛湾和古镇口的通用记录。培养方案的 118 份 JSON 与该版本逐字节一致，2023 级来源记录保留官网 754 页版的页码、选修学分差异和核对说明。 [Android 校历数据](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/campus-assistant/src/main/assets/academic-calendar-2026-2027.json) · [Android 通讯录数据](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/directory/src/main/assets/campus_directory.json) · [培养方案来源和许可](../iosApp/Sources/CurriculumResources/PROVENANCE.txt)
+
+本次核对的官网 754 页版与随包索引的 SHA-256 一致。电子信息工程的选修要求为 30 学分，软件工程为 32.5 学分，化工安全工程的专业培养计划要求为 171.5 学分。 [电子信息工程 PDF 第 488 页](https://geori.upc.edu.cn/_upload/article/files/a8/88/d8e146c74a7b9439163b389101bc/3503096a-78b6-444e-870c-8c7d310f4195.pdf#page=488) · [软件工程 PDF 第 559 页](https://geori.upc.edu.cn/_upload/article/files/a8/88/d8e146c74a7b9439163b389101bc/3503096a-78b6-444e-870c-8c7d310f4195.pdf#page=559) · [化工安全工程 PDF 第 196 页](https://geori.upc.edu.cn/_upload/article/files/a8/88/d8e146c74a7b9439163b389101bc/3503096a-78b6-444e-870c-8c7d310f4195.pdf#page=196)
 
 ## 已接入的离线功能
 
@@ -29,6 +32,8 @@ V3 是早期 Web/PWA 课表导出的离线文件格式。文件或粘贴文本�
 - 周网格以校方周日期和节次排列。相同课程名经过稳定哈希获得同一色调；有重叠的课程合为可点开的一组，保留每门课程详情。 [Android 配色](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableCourseColors.kt) · [iOS 网格](../iosApp/Sources/TimetableGrid.swift)
 - 服务目录统一处理分类、搜索和置顶。保留学校公开官网和学习平台，网页使用系统提供的内置浏览界面。 [官方网页](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/official/OfficialWebLinks.kt) · [学习平台](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)
 - 外观设置支持跟随系统、浅色和深色，以及「液态玻璃」与「质感」两套表面与按钮体系（含背景氛围渐变、高光描边、通透玻璃圆形/胶囊按键与实色高对比模式）。SwiftUI 通过环境将设置传给各页面，开启系统减弱透明度时采用实色背景。 [Android 设计系统](https://github.com/dlam12138/UPCPocket/tree/ac232ff3d7308f30d180b3cc60e80db6108bad4d/core/designsystem) · [iOS 样式系统](../iosApp/Sources/PocketStyle.swift)
+- 首页教学周以中国标准时间计算，校历覆盖范围外使用已同步或导入的课表。纪念日可调整字号，外观提供石油大学蓝（`#133F62`）。节日诗词优先于包含季节与时段权重的日常诗词池。 [Android 首页诗词](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/app/src/main/java/com/upcpocket/app/ui/home/HomeHeroPoems.kt)
+- 校园账户区分缓存读取中、暂无记录和读取失败。完整版在首页前台、账号授权有效且缓存超过 30 分钟时，可刷新当前校园卡余额或已查询过的唐岛湾宿舍电量。公开版的校内接口继续返回闭源状态。 [Android 首页缓存](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/app/src/main/java/com/upcpocket/app/ui/home/HomeOverview.kt)
 
 ## 离线地图数据
 

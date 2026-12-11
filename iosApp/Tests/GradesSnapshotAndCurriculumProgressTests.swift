@@ -337,6 +337,32 @@ final class GradesSnapshotAndCurriculumProgressTests: XCTestCase {
         XCTAssertEqual(conflicted.categories[1].required, Decimal(string: "20"))
     }
 
+    func testSaved2023DirectionResolvesAndClearsForBothPages() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let targetURL = dir.appendingPathComponent("target-v1.json")
+        let catalog = try CurriculumCatalog.load()
+        let entry = try XCTUnwrap(catalog.search("080902", cohort: "2023", college: "computer").first)
+        let account = SchoolAccountModel(vault: TestGradesAccountVault())
+        account.restore()
+        let targetStore = CurriculumTargetStore(fileURL: targetURL)
+        try targetStore.save(cohort: entry.cohort, collegeId: entry.college.id, majorId: entry.major.id,
+                             directionCode: "B", account: account)
+        let restoredStore = CurriculumTargetStore(fileURL: targetURL)
+        restoredStore.restore(account: account)
+        let target = try XCTUnwrap(restoredStore.target)
+        XCTAssertTrue(target.matches(entry))
+        let resolved = try XCTUnwrap(catalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId))
+        XCTAssertEqual(resolved, entry)
+        let detail = try XCTUnwrap(catalog.detail(for: resolved.major)?.0)
+        XCTAssertEqual(detail.directions.first { $0.code == target.directionCode }?.name, "工业互联网软件开发")
+        try restoredStore.clear()
+        XCTAssertNil(restoredStore.target)
+        let reopened = CurriculumTargetStore(fileURL: targetURL)
+        reopened.restore(account: account)
+        XCTAssertNil(reopened.target)
+    }
+
     func testCurriculumTargetStoreAccountBindingAndBundledMajorEndToEnd() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("target-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }

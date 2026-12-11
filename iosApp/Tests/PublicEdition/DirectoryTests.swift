@@ -12,11 +12,9 @@ final class DirectoryTests: XCTestCase {
         let gzk = directory.search(campus: "gzk", keyword: "")
         XCTAssertFalse(tdw.isEmpty)
         XCTAssertFalse(gzk.isEmpty)
-        let allOffices = Dictionary(
-            (tdw + gzk).map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        ).values
-        XCTAssertEqual(allOffices.count, 111)
+        let allOffices = directory.search(campus: "all", keyword: "")
+        XCTAssertEqual(allOffices.count, 124)
+        XCTAssertEqual(allOffices.flatMap(\.phones).count, 202)
 
         XCTAssertTrue(tdw.contains { $0.phones.contains { $0.number == "400-640-1953" } })
         XCTAssertTrue(tdw.contains { $0.campus == "all" } && gzk.contains { $0.campus == "all" })

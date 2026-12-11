@@ -41,9 +41,9 @@ private enum CampusDirectoryStore {
 struct DirectoryView: View {
     private enum Section: String, CaseIterable { case offices = "办公单位", faculty = "教师名录" }
     private enum CampusFilter: String, CaseIterable, Identifiable {
-        case all = "全部", tangdaowan = "唐岛湾", guzhenkou = "古镇口"
+        case all = "全部", tangdaowan = "唐岛湾", guzhenkou = "古镇口", dongying = "东营科教园区"
         var id: Self { self }
-        var code: String { switch self { case .all: "all"; case .tangdaowan: "tdw"; case .guzhenkou: "gzk" } }
+        var code: String { switch self { case .all: "all"; case .tangdaowan: "tdw"; case .guzhenkou: "gzk"; case .dongying: "dy" } }
     }
     @State private var campus: CampusFilter
     @State private var keyword = ""
@@ -80,7 +80,9 @@ struct DirectoryView: View {
             .textFieldStyle(.roundedBorder)
         Picker("校区", selection: $campus) {
             ForEach(CampusFilter.allCases) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.segmented)
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("directory.campusFilter")
         if let directory {
             let matches = directory.search(campus: campus.code, keyword: keyword)
             let ids = Set(matches.map(\.unitId))
@@ -127,7 +129,10 @@ struct DirectoryView: View {
         NavigationLink {
             PageScroll {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(directory.search(campus: campus.code, keyword: keyword).filter { $0.unitId == unit.id }, id: \.id) { office in
+                    if !unit.introduction.isEmpty {
+                        Text(unit.introduction).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(directory.officesForUnit(unitId: unit.id, campus: campus.code), id: \.id) { office in
                         NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: { directoryRow(office.name) }
                             .buttonStyle(.plain)
                     }
@@ -162,7 +167,13 @@ struct DirectoryView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                if !office.consultations.isEmpty {
+                    Text(office.consultations.joined(separator: "、"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !office.region.isEmpty { Text(office.region).font(.footnote).foregroundStyle(.secondary) }
                 if !office.address.isEmpty { Label(office.address, systemImage: "mappin") }
+                if !office.email.isEmpty { Label(office.email, systemImage: "envelope") }
                 if let target = office.mapTarget, let openMapTarget {
                     Button {
                         let choice: CampusChoice = target.campus == "gzk" ? .guzhenkou : .tangdaowan
@@ -177,7 +188,7 @@ struct DirectoryView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(office.phones, id: \.number) { phone in
+                    ForEach(Array(office.phones.enumerated()), id: \.offset) { _, phone in
                         VStack(alignment: .leading, spacing: 6) {
                             VStack(alignment: .leading) {
                                 Text(phone.number).monospacedDigit()

@@ -15,7 +15,7 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertTrue(directory.filtered(category: .life, query: "教室").isEmpty)
         XCTAssertFalse(directory.filtered(category: .official, query: "").contains { $0.id == "classrooms" })
         let official = directory.filtered(category: .official, query: "")
-        XCTAssertTrue(official.contains { $0.id == "calendar" })
+        XCTAssertTrue(official.contains { $0.id == "calendar-official" })
         XCTAssertTrue(official.allSatisfy(\.isOfficial))
         XCTAssertFalse(directory.filtered(category: .study, query: "").contains { $0.isOfficial })
         XCTAssertFalse(directory.filtered(category: .life, query: "").contains { $0.isOfficial })
@@ -57,6 +57,8 @@ final class ServiceDirectoryTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let directory = ServiceDirectory(defaults: defaults)
         XCTAssertEqual(directory.pinned.map(\.id), ["classrooms", "directory", "calendar", "library"])
+        guard let calendar = directory.pinned.first(where: { $0.id == "calendar" }),
+              case .academicCalendar = calendar.route else { return XCTFail("校历应使用原生路由") }
         guard let contact = directory.services.first(where: { $0.id == "directory" }),
               case .directory = contact.route else { return XCTFail("通讯录应使用原生路由") }
         let map = directory.filtered(category: .campus, query: "校园地图")
@@ -85,7 +87,7 @@ final class ServiceDirectoryTests: XCTestCase {
     func testPublicEntryURLsAndVenueGuidesMatchOriginalBytes() throws {
         let directory = ServiceDirectory()
         let expected: [(String, String)] = [
-            ("calendar", "https://jwc.upc.edu.cn/603/list.htm"),
+            ("calendar-official", "https://jwc.upc.edu.cn/603/list.htm"),
             ("digital", "https://i.upc.edu.cn/"),
             ("jwc", "https://jwc.upc.edu.cn/"),
             ("schools", "https://www.upc.edu.cn/jxkydw.htm"),

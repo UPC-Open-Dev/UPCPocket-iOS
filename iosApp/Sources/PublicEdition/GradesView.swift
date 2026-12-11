@@ -63,11 +63,10 @@ struct GradesView: View {
                 }
                 PocketCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("培养方案学分进度").font(.headline)
+                        Text("我的培养方案进度").font(.headline)
                         CurriculumProgressSummaryView(
                             targetStore: curriculumTarget,
                             gradesModel: model,
-                            showSelectionButton: true,
                             onOpenTargetSelection: openCurriculum
                         )
                     }

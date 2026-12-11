@@ -159,6 +159,8 @@ final class CardBalanceModel {
     private(set) var refreshing = false
     private(set) var issue: String?
     private(set) var hasSettledCache = false
+    private(set) var readingCache = false
+    private(set) var cacheReadFailed = false
 
     @ObservationIgnored private let service: any CardBalanceService
     @ObservationIgnored private let diagnostics: DiagnosticSettingsModel?
@@ -185,11 +187,24 @@ final class CardBalanceModel {
         return sorted.filter { $0.fetchedAt >= cutoff }
     }
 
+    var homeCacheDetail: String {
+        switch gate {
+        case .loading: return "读取中…"
+        case .missing: return "设置账号后查询"
+        case .corrupted, .unavailable: return "学校账号读取失败"
+        case .invalidStudentID: return "学号格式不支持查询"
+        case .ready:
+            if snapshot != nil { return "最近同步快照" }
+            if readingCache && !hasSettledCache { return "读取中…" }
+            return cacheReadFailed ? "余额缓存读取失败" : "尚未同步"
+        }
+    }
+
     func restore(account: SchoolAccountModel) async {
-        guard !busy, !refreshing, !account.isChanging else { return }
+        guard !busy, !refreshing, !account.isChanging, !account.cleanupRequired else { return }
         switch account.status {
         case .loading:
-            gate = .loading
+            clearLocalDisplay(gate: .loading)
             return
         case .missing:
             clearLocalDisplay(gate: .missing)
@@ -224,25 +239,32 @@ final class CardBalanceModel {
             return
         }
 
-        if activeAccountVersion != balanceAccount.version || activeRevision != account.revision {
+        let expectedRevision = account.revision
+        let sameAccount = activeAccountVersion == balanceAccount.version && activeRevision == expectedRevision
+        if sameAccount && readingCache { return }
+        if !sameAccount {
             snapshot = nil
             history = []
             issue = nil
             hasSettledCache = false
+            cacheReadFailed = false
         }
         gate = .ready
-        activeRevision = account.revision
+        activeRevision = expectedRevision
         activeAccountVersion = balanceAccount.version
 
-        let id = generation
+        let id = UUID()
+        generation = id
+        readingCache = true
+        defer { if id == generation { readingCache = false } }
         let result = await service.cached(
             accountVersion: balanceAccount.version,
             studentId: balanceAccount.studentId
         )
-        guard id == generation, !busy, !refreshing,
-              account.revision == activeRevision,
-              activeAccountVersion == balanceAccount.version else { return }
+        guard id == generation, !account.isChanging, !account.cleanupRequired,
+              account.revision == expectedRevision, account.status == .saved else { return }
 
+        cacheReadFailed = false
         switch result {
         case .success(let payload):
             snapshot = payload.snapshot
@@ -253,10 +275,13 @@ final class CardBalanceModel {
             history = []
             issue = nil
         case .failure(let err):
+            cacheReadFailed = true
             issue = balanceErrorMessage(err)
         }
         hasSettledCache = true
     }
+
+    func refreshHomeIfStale(account _: SchoolAccountModel) async {}
 
     func refresh(account: SchoolAccountModel) async {
         guard !busy, !refreshing, !account.isChanging else { return }
@@ -295,6 +320,7 @@ final class CardBalanceModel {
 
         let id = UUID()
         generation = id
+        readingCache = false
         refreshing = true
         issue = nil
 
@@ -318,6 +344,7 @@ final class CardBalanceModel {
             snapshot = payload.snapshot
             history = payload.history
             issue = nil
+            cacheReadFailed = false
             hasSettledCache = true
             diagnostics?.record(
                 module: .card,
@@ -344,6 +371,7 @@ final class CardBalanceModel {
         guard !busy, !refreshing else { return }
         let id = UUID()
         generation = id
+        readingCache = false
         busy = true
         issue = nil
         let result = await service.clear()
@@ -354,6 +382,7 @@ final class CardBalanceModel {
             snapshot = nil
             history = []
             issue = nil
+            cacheReadFailed = false
             hasSettledCache = true
         case .failure(let err):
             issue = err.detail
@@ -363,6 +392,8 @@ final class CardBalanceModel {
 
     func clearForAccountChange() async throws {
         generation = UUID()
+        readingCache = false
+        cacheReadFailed = false
         refreshing = false
         snapshot = nil
         history = []
@@ -379,6 +410,9 @@ final class CardBalanceModel {
     }
 
     private func clearLocalDisplay(gate: AccountGate) {
+        generation = UUID()
+        readingCache = false
+        cacheReadFailed = false
         self.gate = gate
         snapshot = nil
         history = []

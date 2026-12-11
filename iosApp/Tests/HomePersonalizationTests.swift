@@ -74,6 +74,34 @@ final class HomePersonalizationTests: XCTestCase {
         XCTAssertFalse(regularPoem.isEmpty)
     }
 
+    func testExpandedPoemsAndFestivalPriorityAcrossAllPeriods() {
+        XCTAssertEqual(HomeHeroPoems.generalPoems.count, 73)
+        XCTAssertTrue(HomeHeroPoems.generalPoems.contains("不经一番寒彻骨，怎得梅花扑鼻香。"))
+        let regular = Set((0..<200).map { HomeHeroPoems.selectPoem(forDay: "2026-03-10", period: .morning, seed: $0) })
+        XCTAssertTrue(regular.contains("春眠不觉晓，处处闻啼鸟。"))
+        XCTAssertGreaterThan(regular.count, 140)
+        for period in [HomeDayPeriod.morning, .noon, .afternoon, .night] {
+            let choices = Set((0..<20).map { HomeHeroPoems.selectPoem(forDay: "2026-02-17", period: period, seed: $0) })
+            XCTAssertEqual(choices, Set(HomeHeroFestival.springFestival.poems))
+        }
+    }
+
+    func testLegacyAnniversaryDefaultsAndTextSizePersists() throws {
+        let suite = "HomeAnniversaryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = Data(#"{"title":"入学","day":"2023-09-01","mode":"countUp","visible":true}"#.utf8)
+        defaults.set(legacy, forKey: "home.anniversary.json")
+        let model = HomePreferencesModel(defaults: defaults)
+        XCTAssertEqual(model.anniversary.textSize, .standard)
+        model.anniversary.textSize = .large
+        let restored = HomePreferencesModel(defaults: defaults)
+        XCTAssertEqual(restored.anniversary.textSize, .large)
+        XCTAssertEqual(restored.anniversary.title, "入学")
+        XCTAssertEqual(restored.anniversary.mode, .countUp)
+        XCTAssertTrue(restored.anniversary.visible)
+    }
+
     func testAnniversaryCountdownAndCountup() {
         let hidden = HomeAnniversarySettings(title: "毕业季", day: "2026-06-20", mode: .countDown, visible: false)
         XCTAssertNil(HomeAnniversaryCalculator.line(settings: hidden, todayDay: "2026-06-01"))

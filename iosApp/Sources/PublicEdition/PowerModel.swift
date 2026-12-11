@@ -120,6 +120,8 @@ final class PowerModel {
     private(set) var issue: String?
     private(set) var busy = false
     private(set) var hasRestored = false
+    private(set) var readingCache = false
+    private(set) var cacheReadFailed = false
     private(set) var estimate: String?
     private(set) var estimateIssue: String?
     private(set) var buildings: [String] = []
@@ -155,11 +157,20 @@ final class PowerModel {
         entry.map { "\($0.building) \($0.room) · \($0.kwh) 度（\($0.isQueried ? "校方查询" : "手工记录")）" } ?? "尚无电量记录"
     }
 
+    var homeCacheDetail: String {
+        if let entry { return entry.isQueried ? "校方实时查询" : "本机手工记录" }
+        if readingCache && !hasRestored { return "读取中…" }
+        return cacheReadFailed ? "电量缓存读取失败" : "尚无本机记录"
+    }
+
     func restore() async {
-        guard !busy, !queryBusy else { return }
+        guard !busy, !queryBusy, !readingCache else { return }
         let id = generation
+        readingCache = true
+        defer { readingCache = false }
         let result = await storage.read()
         guard id == generation, !busy, !queryBusy else { return }
+        cacheReadFailed = false
         switch result {
         case .success(let value):
             entry = value
@@ -170,10 +181,14 @@ final class PowerModel {
         case .failure(.cacheMissing):
             entry = nil
             issue = nil
-        case .failure(let error): issue = error.detail
+        case .failure(let error):
+            cacheReadFailed = true
+            issue = error.detail
         }
         hasRestored = true
     }
+
+    func refreshHomeIfStale(account _: SchoolAccountModel) async {}
 
     func loadBuildings(force: Bool = false) async {
         guard !buildingsBusy else { return }
@@ -215,6 +230,7 @@ final class PowerModel {
                 queryIssue = nil
                 issue = nil
                 saveSelection(building: reading.building, room: reading.room)
+                cacheReadFailed = false
                 hasRestored = true
                 diagnostics?.record(module: .power, action: .queryComplete, result: .ok)
             } else if !output.candidates.isEmpty {
@@ -253,6 +269,7 @@ final class PowerModel {
             queryIssue = nil
             candidates = []
             saveSelection(building: value.building, room: value.room)
+            cacheReadFailed = false
             hasRestored = true
         case .failure(let error): issue = error == .invalidInput ? "请填写楼号、房间号和有效电量（最多三位小数）。" : error.detail
         }
@@ -280,6 +297,7 @@ final class PowerModel {
             issue = nil
             candidates = []
             queryIssue = nil
+            cacheReadFailed = false
             hasRestored = true
         case .failure(let error): issue = error.detail
         }

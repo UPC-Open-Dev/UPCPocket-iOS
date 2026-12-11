@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct HomeView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(SchoolAccountModel.self) private var schoolAccount
     @Environment(\.homePreferences) private var homePreferences
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,6 +19,7 @@ struct HomeView: View {
     let cardBalance: CardBalanceModel
     let navigate: (CampusDestination) -> Void
     let openTimetable: (String) -> Void
+    let openAcademicCalendar: () -> Void
     let openSettings: () -> Void
     let openService: (CampusService) -> Void
     let openOfficial: (URL) -> Void
@@ -253,24 +255,7 @@ struct HomeView: View {
             }
 
             if let anniversaryLine {
-                HStack(spacing: 8) {
-                    Text(anniversaryLine.title)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(secondaryColor)
-                        .lineLimit(1)
-                    Text(anniversaryLine.countText)
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(showIllustration && !night ? Color(red: 0.08, green: 0.26, blue: 0.43) : appearance.resolvedAccentColor)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            showIllustration
-                                ? (night ? Color.white.opacity(0.16) : Color.white.opacity(0.72))
-                                : appearance.resolvedAccentColor.opacity(0.14),
-                            in: Capsule()
-                        )
-                }
-                .accessibilityElement(children: .combine)
+                HomeAnniversaryBadge(line: anniversaryLine, size: homePreferences.anniversary.textSize)
             }
         }
         .foregroundStyle(textColor)
@@ -369,9 +354,12 @@ struct HomeView: View {
         let cachedWeek = useImported
             ? imported.week(on: day)?.selection
             : (timetable.todayDay == day ? timetable.today.value?.selection : nil)
+        let official = AcademicCalendarData.bundled
+        let date = CampusClock.date(day)
+        let officialTerm = date.flatMap { official?.term(on: $0) }
         return Button {
             PocketHaptics.impactLight()
-            openTimetable(day)
+            openAcademicCalendar()
         } label: {
             PocketCard {
                 VStack(alignment: .leading, spacing: 10) {
@@ -379,18 +367,21 @@ struct HomeView: View {
                         PocketIconBadge(icon: "calendar", tint: appearance.resolvedAccentColor)
                         Text("教学周").font(.headline).accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 4)
-                        Text(useImported ? "手动导入" : timetable.session.description)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward").foregroundStyle(.secondary)
                     }
-                    if let index,
-                       let active = cachedWeek ?? index.activeWeek(on: day), let term = index.term(active.term) {
-                        Text("第 \(active.number) 周 / 共 \(term.totalWeeks) 周")
-                            .font(.title3.weight(.semibold).monospacedDigit())
-                        ProgressView(value: Double(active.number), total: Double(term.totalWeeks))
-                            .accessibilityLabel("教学周进度")
-                            .accessibilityValue("第 \(active.number) 周，共 \(term.totalWeeks) 周")
-                        Text(term.label).font(.subheadline).foregroundStyle(.secondary)
+                    if let official, let officialTerm, let date {
+                        if officialTerm.isTeaching, let week = officialTerm.week(on: date) {
+                            weekProgress(week, total: officialTerm.weeks)
+                        } else {
+                            Text(officialTerm.title).font(.title3.weight(.semibold))
+                        }
+                        Text("\(official.academicYear) 学年 · \(officialTerm.isTeaching ? officialTerm.title : "教务处校历")")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else if let index,
+                              let active = cachedWeek ?? index.activeWeek(on: day), let term = index.term(active.term) {
+                        weekProgress(active.number, total: term.totalWeeks)
+                        Text("\(term.label) · \(useImported ? "手动导入" : "已同步课表")")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     } else {
                         Text(teachingWeekStatus)
                             .font(.subheadline)
@@ -401,6 +392,17 @@ struct HomeView: View {
             }
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
+        .accessibilityIdentifier("home.teachingWeek")
+    }
+
+    private func weekProgress(_ week: Int, total: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("第 \(week) 周 / 共 \(total) 周")
+                .font(.title3.weight(.semibold).monospacedDigit())
+            ProgressView(value: Double(week), total: Double(total))
+                .accessibilityLabel("教学周进度")
+                .accessibilityValue("第 \(week) 周，共 \(total) 周")
+        }
     }
 
     private var teachingWeekStatus: String {
@@ -595,11 +597,11 @@ struct HomeView: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 if let card {
-                    let snap = cardBalance.snapshot
+                    let snap = schoolAccount.hasSavedAccount && !schoolAccount.isChanging ? cardBalance.snapshot : nil
                     let masked = overviewMasked && snap != nil
                     accountTile("校园卡余额",
                                 value: masked ? "••••" : (snap.map { "¥\($0.totalBalanceText)" } ?? "--"),
-                                detail: masked ? "已隐藏" : (snap != nil ? "最近同步快照" : (cardBalance.gate == .missing ? "设置账号后查询" : "点按查询余额")),
+                                detail: masked ? "已隐藏" : (schoolAccount.cleanupRequired ? "账号数据待清理" : cardBalance.homeCacheDetail),
                                 icon: "creditcard", color: card.tint) { openService(card) }
                 }
                 if let powerService {
@@ -607,11 +609,7 @@ struct HomeView: View {
                     let masked = overviewMasked && reading != nil
                     let powerDetail: String = {
                         if masked { return "已隐藏" }
-                        if powerID == "power" {
-                            if let issue = power.issue { return issue }
-                            guard let reading else { return "尚无本机记录" }
-                            return reading.isQueried ? "校方实时查询" : "本机手工记录"
-                        }
+                        if powerID == "power" { return power.homeCacheDetail }
                         return EditionViews.online ? "古镇口西区查询" : "古镇口西区 · 在线查询已闭源"
                     }()
                     accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",

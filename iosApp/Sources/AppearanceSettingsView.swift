@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 
 struct AppearanceSettingsView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -198,7 +199,7 @@ struct AppearanceSettingsView: View {
     }
 
     private var accentColorCard: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
+        let columns = [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 140 : 86), spacing: 10)]
         let colorPickerBinding = Binding<Color>(
             get: { AppearanceAccentHelper.rawColor(hex: appearance.customAccentHex) },
             set: { newColor in
@@ -250,6 +251,7 @@ struct AppearanceSettingsView: View {
                                     }
                                 }
                                 Text(item.title)
+                                    .multilineTextAlignment(.center)
                                     .font(.caption.weight(selected ? .semibold : .regular))
                                     .foregroundStyle(selected ? appearance.resolvedAccentColor : .secondary)
                             }

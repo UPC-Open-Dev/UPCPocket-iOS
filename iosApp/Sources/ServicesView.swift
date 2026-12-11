@@ -4,7 +4,7 @@ import Observation
 import SafariServices
 
 enum CampusServiceRoute {
-    case classrooms, directory, campusMap, floorPlan, curriculum, sportsVenue(SportsVenue), library, power(CampusChoice), web(URL)
+    case classrooms, directory, campusMap, floorPlan, curriculum, academicCalendar, sportsVenue(SportsVenue), library, power(CampusChoice), web(URL)
     case grades, eStation, learningPlatforms, jwxtExams, shiguang
     case cardBalance
 }
@@ -97,7 +97,8 @@ final class ServiceDirectory {
                       route: .power(.tangdaowan), category: .life),
         CampusService(id: "campuscard", title: "校园卡", subtitle: (EditionViews.online ? "实时余额 · 历史趋势" : "离线余额与历史趋势"), icon: "creditcard", tint: .blue,
                       route: .cardBalance, category: .life),
-        web("calendar", "校历", "教务处 · 学年安排", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
+        CampusService(id: "calendar", title: "校历", subtitle: "2026–2027 学年 · 离线校历", icon: "calendar", tint: .blue, route: .academicCalendar, category: .study),
+        web("calendar-official", "教务处校历列表", "教务处官网", "calendar", .study, CampusGuideBridge.shared.academicCalendar),
         web("digital", "数字石大", "学校门户", "square.grid.2x2", .campus, CampusGuideBridge.shared.digitalCampus),
         CampusService(id: "estation", title: "e站通", subtitle: (EditionViews.online ? "公开办事事项与指南" : "办事指南与个人办件接口已闭源"), icon: "doc.text", tint: .blue, route: .eStation, category: .campus),
         web("jwc", "教务处官网", "教务通知与办事指南", "book", .campus, CampusGuideBridge.shared.academicAffairs),

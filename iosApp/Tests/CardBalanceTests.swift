@@ -34,6 +34,8 @@ private final class FakeCardBalanceService: CardBalanceService {
     var cachedResult: Result<CardBalancePayload, PocketIssue> = .failure(.cacheMissing)
     var refreshResult: Result<CardBalancePayload, PocketIssue> = .failure(.network)
     var clearResult: Result<Void, PocketIssue> = .success(())
+    var cacheContinuation: CheckedContinuation<Result<CardBalancePayload, PocketIssue>, Never>?
+    var delayCache = false
     var refreshContinuation: CheckedContinuation<Result<CardBalancePayload, PocketIssue>, Never>?
     var clearCount = 0
 
@@ -42,7 +44,10 @@ private final class FakeCardBalanceService: CardBalanceService {
     }
 
     func cached(accountVersion _: String, studentId _: String) async -> Result<CardBalancePayload, PocketIssue> {
-        cachedResult
+        if delayCache {
+            return await withCheckedContinuation { cacheContinuation = $0 }
+        }
+        return cachedResult
     }
 
     func refresh(
@@ -111,6 +116,32 @@ final class CardBalanceTests: XCTestCase {
                 ),
             ]
         )
+    }
+
+    func testHomeCacheLoadingMissingFailureAndOldReadAfterClear() async {
+        let account = SchoolAccountModel(vault: BalanceTestVault())
+        account.restore()
+        let service = FakeCardBalanceService()
+        let model = CardBalanceModel(service: service)
+        service.delayCache = true
+        let load = Task { await model.restore(account: account) }
+        while service.cacheContinuation == nil { await Task.yield() }
+        XCTAssertEqual(model.homeCacheDetail, "读取中…")
+        await model.clear()
+        service.cacheContinuation?.resume(returning: .success(samplePayload()))
+        await load.value
+        XCTAssertEqual(model.homeCacheDetail, "尚未同步")
+        XCTAssertNil(model.snapshot)
+
+        service.delayCache = false
+        await model.restore(account: account)
+        XCTAssertEqual(model.homeCacheDetail, "尚未同步")
+        service.cachedResult = .failure(.storage)
+        await model.restore(account: account)
+        XCTAssertEqual(model.homeCacheDetail, "余额缓存读取失败")
+        service.cachedResult = .success(samplePayload())
+        await model.restore(account: account)
+        XCTAssertEqual(model.homeCacheDetail, "最近同步快照")
     }
 
     func testRestoreRefreshRangeFilterAndInvalidStudentId() async {
