@@ -176,7 +176,8 @@ struct CampusRootView: View {
 
     @State private var homeAgendaCache = HomeAgendaCache()
     @AppStorage("timetable.showImported") private var showImported = false
-    @State private var destination: CampusDestination = .home
+    @State private var tabs = CampusRootTabs()
+    private var destination: CampusDestination { tabs.selection }
     @State private var clock = CampusDisplayClock()
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
@@ -200,7 +201,7 @@ struct CampusRootView: View {
                 .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollContent)
                 .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollIndicators)
             if path.isEmpty {
-                CampusTabBar(selection: destination, select: select)
+                CampusTabBar(tabs: tabs, select: select)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 6)
                     .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -244,7 +245,7 @@ struct CampusRootView: View {
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
                 todoWidgetBridge: todoWidgetBridge,
-                isOnHomeRoot: destination == .home && path.isEmpty,
+                isOnHomeRoot: { destination == .home && path.isEmpty },
                 initialImportedWeek: pendingImportedWeek,
                 onWeekActionsReady: handleWeekActionsReady,
                 onClearPendingJump: clearPendingWeek,
@@ -273,11 +274,10 @@ struct CampusRootView: View {
         NavigationStack(path: $path) {
             ZStack {
                 PocketBackdrop()
-                screen(destination)
+                CampusTabPages(tabs: tabs, atRoot: path.isEmpty, screen: screen)
             }
-            // Keep tab replacement outside the bottom bar's animation.
-            .animation(nil, value: destination)
-            .navigationTitle(destination.navigationTitle)
+            // Keep tab visibility outside the bottom bar's animation.
+            .modifier(CampusTabNavigation(tabs: tabs))
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: CampusPage.self) { page in
@@ -373,7 +373,7 @@ struct CampusRootView: View {
         guard destination != item else { return }
         if item != .timetable { clearPendingWeek() }
         path = []
-        destination = item
+        tabs.select(item)
     }
 
     private func syncWidgetSnapshots() async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult] {
@@ -413,15 +413,15 @@ struct CampusRootView: View {
             showTimetable(on: day)
         case .account:
             widgetTodoModal = nil
-            destination = .home
+            tabs.select(.home)
             path = [.schoolAccount]
         case .cardBalance:
             widgetTodoModal = nil
-            destination = .home
+            tabs.select(.home)
             path = [.cardBalance]
         case .power:
             widgetTodoModal = nil
-            destination = .home
+            tabs.select(.home)
             path = [.power(powerWidgetCampus)]
         case .todo(let action):
             let today = CampusClock.day(.now)
@@ -589,7 +589,7 @@ private struct RootBackgroundCoordinator: View {
     let cardWidgetBridge: CardBalanceWidgetBridge
     let powerWidgetBridge: PowerWidgetBridge
     let todoWidgetBridge: TodoWidgetBridge
-    let isOnHomeRoot: Bool
+    let isOnHomeRoot: () -> Bool
     let initialImportedWeek: (SchoolIndex) -> WeekSelection?
     let onWeekActionsReady: () -> Void
     let onClearPendingJump: () -> Void
@@ -618,7 +618,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var canRefreshHomeAccounts: Bool {
-        EditionViews.online && scenePhase == .active && isOnHomeRoot &&
+        EditionViews.online && scenePhase == .active && isOnHomeRoot() &&
             homePreferences.isModuleVisible(.campusOverview) &&
             schoolAccount.hasSavedAccount && !schoolAccount.isChanging
     }

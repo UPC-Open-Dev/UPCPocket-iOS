@@ -44,7 +44,7 @@ struct TimetableView: View {
         GeometryReader { geometry in
             let width = max(0, min(1120, geometry.size.width - 40))
             let selectedDay = shownWeek.value.flatMap { day(in: $0, today: today) }
-            PageScroll(showsBackdrop: false) {
+            PageScroll(isRootTab: true) {
                 VStack(spacing: 14) {
                     pageHeader
                     Picker("显示范围", selection: $displayMode) {

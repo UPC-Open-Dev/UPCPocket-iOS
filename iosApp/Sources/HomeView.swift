@@ -16,6 +16,24 @@ final class HomeAgendaCache {
     fileprivate var entry: (key: Key, presentation: HomeAgendaPresentation)?
 }
 
+private struct HomeTimetableRefresh: ViewModifier {
+    @Environment(\.isTabActive) private var active
+    let timetable: TimetableModel
+    let today: String
+    let day: String
+    let useImported: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: active ? today : nil) {
+                if active { await timetable.loadToday(on: today) }
+            }
+            .task(id: active && !useImported ? "\(day)|\(timetable.cacheRevision)|\(timetable.session.description)" : nil) {
+                if active && !useImported { await timetable.loadHome(on: day) }
+            }
+    }
+}
+
 struct HomeView: View {
     @Environment(\.appearance) private var appearance
     @Environment(SchoolAccountModel.self) private var schoolAccount
@@ -58,7 +76,7 @@ struct HomeView: View {
         let visibleModules = homePreferences.visibleModules
         GeometryReader { geometry in
             let topInset = geometry.safeAreaInsets.top
-            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0, showsBackdrop: false) {
+            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0, isRootTab: true) {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     hero(period: clock.period, today: day, topInset: topInset)
                     if visibleModules.isEmpty {
@@ -83,9 +101,7 @@ struct HomeView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .task(id: day) {
-            await timetable.loadToday(on: day)
-        }
+        .modifier(HomeTimetableRefresh(timetable: timetable, today: day, day: selectedDay ?? day, useImported: useImported))
         .onChange(of: day, initial: true) { _, newDay in
             let previous = agendaCache.previousToday
             agendaCache.previousToday = newDay
@@ -94,9 +110,6 @@ struct HomeView: View {
                 selectedDay = newDay
             }
             if previous != newDay { courseDetail = nil }
-        }
-        .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
-            if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
         }
         .onChange(of: selectedDay) { _, _ in courseDetail = nil }
         .onChange(of: showImported) { _, _ in courseDetail = nil }
