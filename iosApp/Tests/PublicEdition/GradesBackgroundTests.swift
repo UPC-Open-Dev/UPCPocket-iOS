@@ -43,10 +43,10 @@ final class GradesBackgroundTests: XCTestCase {
         XCTAssertEqual(restored.value.terms.first?.error?.name, "NETWORK")
     }
 
-    private func reportForFilters() -> GradesReport {
+    private func reportForFilters(course: String = "测量学") -> GradesReport {
         let term = GradesTerm(year: "2025-2026", term: "1")
         let row = GradesCourse(
-            term: term, ordinal: 0, name: "测量学", scoreText: "90", creditsText: "3",
+            term: term, ordinal: 0, name: course, scoreText: "90", creditsText: "3",
             nature: "必修", examType: nil, band: .score90100, pendingReason: nil
         )
         return GradesReport(index: GradesIndex(terms: [term], currentTerm: term), terms: [
@@ -68,6 +68,8 @@ final class GradesBackgroundTests: XCTestCase {
         XCTAssertEqual(first.matching(a)?.gradeRows.map(\.name), ["测量学"])
         XCTAssertEqual(first.matching(a)?.summary.includedCount, 1)
 
+        var cache = GradesPresentationCache()
+        cache.store(first, for: a)
         let pause = GradesPause()
         let delayed = Task {
             let result = await worker.compute(b, report: report, knownNatures: first.natures)
@@ -78,13 +80,57 @@ final class GradesBackgroundTests: XCTestCase {
         // Keep the controls, but do not render A's metrics or rows for B.
         XCTAssertTrue(first.query.isSameReport(as: b))
         XCTAssertNil(first.matching(b))
+        XCTAssertNil(cache.matching(b))
+        XCTAssertEqual(cache.matching(a)?.summary.includedCount, 1)
         let latest = await worker.compute(a, report: report, knownNatures: first.natures)
         pause.release()
         let late = await delayed.value
         XCTAssertTrue(try XCTUnwrap(late.matching(b)).gradeRows.isEmpty)
         XCTAssertNil(late.matching(a))
+        cache.store(late, for: a)
+        XCTAssertNil(cache.matching(b))
+        XCTAssertEqual(cache.matching(a)?.gradeRows.map(\.name), ["测量学"])
         XCTAssertEqual(latest.matching(a)?.gradeRows.map(\.name), ["测量学"])
         XCTAssertEqual(latest.matching(a)?.summary.includedCount, 1)
+    }
+
+    func testRapidFilterReturnRequiresTheEntireQueryAndSameReport() async throws {
+        let report = ImmutableGradesReport(value: reportForFilters())
+        let other = ImmutableGradesReport(value: reportForFilters(course: "大学物理"))
+        func query(
+            _ nature: String, reportID: ObjectIdentifier? = nil, generation: Int = 1,
+            term: String = "", band: String = "", included: Bool = false, details: Bool = true
+        ) -> GradesPresentationQuery {
+            GradesPresentationQuery(
+                reportID: reportID ?? ObjectIdentifier(report.value), generation: generation,
+                termKey: term, nature: nature, bandKey: band, includedOnly: included, showDetails: details
+            )
+        }
+        let a = query("必修"), b = query("选修")
+        let worker = GradesPresentationWorker.shared
+        var cache = GradesPresentationCache()
+        let first = await worker.compute(a, report: report, knownNatures: nil)
+        cache.store(first, for: a)
+        XCTAssertNil(cache.matching(b))
+        let second = await worker.compute(b, report: report, knownNatures: first.natures)
+        cache.store(second, for: b)
+        XCTAssertTrue(try XCTUnwrap(cache.matching(b)).gradeRows.isEmpty)
+        let returned = try XCTUnwrap(cache.matching(a))
+        XCTAssertEqual(returned.gradeRows.map(\.name), ["测量学"])
+        XCTAssertEqual(returned.summary.includedCount, 1)
+        let switched = query("必修", reportID: ObjectIdentifier(other.value))
+        for changed in [
+            switched, query("必修", generation: 2), query("必修", term: "2025-2026|1"),
+            query("必修", band: "90–100"), query("必修", included: true), query("必修", details: false)
+        ] {
+            XCTAssertNil(cache.matching(changed))
+        }
+        let newReport = await worker.compute(switched, report: other, knownNatures: nil)
+        cache.store(newReport, for: switched)
+        cache.store(first, for: switched)
+        XCTAssertNil(cache.matching(a))
+        XCTAssertNil(cache.matching(b))
+        XCTAssertEqual(cache.matching(switched)?.gradeRows.map(\.name), ["大学物理"])
     }
 
     func testClearCacheWhileConvertingSnapshot() async throws {
@@ -114,13 +160,15 @@ final class GradesBackgroundTests: XCTestCase {
         disk.resume(.loaded(.from(report: report, accountVersion: "before", savedAtEpochMillis: 101)))
         await fulfillment(of: [pause.started], timeout: 5)
         XCTAssertTrue(model.restoringCache)
+        let generation = model.filterGeneration
         if switchAccount {
             vault.record = SchoolAccountRecord(credential: credential, version: "after")
             account.restore()
             model.restore(account: account)
             let newTask = try XCTUnwrap(model.restoreRequest?.task)
             await disk.waitForRead()
-            disk.resume(.loaded(.from(report: report, accountVersion: "after", savedAtEpochMillis: 202)))
+            let replacement = reportForFilters(course: "大学物理")
+            disk.resume(.loaded(.from(report: replacement, accountVersion: "after", savedAtEpochMillis: 202)))
             await newTask.value
         } else {
             await model.clearCache()
@@ -128,8 +176,10 @@ final class GradesBackgroundTests: XCTestCase {
         pause.release()
         await oldTask.value
         XCTAssertFalse(model.restoringCache)
+        XCTAssertNotEqual(model.filterGeneration, generation)
+        XCTAssertNil(model.restoreRequest)
         if switchAccount {
-            XCTAssertNotNil(model.presentedReport)
+            XCTAssertEqual(model.presentedReport?.terms.first?.rows.first?.name, "大学物理")
             XCTAssertEqual(model.syncedAtEpochMillis, 202)
             XCTAssertEqual(model.cacheStatus, .ready(savedAtEpochMillis: 202, incomplete: false))
         } else {

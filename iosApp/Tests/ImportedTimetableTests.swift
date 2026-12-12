@@ -188,6 +188,64 @@ final class ImportedTimetableTests: XCTestCase {
         XCTAssertEqual(reopened.week?.courses.first?.name, "替换版本")
     }
 
+    func testInitialRestoreSelectsWidgetWeekBeforePublishingAndReloadKeepsManualWeek() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let today = "2026-08-31"
+        let target = "2026-09-08"
+        try await save(twoWeekFixture, to: ImportedTimetableStore(directory: directory), day: today)
+        let store = ImportedTimetableStore(directory: directory)
+        await store.restoreAsync(day: today) { index in
+            XCTAssertFalse(store.hasRestored)
+            XCTAssertNil(store.selection)
+            return CampusRootView.restoredImportedWeek(
+                pendingDay: target, focusedDay: target, isViewingImportedTimetable: true,
+                index: index, current: store.selection
+            )
+        }
+        XCTAssertTrue(store.hasRestored)
+        XCTAssertEqual(store.selection?.number, 2)
+        XCTAssertEqual(store.week?.courses.first?.name, "第二周")
+        store.select(try XCTUnwrap(store.index?.activeWeek(on: today)))
+        await store.restoreAsync(day: target) { _ in
+            XCTFail("A reload must not replay the launch request")
+            return nil
+        }
+        XCTAssertEqual(store.selection?.number, 1)
+        XCTAssertEqual(store.week?.courses.first?.name, "第一周")
+    }
+
+    func testInitialRestoreFallsBackToTodayForCancelledOrInvalidTarget() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let today = "2026-08-31"
+        try await save(twoWeekFixture, to: ImportedTimetableStore(directory: directory), day: today)
+        for cancelled in [true, false] {
+            let store = ImportedTimetableStore(directory: directory)
+            await store.restoreAsync(day: today) { index in
+                guard !cancelled, let term = index.terms.first else { return nil }
+                return WeekSelection(term: term.id, number: term.totalWeeks + 1)
+            }
+            XCTAssertEqual(store.selection?.number, 1)
+            XCTAssertEqual(store.week?.courses.first?.name, "第一周")
+        }
+    }
+
+    private var twoWeekFixture: String {
+        """
+        {
+          "version":3,"encoding":"UTF-8","errors":[],
+          "term":{"year":"2026-2027","term":"1","startDay":"2026-08-31","totalWeeks":2},
+          "weeks":[
+            {"week":1,"dates":["2026-08-31","2026-09-01","2026-09-02","2026-09-03","2026-09-04","2026-09-05","2026-09-06"],
+             "classes":[{"c_1":[{"course_name":"第一周","lessArr":[1],"week":"1"}]},{},{},{},{},{},{}]},
+            {"week":2,"dates":["2026-09-07","2026-09-08","2026-09-09","2026-09-10","2026-09-11","2026-09-12","2026-09-13"],
+             "classes":[{"c_1":[{"course_name":"第二周","lessArr":[1],"week":"2"}]},{},{},{},{},{},{}]}
+          ]
+        }
+        """
+    }
+
     private func save(_ raw: String, to store: ImportedTimetableStore, day: String) async throws {
         let preview = try await store.preview(.text(raw))
         try await store.save(preview, day: day)

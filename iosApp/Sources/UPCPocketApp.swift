@@ -210,15 +210,12 @@ struct CampusRootView: View {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
         .onChange(of: imported.hasRestored) { _, restored in
-            guard restored, case .imported(let pendingDay) = pendingLink else { return }
-            pendingLink = .none
-            if let week = Self.restoredImportedWeek(
-                pendingDay: pendingDay, focusedDay: timetableDay,
-                isViewingImportedTimetable: destination == .timetable && showImported,
-                index: imported.index, current: imported.selection
-            ) {
+            guard restored, case .imported = pendingLink else { return }
+            // A different window or an explicit import can finish the first load.
+            if let index = imported.index, let week = pendingImportedWeek(in: index) {
                 imported.select(week)
             }
+            pendingLink = .none
         }
         .onChange(of: schoolAccount.status) { old, status in
             guard old == .loading, status != .loading,
@@ -248,6 +245,7 @@ struct CampusRootView: View {
                 powerWidgetBridge: powerWidgetBridge,
                 todoWidgetBridge: todoWidgetBridge,
                 isOnHomeRoot: destination == .home && path.isEmpty,
+                initialImportedWeek: pendingImportedWeek,
                 onWeekActionsReady: handleWeekActionsReady,
                 onClearPendingJump: clearPendingWeek,
                 syncWidgets: { now, force in await syncWidgets(now: now, force: force) }
@@ -477,6 +475,15 @@ struct CampusRootView: View {
         }
     }
 
+    private func pendingImportedWeek(in index: SchoolIndex) -> WeekSelection? {
+        guard case .imported(let day) = pendingLink else { return nil }
+        return Self.restoredImportedWeek(
+            pendingDay: day, focusedDay: timetableDay,
+            isViewingImportedTimetable: destination == .timetable && showImported,
+            index: index, current: imported.selection
+        )
+    }
+
     static func restoredImportedWeek(
         pendingDay: String?, focusedDay: String?, isViewingImportedTimetable: Bool,
         index: SchoolIndex?, current: WeekSelection?
@@ -583,6 +590,7 @@ private struct RootBackgroundCoordinator: View {
     let powerWidgetBridge: PowerWidgetBridge
     let todoWidgetBridge: TodoWidgetBridge
     let isOnHomeRoot: Bool
+    let initialImportedWeek: (SchoolIndex) -> WeekSelection?
     let onWeekActionsReady: () -> Void
     let onClearPendingJump: () -> Void
     let syncWidgets: (Date, Bool) async -> WidgetSnapshotWriteResult
@@ -639,7 +647,7 @@ private struct RootBackgroundCoordinator: View {
             .task {
                 await appearance.restoreCustomBackgrounds()
             }
-            .task { await imported.restoreAsync() }
+            .task { await imported.restoreAsync(initialWeek: initialImportedWeek) }
             .task(id: firstFramePresented, priority: .utility) {
                 guard firstFramePresented else { return }
                 restoreAccountDetails()
