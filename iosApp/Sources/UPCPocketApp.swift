@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UPCPocketKit
 
 @main
@@ -180,10 +181,18 @@ struct CampusRootView: View {
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
     @State private var timetableDay: String?
-    @State private var pendingCampusJump: (day: String, authorization: SchoolAccountAuthorizationToken, session: UUID)?
+    @State private var pendingLink = PendingWidgetLink.none
+    @State private var weekRequest = 0
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
     @State private var widgetTodoModal: WidgetTodoModal?
+
+    private var campusIndexIsPending: Bool {
+        switch timetable.index {
+        case .idle, .loading: true
+        case .ready, .failed: false
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -199,6 +208,27 @@ struct CampusRootView: View {
         }
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
+        }
+        .onChange(of: imported.hasRestored) { _, restored in
+            guard restored, case .imported(let pendingDay) = pendingLink else { return }
+            pendingLink = .none
+            if let week = Self.restoredImportedWeek(
+                pendingDay: pendingDay, focusedDay: timetableDay,
+                isViewingImportedTimetable: destination == .timetable && showImported,
+                index: imported.index, current: imported.selection
+            ) {
+                imported.select(week)
+            }
+        }
+        .onChange(of: schoolAccount.status) { old, status in
+            guard old == .loading, status != .loading,
+                  let day = pendingLink.takeAccountDay(
+                    viewingCampus: destination == .timetable && !showImported, focusedDay: timetableDay
+                  ), !schoolAccount.isChanging, !schoolAccount.cleanupRequired else { return }
+            showTimetable(on: day)
+        }
+        .onChange(of: campusIndexIsPending) { _, pending in
+            if !pending { handleWeekActionsReady() }
         }
         .background {
             RootBackgroundCoordinator(
@@ -219,15 +249,15 @@ struct CampusRootView: View {
                 todoWidgetBridge: todoWidgetBridge,
                 isOnHomeRoot: destination == .home && path.isEmpty,
                 onWeekActionsReady: handleWeekActionsReady,
-                onClearPendingJump: {
-                    pendingCampusJump = nil
-                    timetable.clearLoginJump()
-                },
+                onClearPendingJump: clearPendingWeek,
                 syncWidgets: { now, force in await syncWidgets(now: now, force: force) }
             )
         }
         .tint(appearance.resolvedAccentColor)
         .onOpenURL(perform: handleDeepLink)
+        .onChange(of: planner.hasRestored) { _, restored in
+            if restored, let link = pendingLink.takeTodo() { open(link) }
+        }
         .sheet(item: $widgetTodoModal) { modal in
             switch modal {
             case .list(let day):
@@ -311,12 +341,12 @@ struct CampusRootView: View {
     private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
 
     private func handleWeekActionsReady() {
-        guard let jump = pendingCampusJump else { return }
-        pendingCampusJump = nil
-        if jump.authorization.isValid(), jump.session == timetable.sessionGeneration,
-           destination == .timetable, !showImported {
-            selectCampusWeek(on: jump.day)
-        }
+        guard timetable.allowsWeekActions, !campusIndexIsPending,
+              let day = pendingLink.takeCampusDay(
+                viewingCampus: destination == .timetable && !showImported,
+                focusedDay: timetableDay, session: timetable.sessionGeneration
+              ) else { return }
+        selectCampusWeek(on: day)
     }
 
     @ViewBuilder
@@ -341,8 +371,9 @@ struct CampusRootView: View {
     }
 
     private func select(_ item: CampusDestination) {
+        if case .todo = pendingLink { pendingLink = .none }
         guard destination != item else { return }
-        if item != .timetable { pendingCampusJump = nil; timetable.clearLoginJump() }
+        if item != .timetable { clearPendingWeek() }
         path = []
         destination = item
     }
@@ -372,32 +403,29 @@ struct CampusRootView: View {
 
     private func handleDeepLink(_ url: URL) {
         guard let link = CampusDeepLink.parse(url) else { return }
+        clearPendingWeek()
+        if let ready = pendingLink.receive(link, plannerReady: planner.hasRestored) { open(ready) }
+    }
+
+    private func open(_ link: CampusDeepLink) {
         switch link {
         case .timetable(let day):
             widgetTodoModal = nil
             path = []
             showTimetable(on: day)
         case .account:
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
             widgetTodoModal = nil
             destination = .home
             path = [.schoolAccount]
         case .cardBalance:
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
             widgetTodoModal = nil
             destination = .home
             path = [.cardBalance]
         case .power:
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
             widgetTodoModal = nil
             destination = .home
             path = [.power(powerWidgetCampus)]
         case .todo(let action):
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
             let today = CampusClock.day(.now)
             switch action {
             case .list:
@@ -417,27 +445,54 @@ struct CampusRootView: View {
         }
     }
 
+    private func clearPendingWeek() {
+        weekRequest &+= 1
+        pendingLink.clearWeek()
+        timetable.clearLoginJump()
+    }
+
     private func showTimetable(on day: String) {
         timetableDay = day
         select(.timetable)
-        pendingCampusJump = nil
-        timetable.clearLoginJump()
+        clearPendingWeek()
         if showImported {
-            if let week = imported.index?.activeWeek(on: day), imported.selection != week { imported.select(week) }
-        } else if !timetable.allowsWeekActions, let authorization = schoolAccount.authorizationToken() {
-            pendingCampusJump = (day, authorization, timetable.sessionGeneration)
+            if !imported.hasRestored {
+                pendingLink = .imported(day)
+            } else if let week = imported.index?.activeWeek(on: day), imported.selection != week {
+                imported.select(week)
+            }
+            return
+        }
+        // Bind a cold-start jump to the restored account, which invalidates the initial token.
+        if schoolAccount.status == .loading {
+            pendingLink = .account(day)
+            return
+        }
+        if !timetable.allowsWeekActions || campusIndexIsPending,
+           let authorization = schoolAccount.authorizationToken() {
+            pendingLink = .campus(day: day, authorization: authorization, session: timetable.sessionGeneration)
             timetable.setLoginJump(day: day, token: authorization)
         } else {
             selectCampusWeek(on: day)
         }
     }
 
+    static func restoredImportedWeek(
+        pendingDay: String?, focusedDay: String?, isViewingImportedTimetable: Bool,
+        index: SchoolIndex?, current: WeekSelection?
+    ) -> WeekSelection? {
+        guard isViewingImportedTimetable, let pendingDay, pendingDay == focusedDay,
+              let target = index?.activeWeek(on: pendingDay), target != current else { return nil }
+        return target
+    }
+
     private func selectCampusWeek(on day: String) {
         guard let authorization = schoolAccount.authorizationToken(),
               let week = timetable.index.value?.activeWeek(on: day), timetable.selection != week else { return }
         let session = timetable.sessionGeneration
+        let request = weekRequest
         Task {
-            guard authorization.isValid(), session == timetable.sessionGeneration,
+            guard request == weekRequest, authorization.isValid(), session == timetable.sessionGeneration,
                   destination == .timetable, !showImported, timetableDay == day else { return }
             await timetable.select(week)
         }
@@ -535,7 +590,7 @@ private struct RootBackgroundCoordinator: View {
     private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
 
     private var widgetSyncTrigger: String {
-        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.itemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.hasRestored)|\(imported.revision)|\(planner.savedItemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
     private var cardWidgetSyncTrigger: String {
@@ -551,7 +606,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var todoWidgetSyncTrigger: String {
-        "\(planner.hasRestored)|\(planner.itemsRevision)|\(planner.storageIssue != nil)"
+        "\(planner.hasRestored)|\(planner.savedItemsRevision)|\(planner.storageIssue != nil)"
     }
 
     private var canRefreshHomeAccounts: Bool {
@@ -588,11 +643,11 @@ private struct RootBackgroundCoordinator: View {
             .task(id: firstFramePresented, priority: .utility) {
                 guard firstFramePresented else { return }
                 restoreAccountDetails()
-                if planner.canEdit { TaskReminders.refresh(items: planner.allItems) }
+                if planner.canEdit && planner.hasSavedAgenda { TaskReminders.refresh(items: planner.allItems) }
                 await diagnostics.restore()
             }
             .onChange(of: planner.hasRestored) { _, restored in
-                if restored, firstFramePresented, planner.canEdit { TaskReminders.refresh(items: planner.allItems) }
+                if restored, firstFramePresented, planner.canEdit, planner.hasSavedAgenda { TaskReminders.refresh(items: planner.allItems) }
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -639,6 +694,7 @@ private struct RootBackgroundCoordinator: View {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active || phase == .background else { return }
                 if phase == .background {
+                    if planner.isWriting { PlannerBackgroundSave.finishWrites(for: planner) }
                     guard firstFramePresented else { return }
                     Task {
                         _ = await planner.flushPendingWrites()
@@ -653,7 +709,7 @@ private struct RootBackgroundCoordinator: View {
                 restoreAccountDetails()
                 planner.reconcile()
                 if firstFramePresented {
-                    if planner.canEdit { TaskReminders.refresh(items: planner.allItems) }
+                    if planner.canEdit && planner.hasSavedAgenda { TaskReminders.refresh(items: planner.allItems) }
                 }
                 Task {
                     if firstFramePresented { await syncTodoWidget() }
@@ -691,5 +747,27 @@ private struct RootBackgroundCoordinator: View {
 
     private func syncTodoWidget() async {
         await todoWidgetBridge.sync(planner: planner)
+    }
+}
+
+@MainActor
+private final class PlannerBackgroundSave {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    static func finishWrites(for planner: LocalPlanner) {
+        let save = PlannerBackgroundSave()
+        save.identifier = UIApplication.shared.beginBackgroundTask(withName: "Save planner") {
+            Task { @MainActor in save.end() }
+        }
+        Task {
+            _ = await planner.flushPendingWrites()
+            save.end()
+        }
+    }
+
+    private func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }

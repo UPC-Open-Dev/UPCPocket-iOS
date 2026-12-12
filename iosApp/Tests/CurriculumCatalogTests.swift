@@ -136,6 +136,46 @@ final class CurriculumCatalogTests: XCTestCase {
         guard case .curriculum = service.route else { return XCTFail("培养方案应打开原生页面") }
     }
 
+    func testFilteredSearchAndSavedTargetOnlyReadSelectedShard() async throws {
+        let bundled = try CurriculumCatalog.load()
+        let cohort = try XCTUnwrap(bundled.index.cohorts.first { $0.id == "2024" })
+        let college = try XCTUnwrap(cohort.colleges.first { $0.id == "computer" })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let shard = root.appendingPathComponent(college.shardFile)
+        try FileManager.default.createDirectory(at: shard.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try BundledJSONLoader.data(at: bundled.root.appendingPathComponent("index.json"))
+            .write(to: root.appendingPathComponent("index.json"))
+        try BundledJSONLoader.data(at: bundled.root.appendingPathComponent(college.shardFile)).write(to: shard)
+
+        let scoped = try CurriculumCatalog.open(root: root)
+        let entries = try await scoped.directoryPage(query: "计算机科学与技术", cohort: cohort.id, college: college.id).entries
+        let entry = try XCTUnwrap(entries.first { $0.major.majorName == "计算机科学与技术" })
+        let resolved = try await scoped.resolveMajorAsync(cohort: cohort.id, collegeId: college.id, majorId: entry.id)
+        XCTAssertEqual(resolved, entry)
+        let header = try await CurriculumCatalog.openAsync()
+        let legacy = try await header.resolveMajorAsync(cohort: cohort.id, collegeId: "old-college-id", majorId: entry.id)
+        XCTAssertEqual(legacy, entry)
+        do {
+            _ = try await scoped.directoryPage(query: "计算机", cohort: cohort.id, college: nil)
+            XCTFail("Missing shards must not silently return a partial search")
+        } catch {
+            XCTAssertFalse(error is CancellationError)
+        }
+    }
+
+    func testCancelledSearchDoesNotPublishResults() async throws {
+        let header = try await CurriculumCatalog.openAsync()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await header.directoryPage(query: "计算机", cohort: nil, college: nil)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {}
+    }
+
     func testAsyncCatalogDetailAndElectivesMatchSynchronousAndUseCache() async throws {
         let syncCatalog = try CurriculumCatalog.load()
         let asyncCatalog = try await CurriculumCatalog.loadAsync()

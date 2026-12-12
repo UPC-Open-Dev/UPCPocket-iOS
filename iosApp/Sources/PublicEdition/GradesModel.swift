@@ -34,6 +34,8 @@ final class GradesModel {
 
     private let service: any GradesService
     private let snapshotStore: (any GradesSnapshotStorage)?
+    typealias PrepareSnapshot = @Sendable (GradesSnapshotLoadResult, String) async -> GradesSnapshotRestoreResult
+    private let prepareSnapshot: PrepareSnapshot
     private let nowMillis: () -> Int64
     private let diagnostics: DiagnosticSettingsModel?
     private var generation = 0
@@ -49,7 +51,9 @@ final class GradesModel {
     private var snapshotAccountVersion: String?
     private var pendingClear = false
     @ObservationIgnored private var clearGeneration = 0
-    @ObservationIgnored private var restoreRequest: (id: UUID, version: String, generation: Int)?
+    @ObservationIgnored private(set) var restoreRequest: (
+        id: UUID, version: String, generation: Int, task: Task<Void, Never>
+    )?
     private(set) var restoringCache = false
     private(set) var attempt: GradesAttempt?
     private var accountReport: GradesReport?
@@ -78,11 +82,15 @@ final class GradesModel {
     init(
         service: (any GradesService)? = nil,
         snapshotStore: (any GradesSnapshotStorage)? = nil,
+        prepareSnapshot: @escaping PrepareSnapshot = { result, version in
+            GradesSnapshotRestoreResult(result, accountVersion: version)
+        },
         nowMillis: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         diagnostics: DiagnosticSettingsModel? = nil
     ) {
         self.service = service ?? GradesKitService()
         self.snapshotStore = snapshotStore
+        self.prepareSnapshot = prepareSnapshot
         self.nowMillis = nowMillis
         self.diagnostics = diagnostics
     }
@@ -141,7 +149,7 @@ final class GradesModel {
         if snapshotStore.restoresInBackground {
             restoreInBackground(from: snapshotStore, version: version, account: account)
         } else {
-            applySnapshot(snapshotStore.load(), version: version)
+            applySnapshot(GradesSnapshotRestoreResult(snapshotStore.load(), accountVersion: version), version: version)
         }
     }
 
@@ -150,22 +158,27 @@ final class GradesModel {
         if let restoreRequest, restoreRequest.version == version, restoreRequest.generation == current { return }
         let requestID = UUID()
         let revision = account.revision
-        restoreRequest = (requestID, version, current)
+        restoreRequest?.task.cancel()
         restoringCache = true
-        Task { [weak self] in
+        let task = Task { [weak self, prepareSnapshot] in
             guard self?.restoreRequest?.id == requestID else { return }
             let result = await store.loadAsync()
+            guard self?.restoreRequest?.id == requestID else { return }
+            let restored = await Task.detached(priority: .utility) {
+                await prepareSnapshot(result, version)
+            }.value
             guard let self, self.restoreRequest?.id == requestID else { return }
             self.restoreRequest = nil
             self.restoringCache = false
             guard self.generation == current, !self.pendingClear, !self.busy,
                   account.revision == revision, !account.isChanging, account.hasSavedAccount,
                   (try? account.balanceAccount()?.version) == version else { return }
-            self.applySnapshot(result, version: version)
+            self.applySnapshot(restored, version: version)
         }
+        restoreRequest = (requestID, version, current, task)
     }
 
-    private func applySnapshot(_ result: GradesSnapshotLoadResult, version: String) {
+    private func applySnapshot(_ result: GradesSnapshotRestoreResult, version: String) {
         switch result {
         case .missing:
             if snapshotAccountVersion != version {
@@ -183,25 +196,20 @@ final class GradesModel {
             }
             snapshotAccountVersion = version
             cacheStatus = .unreadable
-        case .loaded(let snapshot):
-            if snapshot.accountVersion == version {
-                accountReport = snapshot.toGradesReport()
-                syncedAtEpochMillis = snapshot.savedAtEpochMillis
-                snapshotAccountVersion = version
-                hasRetainedTerms = snapshot.isIncomplete
-                saveIssue = nil
-                cacheStatus = .ready(
-                    savedAtEpochMillis: snapshot.savedAtEpochMillis,
-                    incomplete: snapshot.isIncomplete
-                )
-                filterGeneration += 1
-            } else {
-                accountReport = nil
-                syncedAtEpochMillis = nil
-                snapshotAccountVersion = version
-                hasRetainedTerms = false
-                cacheStatus = .missing
-            }
+        case .loaded(let report, let savedAtEpochMillis, let incomplete):
+            accountReport = report.value
+            syncedAtEpochMillis = savedAtEpochMillis
+            snapshotAccountVersion = version
+            hasRetainedTerms = incomplete
+            saveIssue = nil
+            cacheStatus = .ready(savedAtEpochMillis: savedAtEpochMillis, incomplete: incomplete)
+            filterGeneration += 1
+        case .wrongAccount:
+            accountReport = nil
+            syncedAtEpochMillis = nil
+            snapshotAccountVersion = version
+            hasRetainedTerms = false
+            cacheStatus = .missing
         }
     }
 
@@ -384,6 +392,7 @@ final class GradesModel {
     }
 
     func clear() {
+        restoreRequest?.task.cancel()
         restoreRequest = nil
         restoringCache = false
         cancelActiveAttempt()
