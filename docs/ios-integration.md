@@ -131,4 +131,6 @@ SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图
 
 ## CI 与真机验收
 
+以 `main` 为目标的 PR 每次新增标签都会重新触发 CI。若此时标签中包含 `run-full-ci`，工作流会运行完整检查，无需再推送提交。
+
 Ubuntu 和 Windows CI 运行 common metadata 编译和 JVM 测试。macOS CI 按 `shared/` 与 Gradle 关键文件指纹缓存 Release `UPCPocketKit.xcframework`（`workflow_dispatch` 可勾选 `rebuild_xcframework` 强制重编），并在所有触发中校验架构切片、iOS 15.0 Swift 导入、公开版 XcodeGen 配置边界与 iPad 模拟器 Swift 单元测试。`main` 推送、手动 `workflow_dispatch` 以及带有 `run-full-ci` 标签的 PR 还会额外构建并校验无签名 Release IPA（`UPCPocket-unsigned`，同时检查主应用 `UPCPocket.app` 与嵌入式组件扩展 `UPCPocket.app/PlugIns/UPCPocketWidgets.appex` 的 `arm64` 切片、`Info.plist` 约束（包括 `NSExtensionPointIdentifier`、ATS 例外域名和 `upcpocket` URL Scheme）及无签名状态）和运行 Release `UPCPocketOfflineUI` 及启动耗时测量；普通 PR 默认跳过这两项重任务并通过 `concurrency` 取消同一 PR 的过期运行。用本人账号签名安装后，在校园网络中核验登录、验证码、Cookie 交接、单周同步及退出。 [iPad 试跑](../iosApp/README.md#windows-侧载到-ipad)
