@@ -10,7 +10,7 @@ App 支持 iPhone 和 iPad，最低版本为 iOS/iPadOS 17.0。首页、课表�
 
 ## Windows 侧载到 iPad
 
-1. 登录 GitHub，在对应提交成功的 Actions 运行中打开 **Artifacts**，下载 `UPCPocket-unsigned`，解压外层 ZIP 得到 `UPCPocket-unsigned.ipa`。安装前需要使用个人 Apple 账号为设备签名。 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml)
+1. 登录 GitHub，在对应提交成功的 Actions 运行（`main` 推送、手动 `workflow_dispatch` 或带 `run-full-ci` 标签的 PR）中打开 **Artifacts**，下载 `UPCPocket-unsigned`，解压外层 ZIP 得到 `UPCPocket-unsigned.ipa`。安装前需要使用个人 Apple 账号为设备签名。 [KMP CI](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/workflows/kmp-ci.yml)
 2. 使用 **Sideloadly** 时，按官网说明安装 Windows 依赖，通过 USB 连接并解锁 iPad，在设备上信任电脑。在 Sideloadly 中选中设备，添加 IPA，使用本人 Apple 账号启动签名和安装。 [Sideloadly 官网](https://sideloadly.io/)
 3. 使用 **AltStore Classic** 时，先用 Windows 的 AltServer 给 iPad 安装 AltStore Classic，将 IPA 传到 iPad「文件」。保持设备通过 USB 连接电脑或与 AltServer 同处一个局域网，在 **My Apps** 点 **+** 并选择该 IPA。 [AltStore Windows 安装](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) · [AltServer 连接](https://faq.altstore.io/altstore-classic/altserver)
 
