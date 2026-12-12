@@ -42,6 +42,10 @@ final class TimetableWidgetBridge {
         now: Date = .now,
         force: Bool = false
     ) async -> WidgetSnapshotWriteResult {
+        if showImported && !imported.hasRestored {
+            syncGeneration &+= 1
+            return .deferred
+        }
         // Skip transient startup states before restore() settles cache index.
         if !showImported && !account.isChanging {
             if case .idle = timetable.index, timetable.session == .signedOut {

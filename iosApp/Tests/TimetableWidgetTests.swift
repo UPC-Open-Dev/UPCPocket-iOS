@@ -236,6 +236,15 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.agenda, local)
         XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "导入物理")
 
+        let restoring = ImportedTimetableStore(directory: importDir)
+        let result = await bridge.sync(
+            timetable: timetable, imported: restoring, account: account, planner: planner,
+            showImported: true, palette: .classic, now: now, force: true
+        )
+        XCTAssertEqual(result, .deferred)
+        XCTAssertEqual(store.load(), savedImported)
+        XCTAssertEqual(reloadCount, 2)
+
         // An imported snapshot remains available while that source is selected.
         XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, palette: .classic, now: now))
         XCTAssertEqual(reloadCount, 2)
