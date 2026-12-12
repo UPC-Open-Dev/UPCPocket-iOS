@@ -154,8 +154,7 @@ struct GradesSnapshot: Codable, Equatable, Sendable {
         let kotlinTerms = terms.map { GradesTerm(year: $0.year, term: $0.term) }
         let kotlinCurrent = currentTerm.map { GradesTerm(year: $0.year, term: $0.term) }
         let byKey = Dictionary(uniqueKeysWithValues: results.map { ($0.term.key, $0) })
-        let termResults = terms.map { term -> GradesTermResult in
-            let kTerm = GradesTerm(year: term.year, term: term.term)
+        let termResults = zip(terms, kotlinTerms).map { term, kTerm -> GradesTermResult in
             guard let item = byKey[term.key] else {
                 return GradesTermResult(term: kTerm, state: .notRequested, rows: [], error: nil, fetchedAtEpochMillis: nil)
             }
@@ -287,6 +286,35 @@ enum GradesSnapshotLoadResult: Equatable, Sendable {
     case missing
     case loaded(GradesSnapshot)
     case unreadable
+}
+
+// The report exposes read-only values. Kotlin synchronizes its lazy normalization.
+struct ImmutableGradesReport: @unchecked Sendable {
+    let value: GradesReport
+}
+
+enum GradesSnapshotRestoreResult: Sendable {
+    case missing
+    case unreadable
+    case wrongAccount
+    case loaded(report: ImmutableGradesReport, savedAtEpochMillis: Int64, incomplete: Bool)
+
+    init(_ result: GradesSnapshotLoadResult, accountVersion: String) {
+        switch result {
+        case .missing: self = .missing
+        case .unreadable: self = .unreadable
+        case .loaded(let snapshot):
+            guard snapshot.accountVersion == accountVersion else {
+                self = .wrongAccount
+                return
+            }
+            self = .loaded(
+                report: ImmutableGradesReport(value: snapshot.toGradesReport()),
+                savedAtEpochMillis: snapshot.savedAtEpochMillis,
+                incomplete: snapshot.isIncomplete
+            )
+        }
+    }
 }
 
 @MainActor
