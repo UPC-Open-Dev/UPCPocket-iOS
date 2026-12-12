@@ -1,4 +1,5 @@
 import Foundation
+import UPCPocketKit
 
 enum CampusChoice: String, CaseIterable, Identifiable {
     case tangdaowan
@@ -174,12 +175,12 @@ enum WeekLayout {
     }
 }
 
-struct TermID: Hashable {
+struct TermID: Hashable, Sendable {
     let year: String
     let term: String
 }
 
-struct SchoolTerm: Identifiable {
+struct SchoolTerm: Identifiable, Sendable {
     let id: TermID
     let label: String
     let startDate: String
@@ -194,12 +195,12 @@ struct SchoolTerm: Identifiable {
     }
 }
 
-struct WeekSelection: Hashable {
+struct WeekSelection: Hashable, Sendable {
     let term: TermID
     let number: Int
 }
 
-struct SchoolIndex {
+struct SchoolIndex: Sendable {
     let terms: [SchoolTerm]
     let currentTerm: TermID?
     let reportedWeek: Int?
@@ -234,7 +235,7 @@ struct SchoolIndex {
     }
 }
 
-struct CourseMeeting: Identifiable, Equatable {
+struct CourseMeeting: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let day: String
@@ -260,7 +261,7 @@ struct CourseMeeting: Identifiable, Equatable {
     }
 }
 
-struct SchoolWeek {
+struct SchoolWeek: Sendable {
     let selection: WeekSelection
     let days: [String]
     let courses: [CourseMeeting]
@@ -276,6 +277,23 @@ struct SchoolWeek {
         self.courses = courses
         self.fetchedAt = fetchedAt
         self.isImported = isImported
+    }
+
+    init(_ week: TimetableWeek, isImported: Bool = false) {
+        self.init(
+            selection: WeekSelection(term: TermID(year: week.term.year, term: week.term.term), number: Int(week.week)),
+            days: week.dates,
+            courses: week.meetings.map { CourseMeeting(
+                id: $0.id, name: $0.name, day: $0.date, firstPeriod: Int($0.startPeriod), lastPeriod: Int($0.endPeriod),
+                location: $0.location, teacher: $0.teacher, weeks: $0.weekLabel,
+                importedTime: $0.importedClock.flatMap { clock in
+                    let parts = clock.split(separator: "–")
+                    return parts.count == 2 ? BellTime(startsAt: String(parts[0]), endsAt: String(parts[1])) : nil
+                }
+            ) },
+            fetchedAt: Date(timeIntervalSince1970: Double(week.fetchedAtEpochMillis) / 1000),
+            isImported: isImported
+        )
     }
 
     var hasCourses: Bool {
@@ -306,7 +324,7 @@ struct SchoolWeek {
         return grouped
     }
 
-    private final class Presentation {
+    private final class Presentation: @unchecked Sendable {
         let lock = NSLock()
         var courses: [String: [CourseMeeting]]?
         var blocks: [String: [TimetableGridBlock]]?
@@ -321,7 +339,7 @@ struct SchoolWeek {
     }
 }
 
-struct BellTime: Equatable {
+struct BellTime: Equatable, Sendable {
     let startsAt: String
     let endsAt: String
 

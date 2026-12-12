@@ -42,11 +42,11 @@ struct SchoolKitService: TimetableService, ClassroomService {
             try await timetable.cachedWeek(
                 year: selection.term.year, term: selection.term.term, week: Int32(selection.number)
             )
-        }, map: { Self.makeWeek($0) })
+        }, map: { SchoolWeek($0) })
     }
 
     func cachedWeek(on day: String) async -> Result<SchoolWeek, PocketIssue> {
-        await read({ try await timetable.cachedWeekForDate(date: day) }, map: { Self.makeWeek($0) })
+        await read({ try await timetable.cachedWeekForDate(date: day) }, map: { SchoolWeek($0) })
     }
 
     func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
@@ -54,7 +54,7 @@ struct SchoolKitService: TimetableService, ClassroomService {
             try await timetable.syncWeek(
                 year: selection.term.year, term: selection.term.term, week: Int32(selection.number)
             )
-        }, map: { Self.makeWeek($0) })
+        }, map: { SchoolWeek($0) })
     }
 
     func beginLogin() async -> Result<SchoolLogin, PocketIssue> { .failure(.closedSource) }
@@ -70,10 +70,18 @@ struct SchoolKitService: TimetableService, ClassroomService {
         }
     }
 
+    private static let bellTimes: [BellTime?] = {
+        let schedule = TimetableBellSchedule.shared
+        return WeekLayout.periods.map { period in
+            schedule.timeForPeriod(period: Int32(period)).map {
+                BellTime(startsAt: $0.startsAt, endsAt: $0.endsAt)
+            }
+        }
+    }()
+
     func time(for period: Int) -> BellTime? {
-        guard WeekLayout.periods.contains(period),
-              let slot = TimetableBellSchedule.shared.timeForPeriod(period: Int32(period)) else { return nil }
-        return BellTime(startsAt: slot.startsAt, endsAt: slot.endsAt)
+        guard WeekLayout.periods.contains(period) else { return nil }
+        return Self.bellTimes[period - WeekLayout.periods.lowerBound]
     }
 
     func query(_ filters: ClassroomFilters) async -> Result<ClassroomAvailability, PocketIssue> {
@@ -121,23 +129,6 @@ struct SchoolKitService: TimetableService, ClassroomService {
             ) },
             currentTerm: index.currentTerm.map(termID),
             reportedWeek: index.currentWeek.map { Int($0.intValue) }
-        )
-    }
-
-    static func makeWeek(_ week: TimetableWeek, isImported: Bool = false) -> SchoolWeek {
-        SchoolWeek(
-            selection: WeekSelection(term: TermID(year: week.term.year, term: week.term.term), number: Int(week.week)),
-            days: week.dates,
-            courses: week.meetings.map { CourseMeeting(
-                id: $0.id, name: $0.name, day: $0.date, firstPeriod: Int($0.startPeriod), lastPeriod: Int($0.endPeriod),
-                location: $0.location, teacher: $0.teacher, weeks: $0.weekLabel,
-                importedTime: $0.importedClock.flatMap { clock in
-                    let parts = clock.split(separator: "–")
-                    return parts.count == 2 ? BellTime(startsAt: String(parts[0]), endsAt: String(parts[1])) : nil
-                }
-            ) },
-            fetchedAt: Date(timeIntervalSince1970: Double(week.fetchedAtEpochMillis) / 1000),
-            isImported: isImported
         )
     }
 

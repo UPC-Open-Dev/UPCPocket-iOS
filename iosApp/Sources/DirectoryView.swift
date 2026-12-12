@@ -2,38 +2,50 @@ import SwiftUI
 import UIKit
 import UPCPocketKit
 
-private enum CampusDirectoryStore {
-    private struct SendableBox: @unchecked Sendable {
-        let value: CampusDirectory?
-    }
+private struct OfficeDirectoryQuery: Equatable, Sendable {
+    let campus: String
+    let keyword: String
+}
 
-    private final class DirectoryCache: @unchecked Sendable {
-        let lock = NSLock()
-        var value: CampusDirectory?
-    }
+// The Kotlin directory, units and offices expose immutable data.
+private struct OfficeDirectoryResults: @unchecked Sendable {
+    let query: OfficeDirectoryQuery
+    let directory: CampusDirectory
+    let matches: [DirectoryOffice]
+    let colleges: [DirectoryUnit]
+    let otherUnits: [DirectoryUnit]
 
-    private static let cache = DirectoryCache()
+    var isEmpty: Bool { matches.isEmpty && colleges.isEmpty && otherUnits.isEmpty }
+}
 
-    static func cached() -> CampusDirectory? {
-        cache.lock.withLock { cache.value }
-    }
+private actor CampusDirectoryStore {
+    static let shared = CampusDirectoryStore()
+    private var directory: CampusDirectory?
+    private var unitsByCampus: [String: [DirectoryUnit]] = [:]
 
-    private static func loadSynchronously() -> CampusDirectory? {
-        if let cached = cached() { return cached }
-        guard let raw = try? BundledJSONLoader.string(named: "DirectoryData"),
-              let parsed = CampusDirectory.companion.parse(raw: raw) else { return nil }
-        cache.lock.withLock {
-            if cache.value == nil { cache.value = parsed }
+    func results(for query: OfficeDirectoryQuery) -> OfficeDirectoryResults? {
+        guard !Task.isCancelled, let directory = load() else { return nil }
+        let units: [DirectoryUnit]
+        if let cached = unitsByCampus[query.campus] {
+            units = cached
+        } else {
+            units = directory.unitsForCampus(campus: query.campus)
+            unitsByCampus[query.campus] = units
         }
-        return cached()
+        if query.keyword.isEmpty {
+            return OfficeDirectoryResults(query: query, directory: directory, matches: [],
+                                          colleges: units.filter(\.college), otherUnits: units.filter { !$0.college })
+        }
+        let matches = units.isEmpty ? [] : directory.search(campus: query.campus, keyword: query.keyword)
+        return OfficeDirectoryResults(query: query, directory: directory, matches: matches, colleges: [], otherUnits: [])
     }
 
-    static func loadAsync() async -> CampusDirectory? {
-        if let cached = cached() { return cached }
-        let boxed = await Task.detached(priority: .userInitiated) {
-            SendableBox(value: Self.loadSynchronously())
-        }.value
-        return boxed.value
+    private func load() -> CampusDirectory? {
+        if let directory { return directory }
+        guard let raw = try? BundledJSONLoader.string(named: "DirectoryData") else { return nil }
+        let parsed = CampusDirectory.companion.parse(raw: raw)
+        directory = parsed
+        return parsed
     }
 }
 
@@ -47,64 +59,40 @@ struct DirectoryView: View {
     @State private var campus: CampusFilter
     @State private var keyword = ""
     @State private var section = Section.offices
-    @State private var directory: CampusDirectory?
+    @State private var officeResults: OfficeDirectoryResults?
     @State private var loadFailed = false
     private let openMapTarget: ((CampusChoice, String, String) -> Void)?
 
-    private struct OfficeResults {
-        let matches: [DirectoryOffice]
-        let colleges: [DirectoryUnit]
-        let otherUnits: [DirectoryUnit]
-    }
-
-    @State private var officeResults: OfficeResults?
-
     init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
-        let initialCampus: CampusFilter = preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou
-        let cached = CampusDirectoryStore.cached()
-        _campus = State(initialValue: initialCampus)
-        _directory = State(initialValue: cached)
-        _officeResults = State(initialValue: cached.map { Self.makeOfficeResults(directory: $0, campus: initialCampus, keyword: "") })
+        _campus = State(initialValue: preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou)
         self.openMapTarget = openMapTarget
     }
 
     var body: some View {
+        let query = section == .offices
+            ? OfficeDirectoryQuery(campus: campus.code, keyword: keyword.trimmingCharacters(in: .whitespacesAndNewlines))
+            : nil
         PageScroll {
             LazyVStack(alignment: .leading, spacing: 14) {
                 Picker("通讯录类别", selection: $section) {
                     ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented)
-                if section == .faculty { FacultyDirectorySection() } else { officeDirectory }
+                if let query { officeDirectory(for: query) } else { FacultyDirectorySection() }
             }
         }
         .navigationTitle("校园通讯录")
-        .task {
-            guard directory == nil else { return }
-            let loaded = await CampusDirectoryStore.loadAsync()
-            directory = loaded
-            officeResults = loaded.map { Self.makeOfficeResults(directory: $0, campus: campus, keyword: keyword) }
-            loadFailed = loaded == nil
-        }
-        .onChange(of: campus) { _, newCampus in
-            if let directory {
-                officeResults = Self.makeOfficeResults(directory: directory, campus: newCampus, keyword: keyword)
-            }
-        }
-        .onChange(of: keyword) { _, newKeyword in
-            if let directory {
-                officeResults = Self.makeOfficeResults(directory: directory, campus: campus, keyword: newKeyword)
-            }
+        .task(id: query) {
+            guard let query, officeResults?.query != query else { return }
+            if !query.keyword.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
+            guard !Task.isCancelled else { return }
+            let results = await CampusDirectoryStore.shared.results(for: query)
+            guard !Task.isCancelled else { return }
+            officeResults = results
+            loadFailed = results == nil
         }
     }
 
-    private static func makeOfficeResults(directory: CampusDirectory, campus: CampusFilter, keyword: String) -> OfficeResults {
-        let matches = directory.search(campus: campus.code, keyword: keyword)
-        let ids = Set(matches.map(\.unitId))
-        let units = directory.unitsForCampus(campus: campus.code).filter { ids.contains($0.id) }
-        return OfficeResults(matches: matches, colleges: units.filter(\.college), otherUnits: units.filter { !$0.college })
-    }
-
-    @ViewBuilder private var officeDirectory: some View {
+    @ViewBuilder private func officeDirectory(for query: OfficeDirectoryQuery) -> some View {
         TextField("搜索单位、事项、地址或电话", text: $keyword)
             .textFieldStyle(.roundedBorder)
         Picker("校区", selection: $campus) {
@@ -112,11 +100,10 @@ struct DirectoryView: View {
         }
         .pickerStyle(.menu)
         .accessibilityIdentifier("directory.campusFilter")
-        if let directory {
-            let results = officeResults ?? Self.makeOfficeResults(directory: directory, campus: campus, keyword: keyword)
-            if results.colleges.isEmpty && results.otherUnits.isEmpty {
+        if let results = officeResults, results.query == query {
+            if results.isEmpty {
                 StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
-            } else if !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            } else if !query.keyword.isEmpty {
                 ForEach(results.matches, id: \.id) { office in
                     NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: {
                         directoryRow(office.name == office.unit ? office.name : "\(office.unit) · \(office.name)")
@@ -124,16 +111,18 @@ struct DirectoryView: View {
                 }
             } else {
                 if !results.colleges.isEmpty {
-                    NavigationLink { unitList(results.colleges, directory: directory) } label: { directoryRow("学院") }
+                    NavigationLink { unitList(results.colleges, directory: results.directory) } label: { directoryRow("学院") }
                         .buttonStyle(.plain)
                 }
                 ForEach(results.otherUnits, id: \.id) { unit in
-                    unitLink(unit, directory: directory)
+                    unitLink(unit, directory: results.directory)
                 }
             }
         } else if loadFailed {
             StatePanel(title: "通讯录无法读取", detail: "随应用提供的离线数据不可用，请更新或重新安装应用。", icon: "exclamationmark.circle")
-        } else { BusyPanel(title: "正在读取通讯录") }
+        } else {
+            BusyPanel(title: officeResults == nil ? "正在读取通讯录" : "正在搜索通讯录")
+        }
     }
 
     private func directoryRow(_ title: String) -> some View {

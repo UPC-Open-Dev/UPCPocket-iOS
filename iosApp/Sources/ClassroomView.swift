@@ -74,6 +74,8 @@ struct ClassroomView: View {
                         Button("清空") { model.setInlinePeriods([]) }
                             .disabled(model.filters.periods.isEmpty)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
+                    .pocketGlassGroup()
                 }.scrollIndicators(.hidden)
                 ClassroomPeriodGrid(selected: model.filters.periods, toggle: model.togglePeriod, commit: model.setInlinePeriods)
             }
@@ -88,6 +90,7 @@ struct ClassroomView: View {
                 }
             }
         }
+        .pocketGlassGroup()
     }
 
     private var freeToggle: some View {
@@ -113,6 +116,8 @@ struct ClassroomView: View {
                     }
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .pocketGlassGroup()
         }
         .scrollIndicators(.hidden)
         .accessibilityIdentifier("classroom.buildings")

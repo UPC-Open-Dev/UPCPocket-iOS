@@ -22,6 +22,7 @@ struct TimetableView: View {
     @State private var agendaDay: String?
     @State private var editor: PlannerEditorState?
     @State private var showInfo = false
+    @State private var reloadingImported = false
     @State private var importAction: TimetableImportAction?
     @State private var pendingImport: TimetableImportAction?
     @AppStorage("timetable.showImported") private var showImported = false
@@ -134,12 +135,19 @@ struct TimetableView: View {
             CampusIconButton(icon: "info.circle", label: "课表说明") { showInfo = true }
             CampusIconButton(icon: "person.crop.circle", label: "学校账号", action: openAccount)
             CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : (EditionViews.online ? "刷新课表" : "重读本机缓存")) {
-                if useImported { imported.restore() }
-                else if EditionViews.online { Task { await model.synchronize(account: account) } }
+                if useImported {
+                    guard !reloadingImported else { return }
+                    reloadingImported = true
+                    Task {
+                        defer { reloadingImported = false }
+                        await imported.restoreAsync()
+                    }
+                } else if EditionViews.online { Task { await model.synchronize(account: account) } }
                 else { Task { await model.reloadCache() } }
             }
-            .disabled(!useImported && !model.allowsWeekActions)
+            .disabled(useImported ? reloadingImported : !model.allowsWeekActions)
         }
+        .pocketGlassGroup()
     }
 
     private func agendaCard(day: String) -> some View {

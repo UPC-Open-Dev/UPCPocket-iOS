@@ -204,7 +204,7 @@ struct CurriculumMajorView: View {
             syncDirectionFromTarget()
             guard detail == nil else { return }
             do {
-                if let result = try await catalog.detailAsync(for: major) {
+                if let result = try await catalog.detailAsync(for: major), !Task.isCancelled {
                     availableSemesters = Set(result.0.courseGroups.flatMap { $0.courses.flatMap(\.semesters) }).sorted {
                         $0.localizedStandardCompare($1) == .orderedAscending
                     }

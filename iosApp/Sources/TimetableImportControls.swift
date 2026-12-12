@@ -20,7 +20,7 @@ private struct TimetableImportControls: ViewModifier {
                 guard let action else { return }
                 requested = nil
                 guard !processing else {
-                    failure = "正在校验课表，请完成后重试。"
+                    failure = "正在处理课表，请完成后重试。"
                     return
                 }
                 switch action {
@@ -31,25 +31,20 @@ private struct TimetableImportControls: ViewModifier {
             .fileImporter(isPresented: $showingFiles, allowedContentTypes: [.json]) { result in
                 switch result {
                 case .success(let url):
-                    parse { try V3TimetableFile.preview(file: url) }
+                    parse(.file(url))
                 case .failure(let error):
                     failure = error.localizedDescription
                 }
             }
             .sheet(isPresented: $showingPaste) {
-                PasteTimetableView { input in parse { try V3TimetableFile.preview(text: input) } }
+                PasteTimetableView { input in parse(.text(input)) }
             }
             .alert("确认导入课表", isPresented: Binding(
                 get: { preview != nil && !showingPaste },
                 set: { if !$0 { preview = nil } }
             ), presenting: preview) { semester in
                 Button("确认导入") {
-                    do {
-                        try store.save(semester)
-                        didImport()
-                    } catch {
-                        failure = "无法保存课表，原有课表已保留。"
-                    }
+                    save(semester)
                 }
                 Button("取消", role: .cancel) {}
             } message: { semester in
@@ -65,13 +60,27 @@ private struct TimetableImportControls: ViewModifier {
             }
     }
 
-    private func parse(_ work: @escaping @Sendable () throws -> V3TimetablePreview) {
+    private func parse(_ source: V3TimetableFile) {
         guard !processing else { return }
         processing = true
         Task {
             defer { processing = false }
             do {
-                preview = try await Task.detached(priority: .userInitiated, operation: work).value
+                preview = try await store.preview(source)
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+    }
+
+    private func save(_ semester: V3TimetablePreview) {
+        guard !processing else { return }
+        processing = true
+        Task {
+            defer { processing = false }
+            do {
+                try await store.save(semester)
+                didImport()
             } catch {
                 failure = error.localizedDescription
             }
