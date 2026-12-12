@@ -7,7 +7,7 @@ import XCTest
 final class CampusRootTabsTests: XCTestCase {
     func testOnlyVisitedTabsAreMountedAndDetailsDeactivateAllRoots() {
         for first in CampusDestination.allCases {
-            var tabs = CampusRootTabs(initial: first)
+            let tabs = CampusRootTabs(initial: first)
             XCTAssertEqual(tabs.visited, [first])
             for next in CampusDestination.allCases + [first, .services, .home] {
                 tabs.select(next)
@@ -18,11 +18,14 @@ final class CampusRootTabsTests: XCTestCase {
         }
     }
 
-    func testRetainedScrollViewsKeepOffsetsAndHandOffStatusBarTaps() throws {
-        var tabs = CampusRootTabs()
+    func testRetainedScrollViewsKeepOffsetsAndHandOffStatusBarTaps() async throws {
+        let tabs = CampusRootTabs()
+        var builds = 0
+        func countBuild() { builds += 1 }
         func pages(atRoot: Bool = true) -> some View {
             ZStack {
                 CampusTabPages(tabs: tabs, atRoot: atRoot) { item in
+                    let _ = countBuild()
                     PageScroll(isRootTab: true) {
                         Text(item.title).frame(height: 3000)
                     }
@@ -43,15 +46,27 @@ final class CampusRootTabsTests: XCTestCase {
         XCTAssertEqual(current().count, 1)
         let home = try XCTUnwrap(current().first)
         home.contentOffset.y = 240
-        for next in [CampusDestination.services, .focus, .timetable] {
+        func select(_ next: CampusDestination) async throws {
+            let previous = try XCTUnwrap(current().first)
             tabs.select(next)
-            host.rootView = pages()
-            XCTAssertEqual(current().count, 1)
+            for _ in 0..<100 {
+                if current().count == 1 && !previous.scrollsToTop { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("Scroll handoff failed for \(next)")
+        }
+        for next in [CampusDestination.services, .focus, .timetable] {
+            try await select(next)
             XCTAssertFalse(home.scrollsToTop)
             XCTAssertTrue(home.accessibilityElementsHidden)
             XCTAssertFalse(try XCTUnwrap(current().first).accessibilityElementsHidden)
         }
         XCTAssertEqual(scrolls(host.view).count, 4)
+        let firstVisitBuilds = builds
+        for next in [CampusDestination.home, .services, .focus, .timetable] {
+            try await select(next)
+        }
+        XCTAssertEqual(builds, firstVisitBuilds)
         let timetable = try XCTUnwrap(current().first)
         host.rootView = pages(atRoot: false)
         XCTAssertTrue(current().isEmpty)

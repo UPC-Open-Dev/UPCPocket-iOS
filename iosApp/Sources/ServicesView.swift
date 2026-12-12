@@ -140,15 +140,34 @@ final class ServiceDirectory {
     ] as [CampusService?]).compactMap { $0 } + EditionViews.extraServices
 }
 
+private struct ServiceHeaderVisibility: ViewModifier {
+    @Environment(\.isTabActive) private var active
+    @Environment(\.isTabSelected) private var selected
+    @State private var height: CGFloat = 0
+    let searchFocused: FocusState<Bool>.Binding
+
+    func body(content: Content) -> some View {
+        // The native editor exposes accessibility nodes even at zero opacity.
+        // Keep the list viewport stable while the editor is offscreen.
+        Group {
+            if selected {
+                content.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+            } else {
+                Color.clear.frame(height: height)
+            }
+        }
+        .onChange(of: active) { _, visible in
+            if !visible { searchFocused.wrappedValue = false }
+        }
+    }
+}
+
 struct ServicesView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.isTabActive) private var isTabActive
-    @Environment(\.isTabSelected) private var isTabSelected
     @FocusState private var searchFocused: Bool
-    @State private var headerHeight: CGFloat = 0
     let directory: ServiceDirectory
     let open: (CampusService) -> Void
     @Binding var category: ServiceCategory
@@ -156,18 +175,12 @@ struct ServicesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The native search editor can retain focus and accessibility nodes
-            // offscreen. Preserve the viewport even at the end of the list.
-            if isTabSelected {
-                header
-                    .frame(maxWidth: 800)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
-            } else {
-                Color.clear.frame(height: headerHeight)
-            }
+            header
+                .frame(maxWidth: 800)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .modifier(ServiceHeaderVisibility(searchFocused: $searchFocused))
             PageScroll(maxWidth: 800, isRootTab: true) {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ServiceFilterLayout(spacing: 8) {
@@ -191,9 +204,6 @@ struct ServicesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
-        }
-        .onChange(of: isTabActive) { _, active in
-            if !active { searchFocused = false }
         }
     }
 

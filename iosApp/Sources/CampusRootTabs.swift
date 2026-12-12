@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// Only destinations that have actually been selected participate in root layout.
-struct CampusRootTabs {
+@Observable
+final class CampusRootTabs {
     private(set) var selection: CampusDestination
     private(set) var visited: [CampusDestination]
 
@@ -11,7 +12,7 @@ struct CampusRootTabs {
         visited = [initial]
     }
 
-    mutating func select(_ tab: CampusDestination) {
+    func select(_ tab: CampusDestination) {
         if !visited.contains(tab) { visited.append(tab) }
         selection = tab
     }
@@ -28,17 +29,40 @@ struct CampusTabPages<Screen: View>: View {
 
     var body: some View {
         ForEach(tabs.visited) { item in
-            let selected = tabs.selection == item
-            let active = tabs.isActive(item, atRoot: atRoot)
             screen(item)
-                .environment(\.isTabSelected, selected)
-                .environment(\.isTabActive, active)
-                .scrollIndicators(active ? .automatic : .hidden)
-                .opacity(selected ? 1 : 0)
-                .allowsHitTesting(active)
-                .accessibilityHidden(!active)
-                .zIndex(selected ? 1 : 0)
+                .modifier(TabVisibility(tabs: tabs, item: item, atRoot: atRoot))
         }
+    }
+}
+
+// Observe selection below the page builder. Switching between visited tabs
+// must not re-evaluate all four screens and their grids.
+private struct TabVisibility: ViewModifier {
+    let tabs: CampusRootTabs
+    let item: CampusDestination
+    let atRoot: Bool
+
+    func body(content: Content) -> some View {
+        let selected = tabs.selection == item
+        let active = tabs.isActive(item, atRoot: atRoot)
+        content
+            .environment(\.isTabSelected, selected)
+            .environment(\.isTabActive, active)
+            .scrollIndicators(active ? .automatic : .hidden)
+            .opacity(selected ? 1 : 0)
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+            .zIndex(selected ? 1 : 0)
+    }
+}
+
+struct CampusTabNavigation: ViewModifier {
+    let tabs: CampusRootTabs
+
+    func body(content: Content) -> some View {
+        content
+            .animation(nil, value: tabs.selection)
+            .navigationTitle(tabs.selection.navigationTitle)
     }
 }
 

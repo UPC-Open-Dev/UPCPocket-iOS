@@ -64,7 +64,8 @@ struct CampusTabBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    let selection: CampusDestination
+    let tabs: CampusRootTabs
+    private var selection: CampusDestination { tabs.selection }
     let select: (CampusDestination) -> Void
 
     private struct DragPreview {

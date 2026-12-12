@@ -201,7 +201,7 @@ struct CampusRootView: View {
                 .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollContent)
                 .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollIndicators)
             if path.isEmpty {
-                CampusTabBar(selection: destination, select: select)
+                CampusTabBar(tabs: tabs, select: select)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 6)
                     .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -245,7 +245,7 @@ struct CampusRootView: View {
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
                 todoWidgetBridge: todoWidgetBridge,
-                isOnHomeRoot: destination == .home && path.isEmpty,
+                isOnHomeRoot: { destination == .home && path.isEmpty },
                 initialImportedWeek: pendingImportedWeek,
                 onWeekActionsReady: handleWeekActionsReady,
                 onClearPendingJump: clearPendingWeek,
@@ -277,8 +277,7 @@ struct CampusRootView: View {
                 CampusTabPages(tabs: tabs, atRoot: path.isEmpty, screen: screen)
             }
             // Keep tab visibility outside the bottom bar's animation.
-            .animation(nil, value: destination)
-            .navigationTitle(destination.navigationTitle)
+            .modifier(CampusTabNavigation(tabs: tabs))
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: CampusPage.self) { page in
@@ -590,7 +589,7 @@ private struct RootBackgroundCoordinator: View {
     let cardWidgetBridge: CardBalanceWidgetBridge
     let powerWidgetBridge: PowerWidgetBridge
     let todoWidgetBridge: TodoWidgetBridge
-    let isOnHomeRoot: Bool
+    let isOnHomeRoot: () -> Bool
     let initialImportedWeek: (SchoolIndex) -> WeekSelection?
     let onWeekActionsReady: () -> Void
     let onClearPendingJump: () -> Void
@@ -619,7 +618,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var canRefreshHomeAccounts: Bool {
-        EditionViews.online && scenePhase == .active && isOnHomeRoot &&
+        EditionViews.online && scenePhase == .active && isOnHomeRoot() &&
             homePreferences.isModuleVisible(.campusOverview) &&
             schoolAccount.hasSavedAccount && !schoolAccount.isChanging
     }
