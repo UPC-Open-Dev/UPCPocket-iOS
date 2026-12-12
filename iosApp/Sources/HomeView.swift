@@ -15,6 +15,7 @@ struct HomeView: View {
     private var useImported: Bool { showImported }
     let classrooms: ClassroomModel
     let planner: LocalPlanner
+    let agendaCache: AgendaCache
     let services: ServiceDirectory
     let power: PowerModel
     let cardBalance: CardBalanceModel
@@ -37,9 +38,8 @@ struct HomeView: View {
     @State private var poemSalt = 0
     @State private var isReorderingModules = false
     @State private var draggingModule: HomeModuleID?
-    @State private var agendaCache = AgendaCache()
 
-    private struct AgendaKey: Equatable {
+    fileprivate struct AgendaKey: Equatable {
         let day: String
         let today: String
         let week: UUID?
@@ -48,9 +48,9 @@ struct HomeView: View {
         let plannerRevision: Int
     }
 
-    private final class AgendaCache {
-        var key: AgendaKey?
-        var presentation: HomeAgendaPresentation?
+    final class AgendaCache {
+        fileprivate var key: AgendaKey?
+        fileprivate var presentation: HomeAgendaPresentation?
     }
 
     var body: some View {
@@ -719,7 +719,7 @@ struct HomeAgendaDay: Identifiable {
     var id: String { "\(day)-\(initialTodos)" }
 }
 
-private struct HomeAgendaPresentation {
+fileprivate struct HomeAgendaPresentation {
     let rows: [HomeAgendaRow]
     let days: [String]
     let marked: Set<String>

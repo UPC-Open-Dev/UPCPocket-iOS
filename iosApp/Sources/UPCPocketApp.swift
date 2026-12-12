@@ -182,6 +182,7 @@ struct CampusRootView: View {
     @State private var pendingCampusJump: (day: String, authorization: SchoolAccountAuthorizationToken, session: UUID)?
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
+    @State private var agendaCache = HomeView.AgendaCache()
     @State private var widgetTodoModal: WidgetTodoModal?
 
     var body: some View {
@@ -226,6 +227,7 @@ struct CampusRootView: View {
             )
         }
         .tint(appearance.resolvedAccentColor)
+        .onChange(of: schoolAccount.revision) { _, _ in agendaCache = HomeView.AgendaCache() }
         .onOpenURL(perform: handleDeepLink)
         .sheet(item: $widgetTodoModal) { modal in
             switch modal {
@@ -322,7 +324,7 @@ struct CampusRootView: View {
     private func screen(_ item: CampusDestination) -> some View {
         switch item {
         case .home:
-            HomeView(timetable: timetable, clock: clock, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
+            HomeView(timetable: timetable, clock: clock, imported: imported, classrooms: classrooms, planner: planner, agendaCache: agendaCache, services: services, power: power,
                      cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:),
                      openAcademicCalendar: { path.append(.academicCalendar) }, openSettings: { path.append(.settings) },
                      openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
