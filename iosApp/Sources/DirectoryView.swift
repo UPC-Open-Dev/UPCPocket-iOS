@@ -2,42 +2,68 @@ import SwiftUI
 import UIKit
 import UPCPocketKit
 
-private struct OfficeDirectoryQuery: Equatable, Sendable {
+struct OfficeDirectoryQuery: Equatable, Sendable {
     let campus: String
     let keyword: String
 }
 
-// The Kotlin directory, units and offices expose immutable data.
-private struct OfficeDirectoryResults: @unchecked Sendable {
+// Only a destination needs the immutable Kotlin detail. Row identity and text stay in Swift.
+struct OfficeDirectoryResults: Sendable {
+    struct Office: Identifiable, @unchecked Sendable {
+        let id: String
+        let name: String
+        let title: String
+        let detail: DirectoryOffice
+
+        init(_ office: DirectoryOffice) {
+            id = office.id
+            name = office.name
+            let unit = office.unit
+            title = name == unit ? name : "\(unit) · \(name)"
+            detail = office
+        }
+    }
+
+    struct Unit: Identifiable, Sendable {
+        let id: String
+        let name: String
+        let introduction: String
+        let offices: [Office]
+    }
+
     let query: OfficeDirectoryQuery
-    let directory: CampusDirectory
-    let matches: [DirectoryOffice]
-    let colleges: [DirectoryUnit]
-    let otherUnits: [DirectoryUnit]
+    let matches: [Office]
+    let colleges: [Unit]
+    let otherUnits: [Unit]
 
     var isEmpty: Bool { matches.isEmpty && colleges.isEmpty && otherUnits.isEmpty }
 }
 
-private actor CampusDirectoryStore {
+actor CampusDirectoryStore {
     static let shared = CampusDirectoryStore()
     private var directory: CampusDirectory?
-    private var unitsByCampus: [String: [DirectoryUnit]] = [:]
+    private var byCampus: [String: OfficeDirectoryResults] = [:]
 
     func results(for query: OfficeDirectoryQuery) -> OfficeDirectoryResults? {
         guard !Task.isCancelled, let directory = load() else { return nil }
-        let units: [DirectoryUnit]
-        if let cached = unitsByCampus[query.campus] {
-            units = cached
-        } else {
-            units = directory.unitsForCampus(campus: query.campus)
-            unitsByCampus[query.campus] = units
+        if !query.keyword.isEmpty {
+            let matches = directory.search(campus: query.campus, keyword: query.keyword)
+            return OfficeDirectoryResults(query: query, matches: matches.map(OfficeDirectoryResults.Office.init),
+                                          colleges: [], otherUnits: [])
         }
-        if query.keyword.isEmpty {
-            return OfficeDirectoryResults(query: query, directory: directory, matches: [],
-                                          colleges: units.filter(\.college), otherUnits: units.filter { !$0.college })
+        if let cached = byCampus[query.campus] { return cached }
+        let offices = Dictionary(grouping: directory.search(campus: query.campus, keyword: ""), by: \.unitId)
+        var colleges: [OfficeDirectoryResults.Unit] = []
+        var others: [OfficeDirectoryResults.Unit] = []
+        for unit in directory.unitsForCampus(campus: query.campus) {
+            let id = unit.id
+            let row = OfficeDirectoryResults.Unit(id: id, name: unit.name, introduction: unit.introduction,
+                                                 offices: (offices[id] ?? []).map(OfficeDirectoryResults.Office.init))
+            if unit.college { colleges.append(row) } else { others.append(row) }
         }
-        let matches = units.isEmpty ? [] : directory.search(campus: query.campus, keyword: query.keyword)
-        return OfficeDirectoryResults(query: query, directory: directory, matches: matches, colleges: [], otherUnits: [])
+        let value = OfficeDirectoryResults(query: query, matches: [], colleges: colleges, otherUnits: others)
+        byCampus[query.campus] = value
+        return value
     }
 
     private func load() -> CampusDirectory? {
@@ -104,19 +130,17 @@ struct DirectoryView: View {
             if results.isEmpty {
                 StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
             } else if !query.keyword.isEmpty {
-                ForEach(results.matches, id: \.id) { office in
-                    NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: {
-                        directoryRow(office.name == office.unit ? office.name : "\(office.unit) · \(office.name)")
+                ForEach(results.matches) { office in
+                    NavigationLink { PageScroll { officeCard(office.detail) }.navigationTitle(office.name) } label: {
+                        directoryRow(office.title)
                     }.buttonStyle(.plain)
                 }
             } else {
                 if !results.colleges.isEmpty {
-                    NavigationLink { unitList(results.colleges, directory: results.directory) } label: { directoryRow("学院") }
+                    NavigationLink { unitList(results.colleges) } label: { directoryRow("学院") }
                         .buttonStyle(.plain)
                 }
-                ForEach(results.otherUnits, id: \.id) { unit in
-                    unitLink(unit, directory: results.directory)
-                }
+                ForEach(results.otherUnits) { unit in unitLink(unit) }
             }
         } else if loadFailed {
             StatePanel(title: "通讯录无法读取", detail: "随应用提供的离线数据不可用，请更新或重新安装应用。", icon: "exclamationmark.circle")
@@ -132,23 +156,23 @@ struct DirectoryView: View {
         }
     }
 
-    private func unitList(_ units: [DirectoryUnit], directory: CampusDirectory) -> some View {
+    private func unitList(_ units: [OfficeDirectoryResults.Unit]) -> some View {
         PageScroll {
             LazyVStack(spacing: 12) {
-                ForEach(units, id: \.id) { unit in unitLink(unit, directory: directory) }
+                ForEach(units) { unit in unitLink(unit) }
             }
         }.navigationTitle("学院")
     }
 
-    private func unitLink(_ unit: DirectoryUnit, directory: CampusDirectory) -> some View {
+    private func unitLink(_ unit: OfficeDirectoryResults.Unit) -> some View {
         NavigationLink {
             PageScroll {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if !unit.introduction.isEmpty {
                         Text(unit.introduction).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    ForEach(directory.officesForUnit(unitId: unit.id, campus: campus.code), id: \.id) { office in
-                        NavigationLink { PageScroll { officeCard(office) }.navigationTitle(office.name) } label: { directoryRow(office.name) }
+                    ForEach(unit.offices) { office in
+                        NavigationLink { PageScroll { officeCard(office.detail) }.navigationTitle(office.name) } label: { directoryRow(office.name) }
                             .buttonStyle(.plain)
                     }
                     Text("资料来自官网，信息可能变更。")

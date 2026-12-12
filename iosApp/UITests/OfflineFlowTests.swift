@@ -7,6 +7,30 @@ final class OfflineFlowTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testTabDragThenTapKeepsOnlyTheCurrentDestinationSelected() {
+        let app = XCUIApplication()
+        app.launch()
+        let home = app.buttons["首页"].firstMatch
+        let focus = app.buttons["专注"].firstMatch
+        let timetable = app.buttons["课表"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.isSelected)
+        let center = CGVector(dx: 0.5, dy: 0.5)
+        home.coordinate(withNormalizedOffset: center).press(
+            forDuration: 0.1, thenDragTo: focus.coordinate(withNormalizedOffset: center)
+        )
+        XCTAssertTrue(app.buttons["统计"].waitForExistence(timeout: 5))
+        XCTAssertTrue(focus.isSelected)
+        XCTAssertFalse(home.isSelected)
+        timetable.tap()
+        XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 5))
+        XCTAssertTrue(timetable.isSelected)
+        XCTAssertFalse(focus.isSelected)
+        home.tap()
+        XCTAssertTrue(home.isSelected)
+        XCTAssertFalse(timetable.isSelected)
+    }
+
     func testMainTabSwitchingPreservesServiceFilter() {
         let app = XCUIApplication()
         app.launch()
@@ -289,6 +313,20 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertLessThan(f2.maxY, f3.minY)
         XCTAssertGreaterThanOrEqual(f3.minY - f2.maxY, 2)
         XCTAssertLessThan(f2.height, f3.height * 0.8)
+
+        // The first period in column one is reused, but its label and action must follow the new week.
+        let next = app.buttons["下一周"].firstMatch
+        for _ in 0..<4 where !next.isHittable { scroll.swipeDown() }
+        next.tap()
+        let replacement = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", fixture.secondCourse)).firstMatch
+        XCTAssertTrue(replacement.waitForExistence(timeout: 10))
+        XCTAssertFalse(c1.exists)
+        replacement.tap()
+        XCTAssertTrue(app.navigationBars["课程详情"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts[fixture.secondCourse].exists)
+        app.navigationBars["课程详情"].buttons["完成"].tap()
+        app.buttons["上一周"].firstMatch.tap()
+        XCTAssertTrue(c1.waitForExistence(timeout: 10))
     }
 
     func testSettingsAndAboutShowIcpFilingFooter() {

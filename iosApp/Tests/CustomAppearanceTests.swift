@@ -32,6 +32,35 @@ final class CustomAppearanceTests: XCTestCase {
         XCTAssertEqual(restored.customCardBackgroundOpacity, AppearanceModel.maxCustomBackgroundOpacity, accuracy: 0.0001)
     }
 
+    func testPhotoTransferProtectsCopyAndCleansOnlyInterruptedImports() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        let source = root.appendingPathComponent("photo")
+        let data = Data(repeating: 42, count: 1_050_000)
+        try data.write(to: source)
+        let folder = CustomBackgroundStore.prepareImports(in: root)
+        var photo: PickedBackground? = try PickedBackground(copying: source, directory: folder)
+        let copy = try XCTUnwrap(photo?.url)
+        XCTAssertEqual(try Data(contentsOf: copy), data)
+        #if !targetEnvironment(simulator)
+        XCTAssertEqual(try manager.attributesOfItem(atPath: copy.path)[.protectionKey] as? FileProtectionType, .complete)
+        #endif
+        photo = nil
+        XCTAssertFalse(manager.fileExists(atPath: copy.path))
+        XCTAssertThrowsError(try PickedBackground(copying: copy, directory: folder))
+        XCTAssertTrue(try manager.contentsOfDirectory(atPath: folder.path).isEmpty)
+
+        let preserved = folder.appendingPathComponent("unrelated")
+        try data.write(to: preserved)
+        try data.write(to: copy)
+        _ = CustomBackgroundStore.prepareImports(in: root)
+        XCTAssertFalse(manager.fileExists(atPath: copy.path))
+        XCTAssertTrue(manager.fileExists(atPath: preserved.path))
+        XCTAssertTrue(manager.fileExists(atPath: source.path))
+    }
+
     func testCustomBackgroundStoreSaveExtractDownsampleAndClear() async throws {
         let suite = "CustomAppearanceTests.Store.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -45,7 +74,10 @@ final class CustomAppearanceTests: XCTestCase {
         let model = AppearanceModel(defaults: defaults, backgroundStore: store)
 
         // Unreadable bytes fail safely without modifying stored images.
-        await model.importBackground(data: Data([0x01, 0x02, 0x03, 0x04]), slot: .global)
+        let invalid = tempDir.appendingPathExtension("invalid")
+        defer { try? FileManager.default.removeItem(at: invalid) }
+        try Data([0x01, 0x02, 0x03, 0x04]).write(to: invalid)
+        await model.importBackground(.file(invalid), slot: .global)
         XCTAssertFalse(model.hasCustomBackground)
         XCTAssertNotNil(model.backgroundError)
 
@@ -64,6 +96,10 @@ final class CustomAppearanceTests: XCTestCase {
         let input = tempDir.appendingPathComponent("photo.png")
         try pngData.write(to: input)
         await model.importBackground(.file(input), slot: .global)
+        let staged = tempDir.appendingPathComponent(CustomBackgroundSlot.global.tempFileName)
+        try Data([0xFF]).write(to: staged)
+        await model.restoreCustomBackgrounds()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
         XCTAssertTrue(model.hasCustomBackground)
         XCTAssertNil(model.backgroundError)
         XCTAssertFalse(model.extractedBackgroundHexes.isEmpty)

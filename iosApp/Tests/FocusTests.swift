@@ -112,6 +112,50 @@ final class FocusTests: XCTestCase {
         XCTAssertEqual(model.records.count, 1)
     }
 
+    func testFailedTimerWriteDefersNotificationAndCompletionUntilRetry() async throws {
+        let now = Date.now
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("planner.json")
+        let center = FocusNotificationTestCenter()
+        let notifications = FocusNotifications(center: center, updates: TaskReminderUpdateQueue(), now: { now })
+        let store = defaults()
+        let model = LocalPlanner(defaults: store, storageURL: file, now: now,
+                                 focusNotifications: notifications, backgroundFileStorage: true)
+        _ = await model.flushPendingWrites()
+        try Data().write(to: root)
+        model.start(phase: .work, minutes: 2, now: now)
+        let failed = await model.flushPendingWrites()
+        XCTAssertFalse(failed)
+        XCTAssertFalse(model.hasSavedAgenda)
+        XCTAssertNil(notifications.update)
+        XCTAssertTrue(center.pending.isEmpty)
+        try FileManager.default.removeItem(at: root)
+        model.retrySave()
+        let saved = await model.flushPendingWrites()
+        XCTAssertTrue(saved)
+        await notifications.update?.value
+        XCTAssertNotNil(center.pending[FocusNotifications.identifier])
+        try FileManager.default.removeItem(at: root)
+        try Data().write(to: root)
+        model.reconcile(now: now.addingTimeInterval(130))
+        XCTAssertNil(model.completedPhase)
+        model.start(phase: .work, minutes: 1, now: now.addingTimeInterval(131))
+        XCTAssertNil(model.timer)
+        _ = await model.flushPendingWrites()
+        XCTAssertNil(model.completedPhase)
+        XCTAssertTrue(model.canRetrySave)
+        XCTAssertNil(store.string(forKey: "focus.nextPhase"))
+        XCTAssertNotNil(center.pending[FocusNotifications.identifier])
+        try FileManager.default.removeItem(at: root)
+        model.retrySave()
+        _ = await model.flushPendingWrites()
+        XCTAssertEqual(model.completedPhase, .work)
+        XCTAssertEqual(store.string(forKey: "focus.nextPhase"), FocusPhase.rest.rawValue)
+        XCTAssertNil(center.pending[FocusNotifications.identifier])
+        XCTAssertEqual(LocalPlanner(defaults: defaults(), storageURL: file).records.map(\.minutes), [2])
+    }
+
     func testCompletionNotificationFollowsRunningDeadlineAndKeepsTodoReminders() async throws {
         let now = Date(timeIntervalSince1970: floor(Date.now.timeIntervalSince1970) + 0.25)
         let center = FocusNotificationTestCenter()

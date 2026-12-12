@@ -30,7 +30,7 @@ struct PlannerAgenda: View {
         let scheduled = model.items(on: selectedDay)
         let overdue = selectedDay == CampusClock.day(.now) ? model.overdueItems(before: selectedDay) : []
         let unscheduled = model.unscheduledItems
-        return VStack(alignment: .leading, spacing: 12) {
+        return LazyVStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("日程待办").font(.headline)
                 Spacer()
@@ -54,7 +54,9 @@ struct PlannerAgenda: View {
                 CampusWeekStrip(days: weekDays, selection: selectedDay,
                                 marked: Set(weekDays.filter { !model.items(on: $0).isEmpty })) { selectedDay = $0 }
             }
-            if showTodos {
+            if !model.hasRestored {
+                ProgressView("正在读取本机日程")
+            } else if showTodos {
                 todoList
             } else {
                 if let issue = model.storageIssue ?? listIssue {
@@ -100,7 +102,7 @@ struct PlannerAgenda: View {
     private var todoList: some View {
         let pending = model.todoItems(completed: false)
         let completed = model.todoItems(completed: true)
-        return VStack(alignment: .leading, spacing: 12) {
+        return LazyVStack(alignment: .leading, spacing: 12) {
             Picker("排序", selection: Binding(
                 get: { model.todoSortMode },
                 set: { mode in
@@ -167,11 +169,15 @@ struct PlannerAgenda: View {
                     return
                 }
                 listIssue = nil
-                TaskReminders.refresh(items: model.allItems)
-                if item.isCompleted && !current.isCompleted,
-                   let reminder = TaskReminder.from(current, now: .now) {
-                    let settled = Task { await TaskReminders.settledSchedule() }
-                    model.trackReopenedReminder(id: current.id, reminder: reminder.time, update: settled)
+                Task {
+                    guard await model.flushPendingWrites() else { return }
+                    TaskReminders.refresh(items: model.allItems)
+                    if item.isCompleted && !current.isCompleted,
+                       model.allItems.first(where: { $0.id == current.id }) == current,
+                       let reminder = TaskReminder.from(current, now: .now) {
+                        let settled = Task { await TaskReminders.settledSchedule() }
+                        model.trackReopenedReminder(id: current.id, reminder: reminder.time, update: settled)
+                    }
                 }
             } label: {
                 Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
@@ -199,7 +205,7 @@ struct PlannerAgenda: View {
                 .accessibilityLabel("编辑\(item.title)")
             Button(role: .destructive) {
                 model.deleteItem(item.id)
-                if model.storageIssue == nil { TaskReminders.refresh(items: model.allItems) }
+                Task { if await model.flushPendingWrites() { TaskReminders.refresh(items: model.allItems) } }
             } label: { Image(systemName: "trash") }
                 .accessibilityLabel("删除\(item.title)")
         }
@@ -223,6 +229,8 @@ struct PlannerAgenda: View {
     var scheduleEndDate: Date
     var reminds: Bool
     var reminderDate: Date
+    var writing = false
+    var awaitingRetry = false
     var saving = false
     var reminderRequestID = UUID()
     var failure: String?
@@ -291,8 +299,32 @@ struct PlannerEditor: View {
                     }
                     Toggle("一次性提醒", isOn: $state.reminds)
                     if state.reminds { DatePicker("提醒时间", selection: $state.reminderDate, displayedComponents: [.date, .hourAndMinute]) }
-                }.disabled(state.saving)
-                if state.saving { ProgressView("事项已保存，正在安排提醒") }
+                }.disabled(state.saving || (state.awaitingRetry && !model.canEdit))
+                if state.writing { ProgressView("正在保存事项") }
+                else if state.saving { ProgressView("事项已保存，正在安排提醒") }
+                if model.canRetrySave {
+                    Button("重试保存本机数据") {
+                        state.saving = true
+                        state.writing = true
+                        model.retrySave()
+                        Task {
+                            let saved = await model.flushPendingWrites()
+                            state.saving = false
+                            state.writing = false
+                            guard saved else { return }
+                            state.failure = nil
+                            guard state.awaitingRetry, let id = state.itemID else {
+                                TaskReminders.refresh(items: model.allItems)
+                                return
+                            }
+                            state.awaitingRetry = false
+                            let reminder = state.baseline?.reminderAt
+                            finishSave(id: id, refreshReminders: true, ensureDelivery: state.reminderRetry?.id == id,
+                                       active: state.baseline?.isCompleted == false,
+                                       futureReminder: (reminder?.timeIntervalSinceNow ?? 0) > 0, savedReminder: reminder)
+                        }
+                    }
+                }
                 if let failure = state.failure { Text(failure).foregroundStyle(.red) }
             }
             .navigationTitle(state.item == nil ? "添加日程或待办" : "编辑日程或待办")
@@ -301,7 +333,7 @@ struct PlannerEditor: View {
                     Button("取消") {
                         state.reminderRequestID = UUID()
                         dismiss()
-                    }
+                    }.disabled(state.writing)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存", action: save)
@@ -309,6 +341,7 @@ struct PlannerEditor: View {
                 }
             }
         }
+        .interactiveDismissDisabled(state.writing)
         .onDisappear { state.reminderRequestID = UUID() }
     }
     private func save() {
@@ -374,10 +407,17 @@ struct PlannerEditor: View {
             state.importance = saved.todo?.importance ?? .normal
         }
         state.saving = true
+        state.writing = true
+        state.awaitingRetry = false
         Task {
             let saved = await model.flushPendingWrites()
+            state.writing = false
             state.saving = false
             guard saved else {
+                state.awaitingRetry = true
+                if ensureDelivery, let savedReminder {
+                    state.reminderRetry = .init(id: id, date: savedReminder)
+                }
                 state.failure = model.storageIssue ?? "更改未保存，请重试。"
                 return
             }
@@ -433,7 +473,18 @@ struct ReminderReopenFeedback: View {
     let model: LocalPlanner
 
     var body: some View {
-        if let failure = model.reminderFailures.first {
+        if model.canRetrySave {
+            Button("本机更改尚未保存，重试保存") {
+                model.retrySave()
+                Task {
+                    guard await model.flushPendingWrites() else { return }
+                    model.reconcile()
+                    if await model.flushPendingWrites() { TaskReminders.refresh(items: model.allItems) }
+                }
+            }
+            .padding(12)
+            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
+        } else if model.hasSavedAgenda, let failure = model.reminderFailures.first {
             VStack(alignment: .leading, spacing: 8) {
                 Text("上次未能安排「\(failure.title)」的提醒。请检查通知权限、提醒时间及已安排提醒的数量。")
                     .font(.subheadline)
