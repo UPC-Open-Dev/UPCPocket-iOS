@@ -384,7 +384,7 @@ final class AppearanceModel {
     }
 
     @MainActor
-    func importBackground(data: Data, slot: CustomBackgroundSlot) async {
+    func importBackground(file: URL, slot: CustomBackgroundSlot) async {
         guard let store = backgroundStore else { return }
         switch slot {
         case .global:
@@ -397,7 +397,7 @@ final class AppearanceModel {
             cardBackgroundError = nil
         }
 
-        let result = await store.save(data: data, for: slot)
+        let result = await store.save(file: file, for: slot)
         switch slot {
         case .global:
             isImportingBackground = false

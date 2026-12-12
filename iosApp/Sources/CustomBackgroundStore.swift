@@ -68,8 +68,7 @@ actor CustomBackgroundStore {
 
     nonisolated static func loadDecodedImage(from target: URL, maxEdgePixels: Int) -> UIImage? {
         guard FileManager.default.fileExists(atPath: target.path),
-              let data = try? Data(contentsOf: target),
-              let cgImage = decodeBoundedCGImage(from: data, maxEdgePixels: maxEdgePixels) else {
+              let cgImage = decodeBoundedCGImage(from: target, maxEdgePixels: maxEdgePixels) else {
             return nil
         }
         return UIImage(cgImage: cgImage)
@@ -80,8 +79,8 @@ actor CustomBackgroundStore {
         return Self.extractSeedHexes(from: image, maxColors: maxColors)
     }
 
-    func save(data: Data, for slot: CustomBackgroundSlot) -> Result<CustomBackgroundOutput, CustomBackgroundError> {
-        guard let cgImage = Self.decodeBoundedCGImage(from: data, maxEdgePixels: slot.maxEdgePixels) else {
+    func save(file target: URL, for slot: CustomBackgroundSlot) -> Result<CustomBackgroundOutput, CustomBackgroundError> {
+        guard let cgImage = Self.decodeBoundedCGImage(from: target, maxEdgePixels: slot.maxEdgePixels) else {
             return .failure(.unreadableImage)
         }
         let image = UIImage(cgImage: cgImage)
@@ -228,9 +227,8 @@ actor CustomBackgroundStore {
         }
     }
 
-    private nonisolated static func decodeBoundedCGImage(from data: Data, maxEdgePixels: Int) -> CGImage? {
-        guard !data.isEmpty,
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
+    private nonisolated static func decodeBoundedCGImage(from file: URL, maxEdgePixels: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
               CGImageSourceGetCount(source) > 0 else {
             return nil
         }

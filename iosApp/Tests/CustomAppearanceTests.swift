@@ -45,7 +45,10 @@ final class CustomAppearanceTests: XCTestCase {
         let model = AppearanceModel(defaults: defaults, backgroundStore: store)
 
         // Unreadable bytes fail safely without modifying stored images.
-        await model.importBackground(data: Data([0x01, 0x02, 0x03, 0x04]), slot: .global)
+        let invalid = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: invalid) }
+        try Data([0x01, 0x02, 0x03, 0x04]).write(to: invalid)
+        await model.importBackground(file: invalid, slot: .global)
         XCTAssertFalse(model.hasCustomBackground)
         XCTAssertNotNil(model.backgroundError)
 
@@ -60,7 +63,10 @@ final class CustomAppearanceTests: XCTestCase {
         }
         let pngData = try XCTUnwrap(testImage.pngData())
 
-        await model.importBackground(data: pngData, slot: .global)
+        let input = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: input) }
+        try pngData.write(to: input)
+        await model.importBackground(file: input, slot: .global)
         XCTAssertTrue(model.hasCustomBackground)
         XCTAssertNil(model.backgroundError)
         XCTAssertFalse(model.extractedBackgroundHexes.isEmpty)
@@ -105,7 +111,10 @@ final class CustomAppearanceTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: 240, height: 120))
         }
         let pngData = try XCTUnwrap(image.pngData())
-        await model.importBackground(data: pngData, slot: .global)
+        let input = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: input) }
+        try pngData.write(to: input)
+        await model.importBackground(file: input, slot: .global)
 
         let url = await store.fileURL(for: .global)
         let decoded = CustomBackgroundStore.loadDecodedImage(

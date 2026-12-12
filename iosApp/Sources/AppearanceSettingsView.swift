@@ -1,6 +1,33 @@
+import CoreTransferable
+import UniformTypeIdentifiers
 import PhotosUI
 import SwiftUI
 import UIKit
+
+// The picker owns its URL only until the transfer closure returns.
+private final class PickedBackground: Transferable, Sendable {
+    let url: URL
+
+    init(copying source: URL) throws {
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.copyItem(at: source, to: target)
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+        url = target
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            try PickedBackground(copying: received.file)
+        }
+    }
+}
 
 struct AppearanceSettingsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -38,12 +65,15 @@ struct AppearanceSettingsView: View {
         }
         .onChange(of: pickedGlobalItem) { _, item in
             guard let item else { return }
-            pickedGlobalItem = nil
+
             pickerReadError = nil
             Task {
+                defer { pickedGlobalItem = nil }
                 do {
-                    if let data = try await item.loadTransferable(type: Data.self) {
-                        await appearance.importBackground(data: data, slot: .global)
+                    if let file = try await item.loadTransferable(type: PickedBackground.self) {
+                        defer { withExtendedLifetime(file) {} }
+                        guard !Task.isCancelled else { return }
+                        await appearance.importBackground(file: file.url, slot: .global)
                         if appearance.backgroundError == nil {
                             PocketHaptics.success()
                         } else {
@@ -61,12 +91,14 @@ struct AppearanceSettingsView: View {
         }
         .onChange(of: pickedCardItem) { _, item in
             guard let item else { return }
-            pickedCardItem = nil
             cardPickerReadError = nil
             Task {
+                defer { pickedCardItem = nil }
                 do {
-                    if let data = try await item.loadTransferable(type: Data.self) {
-                        await appearance.importBackground(data: data, slot: .campusCard)
+                    if let file = try await item.loadTransferable(type: PickedBackground.self) {
+                        defer { withExtendedLifetime(file) {} }
+                        guard !Task.isCancelled else { return }
+                        await appearance.importBackground(file: file.url, slot: .campusCard)
                         if appearance.cardBackgroundError == nil {
                             PocketHaptics.success()
                         } else {
@@ -383,7 +415,7 @@ struct AppearanceSettingsView: View {
                     subtitle: "作用于全应用页面底图（启用后首页将自动隐藏插画头图，仅通过系统相册选取）",
                     badgeTitle: "已启用全局背景",
                     image: appearance.customBackgroundImage,
-                    isImporting: appearance.isImportingBackground,
+                    isImporting: appearance.isImportingBackground || pickedGlobalItem != nil,
                     opacity: $settings.customBackgroundOpacity,
                     errorMessage: pickerReadError ?? appearance.backgroundError,
                     pickerItem: $pickedGlobalItem,
@@ -400,7 +432,7 @@ struct AppearanceSettingsView: View {
                     subtitle: "作用于校园卡余额主卡片内部背景",
                     badgeTitle: "已启用校园卡背景",
                     image: appearance.customCardBackgroundImage,
-                    isImporting: appearance.isImportingCardBackground,
+                    isImporting: appearance.isImportingCardBackground || pickedCardItem != nil,
                     opacity: $settings.customCardBackgroundOpacity,
                     errorMessage: cardPickerReadError ?? appearance.cardBackgroundError,
                     pickerItem: $pickedCardItem,
