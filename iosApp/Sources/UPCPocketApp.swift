@@ -246,6 +246,8 @@ struct CampusRootView: View {
                 PocketBackdrop()
                 screen(destination)
             }
+            // Keep tab replacement outside the bottom bar's animation.
+            .animation(nil, value: destination)
             .navigationTitle(destination.navigationTitle)
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)

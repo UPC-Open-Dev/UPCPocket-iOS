@@ -22,7 +22,10 @@ final class OfflineFlowTests: XCTestCase {
             XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 10))
         }
 
-        app.buttons["服务"].tap()
+        let homeTab = app.buttons["首页"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let servicesTab = app.buttons["服务"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        homeTab.press(forDuration: 0.1, thenDragTo: servicesTab)
+        XCTAssertTrue(app.textFields["搜索服务"].waitForExistence(timeout: 10))
         app.buttons["校务与成长"].tap()
         XCTAssertTrue(app.buttons["校园通讯录"].waitForExistence(timeout: 10))
         app.buttons["专注"].tap()
