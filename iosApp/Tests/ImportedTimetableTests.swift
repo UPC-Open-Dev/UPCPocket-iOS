@@ -83,7 +83,15 @@ final class ImportedTimetableTests: XCTestCase {
         try await save(firstRaw, to: initial, day: "2026-08-31")
         let firstPath = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
         try await save(secondRaw, to: initial, day: "2026-08-31")
-        try Data("{broken".utf8).write(to: firstPath)
+        let modifiedAt = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: firstPath.path)[.modificationDate] as? Date)
+        var damagedBytes = Data(firstRaw.utf8)
+        damagedBytes[0] = 0xFF
+        try damagedBytes.write(to: firstPath)
+        try FileManager.default.setAttributes([.modificationDate: modifiedAt], ofItemAtPath: firstPath.path)
+        try await save(secondRaw, to: initial, day: "2026-08-31")
+        XCTAssertNotNil(initial.loadIssue, "The previously loaded term must be checked even when its size and date match")
+        XCTAssertEqual(initial.index?.terms.count, 1)
+        XCTAssertEqual(initial.week?.courses.first?.name, "第二学期")
 
         let restored = ImportedTimetableStore(directory: directory)
         await restored.restoreAsync(day: "2026-08-31")
