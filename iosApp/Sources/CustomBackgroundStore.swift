@@ -41,6 +41,21 @@ struct CustomBackgroundOutput: @unchecked Sendable {
 }
 
 actor CustomBackgroundStore {
+    // One cleanup per process, before either restoration or the first transfer in any window.
+    static let importDirectory = prepareImports(in: FileManager.default.temporaryDirectory)
+
+    static func prepareImports(in parent: URL) -> URL {
+        let folder = parent.appendingPathComponent("UPCPocketPhotoImports", isDirectory: true)
+        let manager = FileManager.default
+        if let files = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey]) {
+            for file in files where UUID(uuidString: file.lastPathComponent) != nil {
+                guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                try? manager.removeItem(at: file)
+            }
+        }
+        return folder
+    }
+
     let directoryURL: URL
 
     init(directoryURL: URL = CustomBackgroundStore.defaultDirectoryURL()) {
@@ -66,6 +81,9 @@ actor CustomBackgroundStore {
     }
 
     func loadForDisplay(_ slot: CustomBackgroundSlot) -> CustomBackgroundOutput? {
+        _ = Self.importDirectory
+        // A terminated save can leave a staged JPEG alongside the last committed image.
+        try? FileManager.default.removeItem(at: directoryURL.appendingPathComponent(slot.tempFileName))
         guard let image = load(for: slot) else { return nil }
         let seeds = slot == .global ? Self.extractSeedHexes(from: image, maxColors: 4) : []
         return CustomBackgroundOutput(image: image.preparingForDisplay() ?? image, extractedHexes: seeds)

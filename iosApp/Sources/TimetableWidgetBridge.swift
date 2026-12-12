@@ -42,7 +42,7 @@ final class TimetableWidgetBridge {
         now: Date = .now,
         force: Bool = false
     ) async -> WidgetSnapshotWriteResult {
-        guard planner.hasRestored, !clearingAccount else { return .deferred }
+        guard planner.hasSavedAgenda, !clearingAccount, !showImported || imported.hasRestored else { return .deferred }
         // Skip transient startup states before restore() settles cache index.
         if !showImported && !account.isChanging {
             if case .idle = timetable.index, timetable.session == .signedOut {
@@ -63,6 +63,7 @@ final class TimetableWidgetBridge {
             cleanupPending = false
         }
 
+        guard planner.hasSavedAgenda else { return .deferred }
         syncGeneration &+= 1
         let snapshot = SyncSnapshot(
             generation: syncGeneration,

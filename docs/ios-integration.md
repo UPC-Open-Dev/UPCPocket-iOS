@@ -110,7 +110,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 本机日程与专注
 
-- `LocalPlanner` 默认以原子 JSON 写入 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`（开启 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`，并在升级后首次读取时从旧版 `UserDefaults` `localPlanner.v1` 迁移并移除旧键）。宿主在串行文件队列恢复和保存快照。日程待办与专注状态使用各自的观察入口。已有 `scheduledAt` 仍表示一个本机排期时间点，可选的 `scheduledEndAt` 表示结束。旧数据直接读取，原事项 ID、完成状态、待办截止、排序、提醒和专注记录随快照保留。时段按上海时间录入和显示，结束必须晚于开始。 [本机模型](../iosApp/Sources/PlannerModel.swift)
+- `LocalPlanner` 默认以原子 JSON 写入 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`（开启 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`，并在升级后首次读取时从旧版 `UserDefaults` `localPlanner.v1` 迁移并移除旧键）。宿主在串行文件队列恢复和保存快照。冷启动收到的待办链接会等恢复完成再解析目标。事项更改写入成功后才发布提醒和组件快照。写入失败时保留当前进程中的更改，可点「重试保存」。读取损坏时禁止覆盖原文件。日程待办与专注状态使用各自的观察入口。已有 `scheduledAt` 仍表示一个本机排期时间点，可选的 `scheduledEndAt` 表示结束。旧数据直接读取，原事项 ID、完成状态、待办截止、排序、提醒和专注记录随快照保留。时段按上海时间录入和显示，结束必须晚于开始。 [本机模型](../iosApp/Sources/PlannerModel.swift)
 - 首页当天安排和周日期标记、课表个人日程和日程待办按所选上海日期读取。时段和日窗口均用半开区间，开始早于日窗口结束且结束晚于日窗口开始时显示，结束于 00:00 的时段在其结束日不显示。跨日列表显示两端日期和时间，首页将延续到当天的日程排在当天开始处。待办截止排序和一次性提醒独立使用各自字段。 [日程编辑与列表](../iosApp/Sources/PlannerAgenda.swift)
 - 番茄钟持久化截止时间或暂停余量，恢复前台时以原截止时间归档专注记录。开始和继续可请求系统通知权限，运行中延长或切换阶段会更新一次性请求。暂停、结束、取消和完成只清理 `upcpocket.focus.phase-complete` 的待触发请求；重新启动时可恢复仍有效的请求。系统拒绝授权、通知队列已满或调度失败时，计时和记录照常。番茄钟与待办共用通知系统配额，已有待办请求会保留。 [番茄钟通知](../iosApp/Sources/FocusNotifications.swift) · [待办提醒](../iosApp/Sources/TaskReminders.swift) · [Apple 本地通知](https://developer.apple.com/documentation/UserNotifications/scheduling-a-notification-locally-from-your-app)
 
@@ -130,5 +130,7 @@ SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图
 课表组件快照 v3 覆盖上海时间当前周前后各两周，共 35 天，包含课程展示字段、本机日程和带截止时间的未完成待办。主应用启动或同步组件时重建旧 v2 快照。换号时清除校园课程快照，按实际保存的课表来源保留已导入的快照，后续同步重新写入本机安排。周组件使用 App Group 的 `timetable-week-offset-v1.json` 记录自然周起点与 −2 至 +2 的偏移，进入新一周时使用零偏移。按键通过 WidgetKit 的 App Intent 刷新。课表、余额、电量和待办组件内容标记为隐私敏感，WidgetKit 按系统的锁定访问设置遮盖内容。 [Android 组件数据边界](https://github.com/dlam12138/UPCPocket/blob/7106abb3614d5208e6f3f3e44cb6edb1d7c83781/docs/PRIVACY.md#小组件与刷新) · [Apple WidgetKit 隐私遮盖](https://developer.apple.com/documentation/widgetkit/creating-a-widget-extension#Hide-sensitive-content)
 
 ## CI 与真机验收
+
+向目标为 `main` 的 PR 补加 `run-full-ci` 后，[独立的标签工作流](../.github/workflows/full-ci-label.yml) 会调用同一份 KMP CI 完整检查。其他新增标签只会跳过独立入口，不申请运行器。原有三项必填检查仍由 `KMP CI` 的打开、推送和重新打开事件提供。标签补跑使用独立名称与并发组，不替代必填检查。保留标签时，后续提交也会在常规 CI 中运行完整检查。
 
 Ubuntu 和 Windows CI 运行 common metadata 编译和 JVM 测试。macOS CI 按 `shared/` 与 Gradle 关键文件指纹缓存 Release `UPCPocketKit.xcframework`（`workflow_dispatch` 可勾选 `rebuild_xcframework` 强制重编），并在所有触发中校验架构切片、iOS 15.0 Swift 导入、公开版 XcodeGen 配置边界与 iPad 模拟器 Swift 单元测试。`main` 推送、手动 `workflow_dispatch` 以及带有 `run-full-ci` 标签的 PR 还会额外构建并校验无签名 Release IPA（`UPCPocket-unsigned`，同时检查主应用 `UPCPocket.app` 与嵌入式组件扩展 `UPCPocket.app/PlugIns/UPCPocketWidgets.appex` 的 `arm64` 切片、`Info.plist` 约束（包括 `NSExtensionPointIdentifier`、ATS 例外域名和 `upcpocket` URL Scheme）及无签名状态）和运行 Release `UPCPocketOfflineUI` 及启动耗时测量；普通 PR 默认跳过这两项重任务并通过 `concurrency` 取消同一 PR 的过期运行。用本人账号签名安装后，在校园网络中核验登录、验证码、Cookie 交接、单周同步及退出。 [iPad 试跑](../iosApp/README.md#windows-侧载到-ipad)

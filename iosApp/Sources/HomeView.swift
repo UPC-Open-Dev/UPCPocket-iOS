@@ -510,10 +510,12 @@ struct HomeView: View {
                 } else if !useImported && week == nil {
                     homeStatus(day: day)
                 }
-                if let issue = planner.storageIssue {
-                    StatePanel(title: "本机日程读取失败", detail: issue, icon: "exclamationmark.circle")
+                if !planner.hasRestored {
+                    ProgressView("正在读取本机日程")
+                } else if let issue = planner.storageIssue {
+                    StatePanel(title: "本机日程", detail: issue, icon: "exclamationmark.circle")
                 }
-                if agenda.rows.isEmpty && planner.storageIssue == nil {
+                if agenda.rows.isEmpty && planner.canEdit {
                     Text(week == nil ? "没有本机个人日程。" : "当天没有安排。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } else if !agenda.rows.isEmpty {
@@ -611,8 +613,8 @@ struct HomeView: View {
                                 icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
                 }
                 let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
-                accountTile("待办事项", value: planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
-                            detail: planner.storageIssue == nil ? todoDetail : "本机数据读取失败", icon: "checklist", color: .blue) {
+                accountTile("待办事项", value: planner.canEdit ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
+                            detail: !planner.hasRestored ? "正在读取" : (planner.storageIssue ?? todoDetail), icon: "checklist", color: .blue) {
                     agendaDay = HomeAgendaDay(day: day, initialTodos: true)
                 }
             }
