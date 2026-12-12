@@ -12,7 +12,7 @@ struct GradesView: View {
     @State private var includedOnly = false
     @State private var showEmptyTerms = false
     @State private var showDetails = false
-    @State private var derivedCache: GradesDerivedData?
+    @State private var derivedCache = GradesPresentationCache()
 
     @MainActor
     init(
@@ -44,8 +44,8 @@ struct GradesView: View {
                 if let issue = model.issue {
                     StatePanel(title: issue.title, detail: gradesIssueDetail(issue), icon: "exclamationmark.circle")
                 }
-                if let derivedCache, derivedCache.query.isSameReport(as: currentQuery) {
-                    results(derivedCache, matching: currentQuery)
+                if let cached = derivedCache.latest, cached.query.isSameReport(as: currentQuery) {
+                    results(cached, matching: currentQuery)
                 } else if model.restoringCache || model.presentedReport != nil {
                     BusyPanel(title: "正在读取成绩")
                 } else if model.cacheStatus == .unreadable && !model.busy && model.issue == nil {
@@ -103,15 +103,16 @@ struct GradesView: View {
             let query = currentQuery
             guard !Task.isCancelled, query == derivedQuery else { return }
             guard let report = model.presentedReport else {
-                derivedCache = nil
+                derivedCache = GradesPresentationCache()
                 return
             }
-            let natures = derivedCache.flatMap { $0.query.isSameReport(as: query) ? $0.natures : nil }
+            guard derivedCache.matching(query) == nil else { return }
+            let natures = derivedCache.latest.flatMap { $0.query.isSameReport(as: query) ? $0.natures : nil }
             let data = await GradesPresentationWorker.shared.compute(
                 query, report: ImmutableGradesReport(value: report), knownNatures: natures
             )
-            guard !Task.isCancelled, let current = data.matching(derivedQuery) else { return }
-            derivedCache = current
+            guard !Task.isCancelled else { return }
+            derivedCache.store(data, for: derivedQuery)
         }
     }
 
@@ -200,39 +201,48 @@ struct GradesView: View {
             }
             Toggle("仅看计入统计的课程", isOn: $includedOnly)
         }
-        if let current = derived.matching(query) {
-            currentResults(current, visibleTerms: visibleTerms)
-        } else {
-            BusyPanel(title: "正在更新成绩")
-        }
+        let current = derivedCache.matching(query)
+        let rowCount = current?.gradeRows.count ?? derived.gradeRows.count
+        currentResults(current, rowCount: rowCount, visibleTerms: visibleTerms)
     }
 
     @ViewBuilder
-    private func currentResults(_ derived: GradesDerivedData, visibleTerms: [GradeTermRow]) -> some View {
-        let summary = derived.summary
-        let hasSuccessfulScope = derived.hasSuccessfulScope
-        if hasSuccessfulScope {
+    private func currentResults(_ current: GradesDerivedData?, rowCount: Int, visibleTerms: [GradeTermRow]) -> some View {
+        let summary = current?.summary
+        if current?.hasSuccessfulScope == false {
+            Text("当前范围没有成功同步的学期，无法计算统计。").foregroundStyle(.secondary)
+        } else {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                metricCard(number(summary.gpa), title: "总 GPA", detail: "均分 \(number(summary.weightedAverage))")
-                metricCard(String(format: "%.2f", summary.earnedCredits), title: "已获学分", detail: String(format: "修读 %.2f", summary.attemptedCredits))
-                metricCard(number(summary.requiredGpa), title: "必修 GPA", detail: summary.requiredPending ? "存在待核记录" : "学分加权")
-                metricCard(percent(summary.passRate), title: "通过率", detail: "\(summary.passedCount) / \(summary.includedCount) 门")
+                metricCard(number(summary?.gpa), title: "总 GPA",
+                           detail: summary.map { "均分 \(number($0.weightedAverage))" } ?? "正在更新成绩")
+                metricCard(number(summary?.earnedCredits), title: "已获学分",
+                           detail: summary.map { "修读 \(number($0.attemptedCredits))" } ?? " ")
+                metricCard(number(summary?.requiredGpa), title: "必修 GPA",
+                           detail: summary.map { $0.requiredPending ? "存在待核记录" : "学分加权" } ?? " ")
+                metricCard(percent(summary?.passRate), title: "通过率",
+                           detail: summary.map { "\($0.passedCount) / \($0.includedCount) 门" } ?? " ")
             }
-        } else { Text("当前范围没有成功同步的学期，无法计算统计。") .foregroundStyle(.secondary) }
+        }
         if showDetails {
-            if hasSuccessfulScope && derived.gradeRows.isEmpty { Text("当前范围没有课程记录").foregroundStyle(.secondary) }
-            ForEach(derived.gradeRows) { row in
+            if let current, current.hasSuccessfulScope && current.gradeRows.isEmpty {
+                Text("当前范围没有课程记录").foregroundStyle(.secondary)
+            }
+            // Preserve the lazy list's footprint while filtering. Only the matching
+            // query can supply text or accessibility content for these stateless rows.
+            ForEach(0..<rowCount, id: \.self) { index in
+                let row = current?.gradeRows[index]
                 PocketCard(usesGlass: false) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(row.name).font(.headline)
-                        Text(row.termAndNature)
-                        Text(row.scoreAndCredits)
-                        if let reason = row.pendingReason { Text("待核：\(reason)").foregroundStyle(.secondary) }
+                        Text(row?.name ?? " ").font(.headline)
+                        Text(row?.termAndNature ?? " ")
+                        Text(row?.scoreAndCredits ?? " ")
+                        if let reason = row?.pendingReason { Text("待核：\(reason)").foregroundStyle(.secondary) }
                     }
                 }
+                .accessibilityHidden(row == nil)
             }
-        } else {
-            if hasSuccessfulScope {
+        } else if let derived = current, let summary {
+            if derived.hasSuccessfulScope {
                 Text("成绩分布").font(.headline)
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
@@ -416,6 +426,23 @@ struct GradesDerivedData: Sendable {
     // Only report-wide controls may outlive a filter change.
     func matching(_ current: GradesPresentationQuery) -> Self? {
         query == current ? self : nil
+    }
+}
+
+// A quick A → B → A change can reuse A without reformatting all courses.
+// Both slots belong to the same immutable report and require an exact query.
+struct GradesPresentationCache {
+    private(set) var latest: GradesDerivedData?
+    private var previous: GradesDerivedData?
+
+    func matching(_ query: GradesPresentationQuery) -> GradesDerivedData? {
+        latest?.matching(query) ?? previous?.matching(query)
+    }
+
+    mutating func store(_ result: GradesDerivedData, for query: GradesPresentationQuery) {
+        guard result.query == query, query.reportID != nil else { return }
+        previous = latest.flatMap { $0.query.isSameReport(as: query) ? $0 : nil }
+        latest = result
     }
 }
 

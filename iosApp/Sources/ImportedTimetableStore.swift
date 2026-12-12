@@ -69,11 +69,14 @@ enum V3TimetableFile: Sendable {
         try await files.preview(source)
     }
 
-    func restoreAsync(day: String = CampusClock.day(.now)) async {
+    func restoreAsync(
+        day: String = CampusClock.day(.now),
+        initialWeek: (SchoolIndex) -> WeekSelection? = { _ in nil }
+    ) async {
         guard !Task.isCancelled else { return }
         let loaded = await files.load()
         guard !Task.isCancelled else { return }
-        applyLoaded(loaded, day: day)
+        applyLoaded(loaded, day: day, initialWeek: initialWeek)
     }
 
     func save(_ preview: V3TimetablePreview, day: String = CampusClock.day(.now)) async throws {
@@ -88,14 +91,20 @@ enum V3TimetableFile: Sendable {
         }
     }
 
-    private func applyLoaded(_ loaded: ImportedTimetableSnapshot, day: String) {
+    private func applyLoaded(
+        _ loaded: ImportedTimetableSnapshot, day: String,
+        initialWeek: (SchoolIndex) -> WeekSelection? = { _ in nil }
+    ) {
         // An older scan can resume on the main actor after a newer scan has already applied.
         guard loaded.generation > appliedGeneration else { return }
         appliedGeneration = loaded.generation
         index = loaded.index
         weeks = loaded.weeks
         loadIssue = loaded.issue
-        if selection.map({ index?.contains($0) == true }) != true {
+        // Read the latest window intent after the scan, before publishing the first week.
+        if !hasRestored, let index, let requested = initialWeek(index), index.contains(requested) {
+            selection = requested
+        } else if selection.map({ index?.contains($0) == true }) != true {
             selection = week(on: day)?.selection ?? index?.suggestedWeek(on: day)
         }
         hasRestored = true
