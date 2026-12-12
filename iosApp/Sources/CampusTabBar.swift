@@ -66,12 +66,15 @@ struct CampusTabBar: View {
     let selection: CampusDestination
     let select: (CampusDestination) -> Void
 
-    @State private var dragProgress: CGFloat?
-    @State private var anchorProgress: CGFloat?
-    @State private var isLensLifted = false
-    @State private var stretch: CGFloat = 0
-    @State private var previousTranslationX: CGFloat = 0
-    @State private var lastHapticSlot: Int?
+    private struct DragPreview {
+        let anchor: CGFloat
+        let progress: CGFloat
+        let translationX: CGFloat
+        let stretch: CGFloat
+        let slot: Int
+    }
+
+    @GestureState private var dragPreview: DragPreview?
 
     private let barHeight: CGFloat = 60
     private let horizontalInset: CGFloat = 5
@@ -83,7 +86,7 @@ struct CampusTabBar: View {
         let selectedIndex = destinations.firstIndex(of: selection) ?? 0
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
         let accent = appearance.resolvedAccentColor
-        let displayedProgress = dragProgress ?? CGFloat(selectedIndex)
+        let displayedProgress = dragPreview?.progress ?? CGFloat(selectedIndex)
 
         GeometryReader { proxy in
             let barWidth = proxy.size.width
@@ -104,7 +107,7 @@ struct CampusTabBar: View {
             ZStack(alignment: .leading) {
                 dockBackground(transparent: transparent, barWidth: barWidth)
 
-                if !isLensLifted || reduceMotion {
+                if dragPreview == nil || reduceMotion {
                     restingPill(
                         transparent: transparent,
                         accent: accent,
@@ -117,8 +120,8 @@ struct CampusTabBar: View {
 
                 HStack(spacing: 0) {
                     ForEach(Array(destinations.enumerated()), id: \.element.id) { index, item in
-                        let isSelected: Bool = if let dragProgress {
-                            CampusTabDragMath.resolvedDropIndex(progress: dragProgress, count: count) == index
+                        let isSelected: Bool = if let dragPreview {
+                            dragPreview.slot == index
                         } else {
                             selection == item
                         }
@@ -128,36 +131,18 @@ struct CampusTabBar: View {
                 .padding(.horizontal, horizontalInset)
                 .frame(width: barWidth, height: barHeight)
 
-                if isLensLifted && !reduceMotion {
+                if let dragPreview, !reduceMotion {
                     liftedLens(
                         transparent: transparent,
                         accent: accent,
-                        pillWidth: pillWidth
+                        pillWidth: pillWidth, stretch: dragPreview.stretch
                     )
                     .position(x: centerX, y: barHeight / 2)
                     .allowsHitTesting(false)
                 }
             }
             .contentShape(Capsule())
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        handleDragChanged(
-                            value,
-                            barWidth: barWidth,
-                            count: count,
-                            selectedIndex: selectedIndex
-                        )
-                    }
-                    .onEnded { value in
-                        handleDragEnded(
-                            value,
-                            barWidth: barWidth,
-                            count: count,
-                            destinations: destinations
-                        )
-                    }
-            )
+            .gesture(tabDragGesture(barWidth: barWidth, destinations: destinations, selectedIndex: selectedIndex))
         }
         .frame(maxWidth: 420)
         .frame(height: barHeight)
@@ -211,7 +196,7 @@ struct CampusTabBar: View {
     }
 
     @ViewBuilder
-    private func liftedLens(transparent: Bool, accent: Color, pillWidth: CGFloat) -> some View {
+    private func liftedLens(transparent: Bool, accent: Color, pillWidth: CGFloat, stretch: CGFloat) -> some View {
         let stretchAmount = abs(stretch)
         let scaleX = (transparent ? 1.15 : 1.06) + stretchAmount
         let scaleY = (transparent ? 1.12 : 1.06) - stretchAmount * 0.35
@@ -279,104 +264,93 @@ struct CampusTabBar: View {
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.title)
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+            .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : [.isButton])
             .accessibilityAction {
                 PocketHaptics.selection()
                 select(item)
             }
     }
 
-    private func handleDragChanged(
-        _ value: DragGesture.Value,
+    private func tabDragGesture(
         barWidth: CGFloat,
-        count: Int,
+        destinations: [CampusDestination],
         selectedIndex: Int
-    ) {
-        if anchorProgress == nil {
-            // A tap should never mount the lifted lens or update drag state.
-            guard abs(value.translation.width) > 8 else { return }
-            let startSlot = CampusTabDragMath.slotIndex(
-                forX: value.startLocation.x,
-                barWidth: barWidth,
-                horizontalInset: horizontalInset,
-                count: count
-            )
-            anchorProgress = startSlot == selectedIndex
-                ? CGFloat(selectedIndex)
-                : CampusTabDragMath.continuousProgress(
-                    forX: value.startLocation.x,
+    ) -> some Gesture {
+        let count = destinations.count
+        // Set only during this gesture. SwiftUI resets the preview on cancellation as well as completion.
+        return DragGesture(minimumDistance: 0, coordinateSpace: .local)
+            .updating($dragPreview) { value, preview, transaction in
+                guard let anchor = preview?.anchor ?? dragAnchor(
+                    for: value, barWidth: barWidth, count: count, selectedIndex: selectedIndex
+                ) else { return }
+                let translationX = value.translation.width
+                let progress = CampusTabDragMath.dragProgress(
+                    anchorProgress: anchor,
+                    translationX: translationX,
                     barWidth: barWidth,
                     horizontalInset: horizontalInset,
                     count: count
                 )
-            previousTranslationX = value.translation.width
-            lastHapticSlot = selectedIndex
-            if !reduceMotion {
-                withAnimation(PocketMotion.tactile) {
-                    isLensLifted = true
+                let slot = CampusTabDragMath.resolvedDropIndex(progress: progress, count: count)
+                let delta = translationX - (preview?.translationX ?? translationX)
+                if preview == nil && !reduceMotion {
+                    transaction.animation = PocketMotion.tactile
+                }
+                if slot != (preview?.slot ?? selectedIndex) {
+                    PocketHaptics.selection()
+                }
+                preview = DragPreview(
+                    anchor: anchor, progress: progress, translationX: translationX,
+                    stretch: max(-0.12, min(0.12, delta * 0.008)), slot: slot
+                )
+            }
+            .onEnded { value in
+                let targetIndex: Int
+                if let anchor = dragPreview?.anchor ?? dragAnchor(
+                    for: value, barWidth: barWidth, count: count, selectedIndex: selectedIndex
+                ) {
+                    let progress = CampusTabDragMath.dragProgress(
+                        anchorProgress: anchor,
+                        translationX: value.translation.width,
+                        barWidth: barWidth,
+                        horizontalInset: horizontalInset,
+                        count: count
+                    )
+                    targetIndex = CampusTabDragMath.resolvedDropIndex(progress: progress, count: count)
+                } else {
+                    targetIndex = CampusTabDragMath.slotIndex(
+                        forX: value.location.x,
+                        barWidth: barWidth,
+                        horizontalInset: horizontalInset,
+                        count: count
+                    )
+                    PocketHaptics.selection()
+                }
+                if destinations.indices.contains(targetIndex) {
+                    select(destinations[targetIndex])
                 }
             }
-        }
+    }
 
-        guard let anchor = anchorProgress else { return }
-        let nextProgress = CampusTabDragMath.dragProgress(
-            anchorProgress: anchor,
-            translationX: value.translation.width,
+    private func dragAnchor(
+        for value: DragGesture.Value,
+        barWidth: CGFloat,
+        count: Int,
+        selectedIndex: Int
+    ) -> CGFloat? {
+        guard abs(value.translation.width) > 8 else { return nil }
+        let startSlot = CampusTabDragMath.slotIndex(
+            forX: value.startLocation.x,
             barWidth: barWidth,
             horizontalInset: horizontalInset,
             count: count
         )
-        let delta = value.translation.width - previousTranslationX
-        previousTranslationX = value.translation.width
-        let targetStretch = max(-0.12, min(0.12, delta * 0.008))
-        let slot = CampusTabDragMath.resolvedDropIndex(progress: nextProgress, count: count)
-        if slot != lastHapticSlot {
-            lastHapticSlot = slot
-            PocketHaptics.selection()
-        }
-        dragProgress = nextProgress
-        stretch = reduceMotion ? 0 : targetStretch
-    }
-
-    private func handleDragEnded(
-        _ value: DragGesture.Value,
-        barWidth: CGFloat,
-        count: Int,
-        destinations: [CampusDestination]
-    ) {
-        defer {
-            anchorProgress = nil
-            previousTranslationX = 0
-            lastHapticSlot = nil
-        }
-
-        let targetIndex: Int
-        if let anchor = anchorProgress {
-            let finalProgress = CampusTabDragMath.dragProgress(
-                anchorProgress: anchor,
-                translationX: value.translation.width,
-                barWidth: barWidth,
-                horizontalInset: horizontalInset,
-                count: count
-            )
-            targetIndex = CampusTabDragMath.resolvedDropIndex(progress: finalProgress, count: count)
-            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                dragProgress = nil
-                isLensLifted = false
-                stretch = 0
-            }
-        } else {
-            targetIndex = CampusTabDragMath.slotIndex(
-                forX: value.location.x,
-                barWidth: barWidth,
-                horizontalInset: horizontalInset,
-                count: count
-            )
-            PocketHaptics.selection()
-        }
-
-        if destinations.indices.contains(targetIndex) {
-            select(destinations[targetIndex])
-        }
+        if startSlot == selectedIndex { return CGFloat(selectedIndex) }
+        return CampusTabDragMath.continuousProgress(
+            forX: value.startLocation.x,
+            barWidth: barWidth,
+            horizontalInset: horizontalInset,
+            count: count
+        )
     }
 }
