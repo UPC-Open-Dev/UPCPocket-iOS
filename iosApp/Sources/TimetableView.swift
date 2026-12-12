@@ -157,6 +157,7 @@ struct TimetableView: View {
                     Text("个人日程").font(.headline)
                     Spacer()
                     Button("新增") { editor = PlannerEditorState(day: day) }.pocketSecondaryButton()
+                        .disabled(!planner.canEdit)
                 }
                 HStack {
                     CampusIconButton(icon: "chevron.left", label: "前一天") { moveAgenda(-1, from: day) }
@@ -165,32 +166,43 @@ struct TimetableView: View {
                     Spacer()
                     CampusIconButton(icon: "chevron.right", label: "后一天") { moveAgenda(1, from: day) }
                 }
-                if let issue = planner.storageIssue {
-                    Text(issue).font(.footnote).foregroundStyle(.secondary)
-                }
-                let items = planner.items(on: day)
-                if items.isEmpty {
-                    Text("这一天没有个人日程。").foregroundStyle(.secondary)
+                if planner.hasRestored {
+                    agendaItems(day: day)
                 } else {
-                    ForEach(items) { item in
-                        Button { editor = PlannerEditorState(item: item, day: day) } label: {
-                            HStack {
-                                Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
-                                VStack(alignment: .leading) {
-                                    Text(item.title).strikethrough(item.isCompleted)
-                                    if let time = item.scheduleLabel(on: day) {
-                                        Text(time).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                            }
-                        }.buttonStyle(.plain)
-                    }
-                }
-                if !items.isEmpty || !planner.unscheduledItems.isEmpty {
-                    Button("查看日程与待办") { showAgenda = true }.font(.footnote)
+                    ProgressView("正在读取个人日程")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func agendaItems(day: String) -> some View {
+        if let issue = planner.storageIssue {
+            Text(issue).font(.footnote).foregroundStyle(.secondary)
+        }
+        let items = planner.items(on: day)
+        if items.isEmpty {
+            if planner.storageIssue == nil {
+                Text("这一天没有个人日程。").foregroundStyle(.secondary)
+            }
+        } else {
+            ForEach(items) { item in
+                Button { editor = PlannerEditorState(item: item, day: day) } label: {
+                    HStack {
+                        Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                        VStack(alignment: .leading) {
+                            Text(item.title).strikethrough(item.isCompleted)
+                            if let time = item.scheduleLabel(on: day) {
+                                Text(time).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                    }
+                }.buttonStyle(.plain)
+            }
+        }
+        if !items.isEmpty || !planner.unscheduledItems.isEmpty {
+            Button("查看日程与待办") { showAgenda = true }.font(.footnote)
         }
     }
 

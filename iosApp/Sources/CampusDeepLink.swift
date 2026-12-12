@@ -46,3 +46,45 @@ enum CampusDeepLink: Equatable {
         }
     }
 }
+
+/// Only the latest widget link can wait for startup data in a window.
+enum PendingWidgetLink {
+    case none
+    case todo(CampusDeepLink.TodoAction)
+    case imported(String)
+    case account(String)
+    case campus(day: String, authorization: SchoolAccountAuthorizationToken, session: UUID)
+
+    mutating func receive(_ link: CampusDeepLink, plannerReady: Bool) -> CampusDeepLink? {
+        if case .todo(let action) = link, !plannerReady {
+            self = .todo(action)
+            return nil
+        }
+        self = .none
+        return link
+    }
+
+    mutating func takeTodo() -> CampusDeepLink? {
+        guard case .todo(let action) = self else { return nil }
+        self = .none
+        return .todo(action)
+    }
+
+    mutating func clearWeek() {
+        if case .todo = self { return }
+        self = .none
+    }
+
+    mutating func takeAccountDay(viewingCampus: Bool, focusedDay: String?) -> String? {
+        guard case .account(let day) = self else { return nil }
+        self = .none
+        return viewingCampus && focusedDay == day ? day : nil
+    }
+
+    mutating func takeCampusDay(viewingCampus: Bool, focusedDay: String?, session: UUID) -> String? {
+        guard case .campus(let day, let authorization, let expected) = self else { return nil }
+        self = .none
+        guard viewingCampus, focusedDay == day, authorization.isValid(), expected == session else { return nil }
+        return day
+    }
+}
