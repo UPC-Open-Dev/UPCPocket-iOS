@@ -111,6 +111,27 @@ private struct ImportedTimetableSnapshot: Sendable {
 }
 
 private actor ImportedTimetableFiles {
+    private struct ParsedFile {
+        let digest: SHA256.Digest
+        let modifiedAt: Date
+        let term: SchoolTerm
+        let weeks: [SchoolWeek]
+
+        func dated(_ date: Date) -> ParsedFile {
+            guard modifiedAt != date else { return self }
+            return ParsedFile(digest: digest, modifiedAt: date, term: term, weeks: Self.stamp(weeks, at: date))
+        }
+
+        static func stamp(_ weeks: [SchoolWeek], at date: Date) -> [SchoolWeek] {
+            let timestamp = Int64(date.timeIntervalSince1970 * 1000)
+            let fetchedAt = Date(timeIntervalSince1970: Double(timestamp) / 1000)
+            return weeks.map {
+                SchoolWeek(selection: $0.selection, days: $0.days, courses: $0.courses,
+                           fetchedAt: fetchedAt, isImported: true)
+            }
+        }
+    }
+
     // File I/O blocks this queue without occupying a cooperative executor thread.
     private let queue = DispatchSerialQueue(label: "com.upcpocket.ios.imported-timetable", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
@@ -120,6 +141,7 @@ private actor ImportedTimetableFiles {
         ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("ImportedTimetableV3", isDirectory: true)
     private var generation = 0
+    private var parsedFiles: [String: ParsedFile] = [:]
 
     init(directory: URL?) {
         customDirectory = directory
@@ -134,7 +156,7 @@ private actor ImportedTimetableFiles {
         case .file(let url):
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            raw = try read(url)
+            raw = try decode(read(url))
         }
         return try parse(raw, date: .now)
     }
@@ -147,22 +169,28 @@ private actor ImportedTimetableFiles {
         let key = SHA256.hash(data: Data("\(id.year.count):\(id.year)\(id.term)".utf8))
             .map { String(format: "%02x", $0) }.joined()
         let destination = directory.appendingPathComponent(key).appendingPathExtension("json")
+        let bytes = Data(preview.raw.utf8)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             protectAndExcludeFromBackup(directory, isDirectory: true)
-            try Data(preview.raw.utf8).write(
+            try bytes.write(
                 to: destination,
                 options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
             )
             protectAndExcludeFromBackup(destination, isDirectory: false)
         } catch { throw V3TimetableFile.Issue.storage }
 
-        return load(reusing: (destination.lastPathComponent, preview))
+        return scan(reusing: (destination.lastPathComponent, SHA256.hash(data: bytes), preview))
     }
 
-    func load(reusing saved: (name: String, preview: V3TimetablePreview)? = nil) -> ImportedTimetableSnapshot {
+    func load() -> ImportedTimetableSnapshot {
+        scan(reusing: nil)
+    }
+
+    private func scan(reusing saved: (name: String, digest: SHA256.Digest, preview: V3TimetablePreview)?) -> ImportedTimetableSnapshot {
         var terms: [TermID: SchoolTerm] = [:]
         var weeks: [TermID: [SchoolWeek]] = [:]
+        var currentFiles: [String: ParsedFile] = [:]
         var issue: String?
         if let directory, FileManager.default.fileExists(atPath: directory.path) {
             protectAndExcludeFromBackup(directory, isDirectory: true)
@@ -172,34 +200,37 @@ private actor ImportedTimetableFiles {
                     protectAndExcludeFromBackup(file, isDirectory: false)
                     do {
                         let date = try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast
-                        if let saved, saved.name == file.lastPathComponent {
-                            let term = saved.preview.term
-                            let timestamp = Int64(date.timeIntervalSince1970 * 1000)
-                            let fetchedAt = Date(timeIntervalSince1970: Double(timestamp) / 1000)
-                            terms[term.id] = term
-                            weeks[term.id] = saved.preview.weeks.map {
-                                SchoolWeek(selection: $0.selection, days: $0.days, courses: $0.courses,
-                                           fetchedAt: fetchedAt, isImported: true)
-                            }
+                        let name = file.lastPathComponent
+                        let bytes = try read(file)
+                        // Reads still detect damage even if the size and modification date match.
+                        let digest = SHA256.hash(data: bytes)
+                        let entry: ParsedFile
+                        if let saved, saved.name == name, saved.digest == digest {
+                            entry = ParsedFile(digest: digest, modifiedAt: date, term: saved.preview.term,
+                                               weeks: ParsedFile.stamp(saved.preview.weeks, at: date))
+                        } else if let cached = parsedFiles[name], cached.digest == digest {
+                            entry = cached.dated(date)
                         } else {
-                            // Saving one term can leave other files damaged. Revalidate every other file.
-                            let parsed = try parse(read(file), date: date)
-                            terms[parsed.term.id] = parsed.term
-                            weeks[parsed.term.id] = parsed.weeks
+                            let parsed = try parse(decode(bytes), date: date)
+                            entry = ParsedFile(digest: digest, modifiedAt: date, term: parsed.term, weeks: parsed.weeks)
                         }
+                        terms[entry.term.id] = entry.term
+                        weeks[entry.term.id] = entry.weeks
+                        currentFiles[name] = entry
                     } catch { issue = "有一份本机课表无法读取，可用原文件重新导入。" }
                 }
             } catch { issue = "无法读取本机导入课表。" }
         } else if directory == nil {
             issue = "无法读取本机导入课表。"
         }
+        parsedFiles = currentFiles
         let sorted = terms.values.sorted { ($0.startDate, $0.id.year, $0.id.term) > ($1.startDate, $1.id.year, $1.id.term) }
         let index = sorted.first.map { SchoolIndex(terms: sorted, currentTerm: $0.id, reportedWeek: nil) }
         generation += 1
         return ImportedTimetableSnapshot(generation: generation, index: index, weeks: weeks, issue: issue)
     }
 
-    private func read(_ url: URL) throws -> String {
+    private func read(_ url: URL) throws -> Data {
         let maximumBytes = 16 * 1024 * 1024
         var bytes = Data()
         do {
@@ -212,6 +243,10 @@ private actor ImportedTimetableFiles {
             }
         } catch { throw V3TimetableFile.Issue.unavailable }
         guard bytes.count <= maximumBytes else { throw V3TimetableFile.Issue.tooLarge }
+        return bytes
+    }
+
+    private func decode(_ bytes: Data) throws -> String {
         guard let raw = String(data: bytes, encoding: .utf8) else { throw V3TimetableFile.Issue.invalid }
         return raw
     }

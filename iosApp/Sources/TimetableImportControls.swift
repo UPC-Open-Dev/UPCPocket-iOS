@@ -124,6 +124,7 @@ private struct PasteTimetableView: View {
                             dismiss()
                         }
                         .disabled(text.isEmpty)
+                        .accessibilityIdentifier("validateTimetable")
                     }
                 }
         }

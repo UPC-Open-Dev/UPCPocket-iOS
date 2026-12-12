@@ -407,19 +407,25 @@ final class OfflineFlowTests: XCTestCase {
     }
 
     private func pasteTimetable(_ json: String, in app: XCUIApplication) {
-        UIPasteboard.general.string = json
         let info = app.buttons["课表说明"]
         XCTAssertTrue(info.waitForExistence(timeout: 10))
         info.tap()
         let entry = app.buttons["粘贴 V3 JSON"]
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        UIPasteboard.general.string = json
         entry.tap()
+        let validate = app.buttons["validateTimetable"]
+        XCTAssertTrue(validate.waitForExistence(timeout: 10))
+        XCTAssertFalse(validate.isEnabled)
         let paste = app.buttons["pasteTimetable"]
-        XCTAssertTrue(paste.waitForExistence(timeout: 10))
+        let canTap = NSPredicate(format: "exists == true AND enabled == true AND hittable == true")
+        let pasteReady = XCTNSPredicateExpectation(predicate: canTap, object: paste)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasteReady], timeout: 10), .completed,
+                       "The system paste button must be ready before tapping")
         paste.tap()
-        let validate = app.navigationBars.buttons["校验"]
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: validate)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        let ready = XCTNSPredicateExpectation(predicate: canTap, object: validate)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
+                       "Pasting the fixture must enable validation")
         validate.tap()
     }
 }
