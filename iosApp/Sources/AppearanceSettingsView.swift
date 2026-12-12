@@ -9,7 +9,9 @@ private final class PickedBackground: Transferable, Sendable {
     let url: URL
 
     init(copying source: URL) throws {
-        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let target = CustomBackgroundStore.importDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: CustomBackgroundStore.importDirectory, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
         do {
             try FileManager.default.copyItem(at: source, to: target)
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: target.path)
@@ -65,7 +67,6 @@ struct AppearanceSettingsView: View {
         }
         .onChange(of: pickedGlobalItem) { _, item in
             guard let item else { return }
-
             pickerReadError = nil
             Task {
                 defer { pickedGlobalItem = nil }

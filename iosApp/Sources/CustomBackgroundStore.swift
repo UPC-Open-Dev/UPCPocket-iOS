@@ -36,6 +36,18 @@ struct CustomBackgroundOutput: @unchecked Sendable {
 }
 
 actor CustomBackgroundStore {
+    // Static initialization serializes cleanup with the first transfer, even with multiple windows.
+    static let importDirectory: URL = {
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent("UPCPocketPhotoImports", isDirectory: true)
+        if let files = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            for file in files where UUID(uuidString: file.lastPathComponent) != nil {
+                try? manager.removeItem(at: file)
+            }
+        }
+        return folder
+    }()
+
     let directoryURL: URL
 
     init(directoryURL: URL = CustomBackgroundStore.defaultDirectoryURL()) {
@@ -61,6 +73,7 @@ actor CustomBackgroundStore {
     }
 
     func loadForDisplay(_ slot: CustomBackgroundSlot) -> CustomBackgroundOutput? {
+        _ = Self.importDirectory
         guard let image = load(for: slot) else { return nil }
         let seeds = slot == .global ? Self.extractSeedHexes(from: image, maxColors: 4) : []
         return CustomBackgroundOutput(image: image.preparingForDisplay() ?? image, extractedHexes: seeds)
