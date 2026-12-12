@@ -58,6 +58,7 @@ enum CampusTabDragMath {
 }
 
 struct CampusTabBar: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -297,6 +298,8 @@ struct CampusTabBar: View {
                 )
             }
             .onEnded { value in
+                // A held drag can still deliver its end event after the scene loses focus.
+                guard scenePhase == .active else { return }
                 let targetIndex: Int
                 if let anchor = dragPreview?.anchor ?? dragAnchor(
                     for: value, barWidth: barWidth, count: count, selectedIndex: selectedIndex
