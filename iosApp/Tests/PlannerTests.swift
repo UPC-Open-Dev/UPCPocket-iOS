@@ -5,9 +5,10 @@ import XCTest
 final class PlannerTests: XCTestCase {
     private func defaults() -> UserDefaults { UserDefaults(suiteName: "PlannerTests.\(UUID())")! }
 
-    func testEditingCompletionDeletionAndPersistence() {
+    func testEditingCompletionDeletionAndPersistence() async {
         let store = defaults()
         let model = LocalPlanner(defaults: store)
+        await model.waitUntilRestored()
         let date = ISO8601DateFormatter().date(from: "2025-08-31T16:30:00Z")!
         model.saveItem(title: "  开会  ", scheduledAt: date)
         model.saveItem(title: "未排期", scheduledAt: nil)
@@ -17,25 +18,33 @@ final class PlannerTests: XCTestCase {
         let id = model.items(on: "2025-09-01")[0].id
         model.toggleItem(id)
         model.saveItem(id: id, title: "修改", scheduledAt: nil)
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: store)
+        await restored.waitUntilRestored()
         XCTAssertTrue(restored.items(on: "2025-09-01").isEmpty)
         XCTAssertEqual(restored.unscheduledItems.first { $0.id == id }?.title, "修改")
         XCTAssertEqual(restored.unscheduledItems.first { $0.id == id }?.isCompleted, true)
         restored.deleteItem(id)
-        XCTAssertEqual(LocalPlanner(defaults: store).unscheduledItems.count, 1)
+        await restored.waitForPendingWrites()
+        let final = LocalPlanner(defaults: store)
+        await final.waitUntilRestored()
+        XCTAssertEqual(final.unscheduledItems.count, 1)
     }
 
-    func testReminderSurvivesEditingAndRelaunchAndRespectsCompletion() throws {
+    func testReminderSurvivesEditingAndRelaunchAndRespectsCompletion() async throws {
         let storage = defaults()
         let now = Date(timeIntervalSince1970: 100)
         let future = Date(timeIntervalSince1970: 200)
         let replacement = Date(timeIntervalSince1970: 250)
         let model = LocalPlanner(defaults: storage)
+        await model.waitUntilRestored()
         let id = try XCTUnwrap(model.saveItem(title: "实验", scheduledAt: nil, reminderAt: future))
         XCTAssertEqual(TaskReminder.from(model.allItems[0], now: now)?.fireDate, future)
         model.saveItem(id: id, title: "实验改期", scheduledAt: nil, reminderAt: replacement)
 
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: storage)
+        await restored.waitUntilRestored()
         XCTAssertEqual(restored.allItems[0].id, id)
         XCTAssertEqual(TaskReminder.from(restored.allItems[0], now: now)?.fireDate, replacement)
         XCTAssertNil(TaskReminder.from(restored.allItems[0], now: replacement))
@@ -44,7 +53,10 @@ final class PlannerTests: XCTestCase {
         restored.toggleItem(id)
         XCTAssertNotNil(TaskReminder.from(restored.allItems[0], now: now))
         restored.deleteItem(id)
-        XCTAssertTrue(LocalPlanner(defaults: storage).allItems.isEmpty)
+        await restored.waitForPendingWrites()
+        let final = LocalPlanner(defaults: storage)
+        await final.waitUntilRestored()
+        XCTAssertTrue(final.allItems.isEmpty)
     }
 
     func testReminderCapacityPreservesExistingAndReusesEditedSlot() {
@@ -88,6 +100,7 @@ final class PlannerTests: XCTestCase {
 
     func testReopenedReminderFeedbackSurvivesCallerAndInvalidatesOldResults() async throws {
         let model = LocalPlanner(defaults: defaults())
+        await model.waitUntilRestored()
         let reminder = Date(timeIntervalSince1970: 10_000)
         let id = try XCTUnwrap(model.saveItem(title: "恢复", scheduledAt: nil, reminderAt: reminder))
         var continuation: CheckedContinuation<Set<UUID>, Never>?
@@ -130,18 +143,20 @@ final class PlannerTests: XCTestCase {
         XCTAssertTrue(model.reminderFailures.isEmpty)
     }
 
-    func testCorruptStorageIsNotOverwritten() {
+    func testCorruptStorageIsNotOverwritten() async {
         let store = defaults()
         let bad = Data("invalid".utf8)
         store.set(bad, forKey: "localPlanner.v1")
         let model = LocalPlanner(defaults: store)
+        await model.waitUntilRestored()
         XCTAssertNotNil(model.storageIssue)
         model.saveItem(title: "test", scheduledAt: nil)
         XCTAssertEqual(store.data(forKey: "localPlanner.v1"), bad)
     }
 
-    func testPendingItemsRemainVisibleAfterScheduledDay() {
+    func testPendingItemsRemainVisibleAfterScheduledDay() async {
         let model = LocalPlanner(defaults: defaults())
+        await model.waitUntilRestored()
         let earlier = CampusClock.date("2025-09-01")!
         let today = CampusClock.date("2025-09-02")!
         model.saveItem(title: "应保留", scheduledAt: earlier)
@@ -151,14 +166,17 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(model.overdueItems(before: "2025-09-02").map(\.title), ["应保留"])
     }
 
-    func testShanghaiScheduleOverlapsEveryCoveredDayAndExcludesEndMidnight() throws {
+    func testShanghaiScheduleOverlapsEveryCoveredDayAndExcludesEndMidnight() async throws {
         let store = defaults()
         let model = LocalPlanner(defaults: store)
+        await model.waitUntilRestored()
         let start = CampusClock.date("2025-12-31")!.addingTimeInterval(22 * 3_600)
         let end = CampusClock.date("2026-01-03")!
         let id = try XCTUnwrap(model.saveItem(title: "跨年值班", scheduledAt: start, scheduledEndAt: end))
         let midnight = try XCTUnwrap(model.saveItem(title: "零点事项", scheduledAt: end))
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: store)
+        await restored.waitUntilRestored()
 
         XCTAssertTrue(restored.items(on: "2025-12-30").isEmpty)
         for day in ["2025-12-31", "2026-01-01", "2026-01-02"] {
@@ -175,7 +193,7 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(homeRows.map(\.minute), [0])
     }
 
-    func testLegacyPointScheduleAndTodoFieldsSurviveReadingAndSaving() throws {
+    func testLegacyPointScheduleAndTodoFieldsSurviveReadingAndSaving() async throws {
         let store = defaults()
         let date = CampusClock.date("2026-01-02")!.addingTimeInterval(8 * 3_600)
         let legacy = """
@@ -187,6 +205,7 @@ final class PlannerTests: XCTestCase {
         let data = Data(legacy.utf8)
         store.set(data, forKey: "localPlanner.v1")
         let model = LocalPlanner(defaults: store)
+        await model.waitUntilRestored()
         XCTAssertNil(model.storageIssue)
         XCTAssertEqual(store.data(forKey: "localPlanner.v1"), data)
         let item = try XCTUnwrap(model.items(on: "2026-01-02").first)
@@ -198,17 +217,20 @@ final class PlannerTests: XCTestCase {
         XCTAssertNil(model.saveItem(id: item.id, title: "无效", scheduledAt: nil, scheduledEndAt: date))
         XCTAssertEqual(store.data(forKey: "localPlanner.v1"), data)
         XCTAssertNotNil(model.saveItem(title: "新日程", scheduledAt: date, scheduledEndAt: date.addingTimeInterval(60)))
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: store)
+        await restored.waitUntilRestored()
         XCTAssertEqual(restored.todoSortMode, .manual)
         XCTAssertEqual(restored.todoItems(completed: false).first, item)
         XCTAssertEqual(item.reminderAt, date.addingTimeInterval(30))
         XCTAssertEqual(item.todo, .init(dueAt: date.addingTimeInterval(60), importance: .high))
     }
 
-    func testFocusTagsSnapshotsAndManualDaysPersist() throws {
+    func testFocusTagsSnapshotsAndManualDaysPersist() async throws {
         let store = defaults()
         let now = ISO8601DateFormatter().date(from: "2025-09-01T16:30:00Z")!
         let model = LocalPlanner(defaults: store, now: now)
+        await model.waitUntilRestored()
         XCTAssertTrue(model.createTag("  高数  "))
         let id = try XCTUnwrap(model.selectedTagID)
         model.start(phase: .work, minutes: 1, now: now)
@@ -220,16 +242,21 @@ final class PlannerTests: XCTestCase {
         XCTAssertFalse(model.addManualFocus(minutes: 0, daysBack: 0, now: now))
         XCTAssertFalse(model.addManualFocus(minutes: 10000, daysBack: 0, now: now))
         XCTAssertFalse(model.addManualFocus(minutes: 1, daysBack: 3, now: now))
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: store, now: now.addingTimeInterval(60))
+        await restored.waitUntilRestored()
         XCTAssertEqual(restored.records.map(\.tagName), ["数学", nil, "高数"])
         XCTAssertEqual(restored.focusedMinutes(on: "2025-09-01"), 25)
         XCTAssertEqual(restored.focusedMinutes(on: "2025-08-31"), 10)
         XCTAssertEqual(restored.focusedMinutes(on: "2025-09-02"), 1)
         restored.reconcile(now: now.addingTimeInterval(120))
-        XCTAssertEqual(LocalPlanner(defaults: store, now: now.addingTimeInterval(120)).records.count, 3)
+        await restored.waitForPendingWrites()
+        let final = LocalPlanner(defaults: store, now: now.addingTimeInterval(120))
+        await final.waitUntilRestored()
+        XCTAssertEqual(final.records.count, 3)
     }
 
-    func testLegacyPausedTimerAndRecordsRestore() throws {
+    func testLegacyPausedTimerAndRecordsRestore() async throws {
         let store = defaults()
         let legacy = """
         {"items":[],"records":[{"id":"11111111-1111-1111-1111-111111111111","finishedAt":0,"minutes":5}],"timer":{"phase":"work","minutes":1,"pausedSeconds":30}}
@@ -237,21 +264,29 @@ final class PlannerTests: XCTestCase {
         store.set(Data(legacy.utf8), forKey: "localPlanner.v1")
         let now = Date(timeIntervalSinceReferenceDate: 100)
         let model = LocalPlanner(defaults: store, now: now)
+        await model.waitUntilRestored()
         XCTAssertNil(model.storageIssue)
         XCTAssertEqual(model.records.count, 1)
         XCTAssertEqual(model.remaining(now: now), 30)
         model.resume(now: now)
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: store, now: now.addingTimeInterval(30))
+        await restored.waitUntilRestored()
         XCTAssertEqual(restored.records.count, 2)
         XCTAssertNil(restored.records.last?.tagName)
-        XCTAssertEqual(LocalPlanner(defaults: store, now: now.addingTimeInterval(60)).records.count, 2)
+        await restored.waitForPendingWrites()
+        let final = LocalPlanner(defaults: store, now: now.addingTimeInterval(60))
+        await final.waitUntilRestored()
+        XCTAssertEqual(final.records.count, 2)
     }
 
-    func testFileBackedPlannerExcludesFromBackupAndMigratesLegacyDefaults() throws {
+    func testFileBackedPlannerExcludesFromBackupAndMigratesLegacyDefaults() async throws {
         let legacy = defaults()
         let now = Date(timeIntervalSinceReferenceDate: 200)
         let legacyModel = LocalPlanner(defaults: legacy, now: now)
+        await legacyModel.waitUntilRestored()
         legacyModel.saveItem(title: "旧日程", scheduledAt: now)
+        await legacyModel.waitForPendingWrites()
         XCTAssertNotNil(legacy.data(forKey: "localPlanner.v1"))
 
         let tempDir = FileManager.default.temporaryDirectory
@@ -260,6 +295,7 @@ final class PlannerTests: XCTestCase {
         let fileURL = tempDir.appendingPathComponent("local-planner-v1.json")
 
         let migrated = LocalPlanner(defaults: legacy, storageURL: fileURL, now: now)
+        await migrated.waitUntilRestored()
         XCTAssertNil(migrated.storageIssue)
         XCTAssertEqual(migrated.allItems.map(\.title), ["旧日程"])
         XCTAssertNil(legacy.data(forKey: "localPlanner.v1"))
@@ -268,13 +304,41 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(try fileURL.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
 
         migrated.saveItem(title: "新待办", scheduledAt: nil)
+        await migrated.waitForPendingWrites()
         let reopened = LocalPlanner(defaults: defaults(), storageURL: fileURL, now: now)
+        await reopened.waitUntilRestored()
         XCTAssertNil(reopened.storageIssue)
         XCTAssertEqual(reopened.allItems.map(\.title), ["旧日程", "新待办"])
 
         try Data("{broken".utf8).write(to: fileURL)
         let corrupted = LocalPlanner(defaults: defaults(), storageURL: fileURL, now: now)
+        await corrupted.waitUntilRestored()
         XCTAssertNotNil(corrupted.storageIssue)
         XCTAssertTrue(corrupted.allItems.isEmpty)
+    }
+
+    func testRestorationAndOrderedWritesKeepAgendaRevisionIndependentOfFocus() async throws {
+        let store = defaults()
+        let model = LocalPlanner(defaults: store)
+        XCTAssertTrue(model.isRestoring)
+        XCTAssertNil(model.saveItem(title: "读取前", scheduledAt: nil))
+        await model.waitUntilRestored()
+        let restoredRevision = model.agendaRevision
+        let id = try XCTUnwrap(model.saveItem(title: "原任务", scheduledAt: nil))
+        let itemRevision = model.agendaRevision
+        XCTAssertNotEqual(restoredRevision, itemRevision)
+        XCTAssertTrue(model.hasPendingAgendaChanges)
+        XCTAssertTrue(model.addManualFocus(minutes: 5, daysBack: 0))
+        XCTAssertEqual(model.agendaRevision, itemRevision)
+        let updatedID = model.saveItem(id: id, title: "修改任务", scheduledAt: nil)
+        XCTAssertEqual(updatedID, id)
+        let saved = await model.waitForPendingWrites()
+        XCTAssertTrue(saved)
+        XCTAssertFalse(model.hasPendingAgendaChanges)
+
+        let reopened = LocalPlanner(defaults: store)
+        await reopened.waitUntilRestored()
+        XCTAssertEqual(reopened.allItems.map(\.title), ["修改任务"])
+        XCTAssertEqual(reopened.records.map(\.minutes), [5])
     }
 }

@@ -144,7 +144,11 @@ struct HomeView: View {
             }
             switch module {
             case .today:
-                today(day: selectedDay ?? day, realToday: day)
+                if planner.isRestoring {
+                    PocketCard { ProgressView("正在读取日程") }
+                } else {
+                    today(day: selectedDay ?? day, realToday: day)
+                }
             case .campusOverview:
                 campusOverview(day: day)
             case .favorites:
@@ -434,7 +438,7 @@ struct HomeView: View {
         let week = useImported ? imported.week(on: day) : (!timetable.session.isChanging && timetable.session != .cleanupRequired && timetable.homeDay == day ? timetable.home.value : nil)
         let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
         let key = AgendaKey(day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
-                            importedRevision: useImported ? imported.revision : nil, plannerRevision: planner.revision)
+                            importedRevision: useImported ? imported.revision : nil, plannerRevision: planner.agendaRevision)
         let agenda: HomeAgendaPresentation
         if agendaCache.key == key, let cached = agendaCache.presentation {
             agenda = cached
@@ -609,10 +613,11 @@ struct HomeView: View {
                                 icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
                 }
                 let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
-                accountTile("待办事项", value: planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
-                            detail: planner.storageIssue == nil ? todoDetail : "本机数据读取失败", icon: "checklist", color: .blue) {
+                accountTile("待办事项", value: !planner.isRestoring && planner.storageIssue == nil ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
+                            detail: planner.isRestoring ? "正在读取" : (planner.storageIssue == nil ? todoDetail : "本机数据读取失败"), icon: "checklist", color: .blue) {
                     agendaDay = HomeAgendaDay(day: day, initialTodos: true)
                 }
+                .disabled(planner.isRestoring)
             }
         }
     }

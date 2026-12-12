@@ -168,7 +168,7 @@ struct FocusView: View {
             .pocketSecondaryButton()
             .disabled(timer == nil || model.storageIssue != nil)
             if let completed = model.completedPhase, timer == nil {
-                Text(completed == .work ? "专注完成，已保存记录" : "休息结束")
+                Text(completed == .work ? "专注完成" : "休息结束")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }

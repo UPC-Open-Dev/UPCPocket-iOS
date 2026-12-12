@@ -88,7 +88,7 @@ final class CompanionWidgetsTests: XCTestCase {
         ])
     }
 
-    func testSettingsSnapshotStatusAndImmediateSyncRepairAnUnreadableFile() throws {
+    func testSettingsSnapshotStatusAndImmediateSyncRepairAnUnreadableFile() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("widget-settings-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -99,6 +99,7 @@ final class CompanionWidgetsTests: XCTestCase {
         XCTAssertEqual(source.inspect { _ in url }, .missing)
 
         let planner = LocalPlanner(defaults: testDefaults())
+        await planner.waitUntilRestored()
         var reloads = 0
         let bridge = TodoWidgetBridge(fileURL: url, reloadWidgets: { reloads += 1 })
         let first = Date(timeIntervalSince1970: 1_800_000_000)
@@ -474,6 +475,7 @@ final class CompanionWidgetsTests: XCTestCase {
         let todoBridge = TodoWidgetBridge(fileURL: todoURL, reloadWidgets: { todoReloads += 1 })
 
         let planner = LocalPlanner(defaults: testDefaults())
+        await planner.waitUntilRestored()
         for idx in 1...14 {
             _ = planner.saveItem(
                 title: "任务 \(idx)",
@@ -482,6 +484,9 @@ final class CompanionWidgetsTests: XCTestCase {
             )
         }
         _ = planner.setTodoSortMode(.importance)
+        XCTAssertEqual(todoBridge.sync(planner: planner), .deferred)
+        XCTAssertEqual(todoReloads, 0)
+        await planner.waitForPendingWrites()
         todoBridge.sync(planner: planner)
         XCTAssertEqual(todoReloads, 1)
         let todoLoaded = try XCTUnwrap(todoStore.load())
@@ -494,6 +499,7 @@ final class CompanionWidgetsTests: XCTestCase {
         let brokenDefaults = testDefaults()
         brokenDefaults.set(Data("corrupted-json".utf8), forKey: "localPlanner.v1")
         let brokenPlanner = LocalPlanner(defaults: brokenDefaults)
+        await brokenPlanner.waitUntilRestored()
         todoBridge.sync(planner: brokenPlanner)
         XCTAssertEqual(todoReloads, 2)
         XCTAssertEqual(todoStore.load()?.status, .readFailed)

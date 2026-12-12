@@ -184,6 +184,7 @@ final class TimetableWidgetTests: XCTestCase {
         account.restore()
 
         let planner = LocalPlanner(defaults: defaults)
+        await planner.waitUntilRestored()
         let knownDue = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 540))
         let earlier = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-01", minute: 450))
         let dueID = try XCTUnwrap(planner.saveItem(title: "交报告", scheduledAt: earlier, todo: PlannerTodoDetails(dueAt: knownDue)))
@@ -193,6 +194,7 @@ final class TimetableWidgetTests: XCTestCase {
         _ = planner.saveItem(title: "无截止日期", scheduledAt: nil, todo: PlannerTodoDetails())
         let futureDue = try XCTUnwrap(WidgetCampusClock.date(on: "2026-09-19", minute: 0))
         _ = planner.saveItem(title: "两周后", scheduledAt: nil, todo: PlannerTodoDetails(dueAt: futureDue))
+        await planner.waitForPendingWrites()
 
         var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(samplePayload())) as? [String: Any])
         legacy["schemaVersion"] = 2
@@ -288,6 +290,7 @@ final class TimetableWidgetTests: XCTestCase {
         let bridge = TimetableWidgetBridge(store: store) { reloadCount += 1 }
 
         let planner = LocalPlanner(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await planner.waitUntilRestored()
 
         // Suspend an in-flight sync inside buildPayload while account change clears widget snapshot.
         let entered = AsyncStream<Void>.makeStream()

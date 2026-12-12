@@ -6,13 +6,14 @@ final class PlannerTodoTests: XCTestCase {
     private func store() -> UserDefaults { UserDefaults(suiteName: "PlannerTodoTests.\(UUID())")! }
     private let t = Date(timeIntervalSinceReferenceDate: 10_000)
 
-    func testLegacySnapshotAndOldSavePreserveDetails() throws {
+    func testLegacySnapshotAndOldSavePreserveDetails() async throws {
         let defaults = store()
         let legacy = """
         {"items":[{"id":"11111111-1111-1111-1111-111111111111","title":"旧","isCompleted":false,"scheduledAt":100,"reminderAt":200},{"id":"22222222-2222-2222-2222-222222222222","title":"旧二","isCompleted":false}],"records":[],"timer":{"phase":"work","minutes":5,"pausedSeconds":100}}
         """
         defaults.set(Data(legacy.utf8), forKey: "localPlanner.v1")
         let model = LocalPlanner(defaults: defaults, now: t)
+        await model.waitUntilRestored()
         XCTAssertNil(model.storageIssue)
         XCTAssertEqual(model.todoItems(completed: false).map(\.title), ["旧", "旧二"])
         let id = try XCTUnwrap(model.allItems.first?.id)
@@ -20,7 +21,9 @@ final class PlannerTodoTests: XCTestCase {
         let due = t.addingTimeInterval(500)
         model.saveItem(id: id, title: "新", scheduledAt: Date(timeIntervalSinceReferenceDate: 100), reminderAt: Date(timeIntervalSinceReferenceDate: 200), todo: .init(dueAt: due, importance: .high), now: t)
         model.saveItem(id: id, title: "再改", scheduledAt: Date(timeIntervalSinceReferenceDate: 100), reminderAt: Date(timeIntervalSinceReferenceDate: 200), now: t)
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: defaults, now: t)
+        await restored.waitUntilRestored()
         XCTAssertEqual(restored.allItems[0].todo, .init(dueAt: due, importance: .high))
         XCTAssertEqual(restored.allItems[0].scheduledAt, Date(timeIntervalSinceReferenceDate: 100))
         XCTAssertEqual(restored.allItems[0].reminderAt, Date(timeIntervalSinceReferenceDate: 200))
@@ -28,8 +31,9 @@ final class PlannerTodoTests: XCTestCase {
         XCTAssertEqual(restored.allItems[0].id, id)
     }
 
-    func testOrderingManualPersistenceAndStaleMoves() throws {
+    func testOrderingManualPersistenceAndStaleMoves() async throws {
         let defaults = store(), model = LocalPlanner(defaults: defaults, now: t)
+        await model.waitUntilRestored()
         let a = try XCTUnwrap(model.saveItem(title: "A", scheduledAt: nil, reminderAt: t, todo: .init(dueAt: t.addingTimeInterval(10), importance: .low), now: t))
         let b = try XCTUnwrap(model.saveItem(title: "B", scheduledAt: nil, todo: .init(dueAt: t.addingTimeInterval(20), importance: .high), now: t))
         let c = try XCTUnwrap(model.saveItem(title: "C", scheduledAt: nil, now: t.addingTimeInterval(1)))
@@ -51,15 +55,18 @@ final class PlannerTodoTests: XCTestCase {
         model.deleteItem(c)
         XCTAssertTrue(model.setTodoSortMode(.date))
         XCTAssertTrue(model.setTodoSortMode(.manual))
+        await model.waitForPendingWrites()
         let restored = LocalPlanner(defaults: defaults, now: t)
+        await restored.waitUntilRestored()
         XCTAssertEqual(restored.todoSortMode, .manual)
         XCTAssertEqual(restored.todoItems(completed: false).map(\.id), [b, a, d])
         XCTAssertEqual(restored.allItems.first { $0.id == a }?.reminderAt, t)
         XCTAssertEqual(restored.allItems.first { $0.id == a }?.todo?.dueAt, t.addingTimeInterval(10))
     }
 
-    func testCompletedOrderingAndInvalidStorage() throws {
+    func testCompletedOrderingAndInvalidStorage() async throws {
         let defaults = store(), model = LocalPlanner(defaults: defaults, now: t)
+        await model.waitUntilRestored()
         let first = try XCTUnwrap(model.saveItem(title: "低", scheduledAt: nil, todo: .init(importance: .low), now: t))
         let second = try XCTUnwrap(model.saveItem(title: "高", scheduledAt: nil, todo: .init(importance: .high), now: t))
         model.toggleItem(second, now: t)
@@ -70,17 +77,19 @@ final class PlannerTodoTests: XCTestCase {
         let bad = store(), data = Data("bad".utf8)
         bad.set(data, forKey: "localPlanner.v1")
         let broken = LocalPlanner(defaults: bad)
+        await broken.waitUntilRestored()
         XCTAssertFalse(broken.setTodoSortMode(.manual))
         XCTAssertFalse(broken.moveTodoItem(first, direction: .up, expectedNeighbor: second))
         XCTAssertEqual(bad.data(forKey: "localPlanner.v1"), data)
     }
-    func testEqualKnownTimesUseIDAndLegacyTiesKeepPosition() throws {
+    func testEqualKnownTimesUseIDAndLegacyTiesKeepPosition() async throws {
         let defaults = store()
         let fixture = """
         {"items":[{"id":"FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF","title":"截止后","isCompleted":false,"todo":{"dueAt":20000,"importance":"normal"},"createdAt":1},{"id":"11111111-1111-1111-1111-111111111111","title":"截止先","isCompleted":false,"todo":{"dueAt":20000,"importance":"normal"},"createdAt":2},{"id":"EEEEEEEE-EEEE-EEEE-EEEE-EEEEEEEEEEEE","title":"旧一","isCompleted":false},{"id":"22222222-2222-2222-2222-222222222222","title":"旧二","isCompleted":false},{"id":"DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD","title":"新后","isCompleted":false,"createdAt":10},{"id":"33333333-3333-3333-3333-333333333333","title":"新先","isCompleted":false,"createdAt":10}],"records":[]}
         """
         defaults.set(Data(fixture.utf8), forKey: "localPlanner.v1")
         let model = LocalPlanner(defaults: defaults, now: t)
+        await model.waitUntilRestored()
         XCTAssertEqual(model.todoItems(completed: false).map(\.title), ["截止先", "截止后", "新先", "新后", "旧一", "旧二"])
         let first = try XCTUnwrap(model.allItems.first { $0.title == "新后" }?.id)
         let second = try XCTUnwrap(model.allItems.first { $0.title == "新先" }?.id)
@@ -89,8 +98,9 @@ final class PlannerTodoTests: XCTestCase {
         XCTAssertEqual(model.todoItems(completed: true).map(\.id), [second, first])
     }
 
-    func testStaleCompletionIsIgnoredAndRestoreReturnsCurrentReminder() throws {
+    func testStaleCompletionIsIgnoredAndRestoreReturnsCurrentReminder() async throws {
         let defaults = store(), model = LocalPlanner(defaults: defaults, now: t)
+        await model.waitUntilRestored()
         let oldReminder = t.addingTimeInterval(100)
         let newReminder = t.addingTimeInterval(200)
         let id = try XCTUnwrap(model.saveItem(title: "任务", scheduledAt: nil, reminderAt: oldReminder, now: t))
@@ -107,11 +117,15 @@ final class PlannerTodoTests: XCTestCase {
         XCTAssertEqual(restored.reminderAt, newReminder)
         XCTAssertNil(model.toggleItem(UUID(), expectedCompleted: false))
         XCTAssertTrue(try XCTUnwrap(model.toggleItem(id)).isCompleted)
-        XCTAssertEqual(LocalPlanner(defaults: defaults, now: t).allItems.first?.reminderAt, newReminder)
+        await model.waitForPendingWrites()
+        let final = LocalPlanner(defaults: defaults, now: t)
+        await final.waitUntilRestored()
+        XCTAssertEqual(final.allItems.first?.reminderAt, newReminder)
     }
 
-    func testReminderAttemptRejectsABAAndPreservesNewAttempt() throws {
+    func testReminderAttemptRejectsABAAndPreservesNewAttempt() async throws {
         let model = LocalPlanner(defaults: store(), now: t)
+        await model.waitUntilRestored()
         let reminder = t.addingTimeInterval(100)
         let id = try XCTUnwrap(model.saveItem(title: "任务", scheduledAt: nil, reminderAt: reminder, now: t))
         let beforeCompletion = model.beginReminderAttempt(for: id)
@@ -188,8 +202,9 @@ final class PlannerTodoTests: XCTestCase {
         }
     }
 
-    func testReminderFeedbackTracksOnlyCurrentItemAndDeduplicates() throws {
+    func testReminderFeedbackTracksOnlyCurrentItemAndDeduplicates() async throws {
         let model = LocalPlanner(defaults: store(), now: t)
+        await model.waitUntilRestored()
         let reminder = t.addingTimeInterval(100)
         let id = try XCTUnwrap(model.saveItem(title: "任务", scheduledAt: nil, reminderAt: reminder, now: t))
         model.updateReminderFeedback(id: id, reminder: reminder, scheduled: [])
@@ -214,8 +229,9 @@ final class PlannerTodoTests: XCTestCase {
         XCTAssertTrue(model.reminderFailures.isEmpty)
     }
 
-    func testReminderRetryRequiresCurrentFutureFailureAndNoAttempt() throws {
+    func testReminderRetryRequiresCurrentFutureFailureAndNoAttempt() async throws {
         let model = LocalPlanner(defaults: store(), now: t)
+        await model.waitUntilRestored()
         let reminder = t.addingTimeInterval(100.8)
         let id = try XCTUnwrap(model.saveItem(title: "任务", scheduledAt: nil, reminderAt: reminder, now: t))
         XCTAssertNil(model.reminderRetryTime(for: id, now: t))

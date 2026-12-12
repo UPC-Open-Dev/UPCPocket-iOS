@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-enum PlannerImportance: String, Codable, CaseIterable {
+enum PlannerImportance: String, Codable, CaseIterable, Sendable {
     case high, normal, low
     var title: String {
         switch self {
@@ -19,7 +19,7 @@ enum PlannerImportance: String, Codable, CaseIterable {
     }
 }
 
-enum PlannerTodoSortMode: String, Codable, CaseIterable {
+enum PlannerTodoSortMode: String, Codable, CaseIterable, Sendable {
     case date, importance, manual
     var title: String {
         switch self {
@@ -32,12 +32,12 @@ enum PlannerTodoSortMode: String, Codable, CaseIterable {
 
 enum PlannerTodoMove { case up, down }
 
-struct PlannerTodoDetails: Codable, Equatable {
+struct PlannerTodoDetails: Codable, Equatable, Sendable {
     var dueAt: Date? = nil
     var importance: PlannerImportance = .normal
 }
 
-struct PlannerItem: Identifiable, Codable, Equatable {
+struct PlannerItem: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var title: String
     var isCompleted = false
@@ -68,25 +68,25 @@ struct PlannerItem: Identifiable, Codable, Equatable {
     }
 }
 
-struct FocusRecord: Identifiable, Codable, Equatable {
+struct FocusRecord: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var finishedAt: Date
     var minutes: Int
     var tagName: String? = nil
 }
 
-struct FocusTag: Identifiable, Codable, Equatable {
+struct FocusTag: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var archived = false
 }
 
-enum FocusPhase: String, Codable, CaseIterable {
+enum FocusPhase: String, Codable, CaseIterable, Sendable {
     case work, rest
     var label: String { self == .work ? "专注" : "休息" }
 }
 
-struct FocusTimer: Codable, Equatable {
+struct FocusTimer: Codable, Equatable, Sendable {
     var phase: FocusPhase
     var minutes: Int
     var deadline: Date?
@@ -94,7 +94,7 @@ struct FocusTimer: Codable, Equatable {
     var tagName: String? = nil
 }
 
-private struct PlannerSnapshot: Codable {
+private struct PlannerSnapshot: Codable, Sendable {
     var items: [PlannerItem] = []
     var records: [FocusRecord] = []
     var timer: FocusTimer?
@@ -118,67 +118,48 @@ struct ReminderReopenFailure: Identifiable {
 }
 
 @MainActor @Observable final class LocalPlanner {
-    private let defaults: UserDefaults
-    private let key: String
-    private let storageURL: URL?
+    private let storage: PlannerStorage
     private let focusNotifications: FocusNotifications?
-    private(set) var allItems: [PlannerItem]
-    private(set) var records: [FocusRecord]
+    private(set) var allItems: [PlannerItem] = []
+    private(set) var records: [FocusRecord] = []
     private(set) var timer: FocusTimer?
-    private(set) var tags: [FocusTag]
+    private(set) var tags: [FocusTag] = []
     private(set) var selectedTagID: UUID?
-    private(set) var todoSortMode: PlannerTodoSortMode
+    private(set) var todoSortMode: PlannerTodoSortMode = .date
     private var manualOrder: [UUID]?
     private(set) var completedPhase: FocusPhase?
     private(set) var storageIssue: String?
+    private(set) var isRestoring = true
+    private(set) var isSaving = false
     private(set) var revision = 0
+    private(set) var agendaRevision = 0
+    private(set) var hasPendingAgendaChanges = false
+    private(set) var canRetrySave = false
+    var canEdit: Bool { !isRestoring && storageIssue == nil }
+    @ObservationIgnored private var restoreTask: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingSave: PlannerSnapshot?
+    @ObservationIgnored private var nextFocusPhase: FocusPhase?
+    @ObservationIgnored private var pendingFocusNotification: (timer: FocusTimer?, requestPermission: Bool)?
     private var reminderAttempts: [UUID: UUID] = [:]
     private(set) var reminderFailures: [ReminderReopenFailure] = []
 
     init(defaults: UserDefaults = .standard, key: String = "localPlanner.v1", storageURL: URL? = nil,
-         now: Date = .now, focusNotifications: FocusNotifications? = nil) {
-        self.defaults = defaults
-        self.key = key
-        let resolvedStorageURL = storageURL ?? (defaults === UserDefaults.standard
-            ? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("UPCPocketPlanner", isDirectory: true)
-                .appendingPathComponent("local-planner-v1.json", isDirectory: false)
-            : nil)
-        self.storageURL = resolvedStorageURL
+         now: Date? = nil, focusNotifications: FocusNotifications? = nil) {
+        let storage = PlannerStorage(defaults: defaults, key: key, storageURL: storageURL)
+        self.storage = storage
         self.focusNotifications = focusNotifications
-        var snapshot = PlannerSnapshot()
-        if let resolvedStorageURL {
-            let parent = resolvedStorageURL.deletingLastPathComponent()
-            if FileManager.default.fileExists(atPath: resolvedStorageURL.path) {
-                Self.excludeFromBackup(parent)
-                Self.protectFileAndExcludeFromBackup(resolvedStorageURL)
-                if let data = try? Data(contentsOf: resolvedStorageURL),
-                   let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) {
-                    snapshot = decoded
-                    defaults.removeObject(forKey: key)
-                } else {
-                    storageIssue = "本机数据无法读取，暂时不能修改。"
-                }
-            } else if let legacyData = defaults.data(forKey: key) {
-                if let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: legacyData) {
-                    snapshot = decoded
-                    do {
-                        try Self.writeProtectedSnapshot(legacyData, to: resolvedStorageURL)
-                        defaults.removeObject(forKey: key)
-                    } catch {
-                        storageIssue = "本机数据无法保存，请重新打开应用后重试。"
-                    }
-                } else {
-                    storageIssue = "本机数据无法读取，暂时不能修改。"
-                }
-            }
-        } else if let data = defaults.data(forKey: key) {
-            if let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) {
-                snapshot = decoded
-            } else {
-                storageIssue = "本机数据无法读取，暂时不能修改。"
-            }
+        restoreTask = Task { [weak self] in
+            let (snapshot, issue) = await storage.restore()
+            self?.applyRestoredSnapshot(snapshot, issue: issue, now: now ?? .now)
         }
+    }
+
+    func waitUntilRestored() async {
+        await restoreTask?.value
+    }
+
+    private func applyRestoredSnapshot(_ snapshot: PlannerSnapshot, issue: String?, now: Date) {
         allItems = snapshot.items
         records = snapshot.records
         timer = snapshot.timer
@@ -186,10 +167,14 @@ struct ReminderReopenFailure: Identifiable {
         selectedTagID = snapshot.selectedTagID
         todoSortMode = snapshot.todoSortMode ?? .date
         manualOrder = snapshot.manualOrder
+        storageIssue = issue
+        isRestoring = false
+        agendaRevision &+= 1
         reconcile(now: now)
-        if storageIssue == nil, snapshot.timer == timer {
+        if issue == nil, snapshot.timer == timer {
             focusNotifications?.synchronize(timer, restoring: true)
         }
+        restoreTask = nil
     }
 
     func items(on day: String) -> [PlannerItem] {
@@ -258,20 +243,20 @@ struct ReminderReopenFailure: Identifiable {
 
     @discardableResult
     func setTodoSortMode(_ mode: PlannerTodoSortMode) -> Bool {
-        guard storageIssue == nil else { return false }
+        guard canEdit else { return false }
         if mode == .manual && manualOrder == nil {
             let indexed = Array(allItems.enumerated())
             manualOrder = orderedTodoItems(indexed.filter { !$0.element.isCompleted }, completed: false, mode: .date).map(\.id)
                 + orderedTodoItems(indexed.filter { $0.element.isCompleted }, completed: true, mode: .date).map(\.id)
         }
         todoSortMode = mode
-        persist()
-        return storageIssue == nil
+        persist(agendaChanged: true)
+        return true
     }
 
     @discardableResult
     func moveTodoItem(_ id: UUID, direction: PlannerTodoMove, expectedNeighbor: UUID) -> Bool {
-        guard storageIssue == nil, todoSortMode == .manual,
+        guard canEdit, todoSortMode == .manual,
               let item = allItems.first(where: { $0.id == id }) else { return false }
         let visible = todoItems(completed: item.isCompleted).map(\.id)
         guard let index = visible.firstIndex(of: id) else { return false }
@@ -281,8 +266,8 @@ struct ReminderReopenFailure: Identifiable {
               let neighborRank = order.firstIndex(of: expectedNeighbor) else { return false }
         order.swapAt(sourceRank, neighborRank)
         manualOrder = order
-        persist()
-        return storageIssue == nil
+        persist(agendaChanged: true)
+        return true
     }
 
     private func removeManualItem(_ id: UUID) {
@@ -294,7 +279,7 @@ struct ReminderReopenFailure: Identifiable {
         id: UUID? = nil, title: String, scheduledAt: Date?, scheduledEndAt: Date? = nil,
         reminderAt: Date? = nil, todo: PlannerTodoDetails? = nil, now: Date = .now
     ) -> UUID? {
-        guard storageIssue == nil else { return nil }
+        guard canEdit else { return nil }
         if let end = scheduledEndAt {
             guard let start = scheduledAt, end > start else { return nil }
         }
@@ -319,25 +304,25 @@ struct ReminderReopenFailure: Identifiable {
             manualOrder?.append(item.id)
             savedID = item.id
         }
-        persist()
-        return storageIssue == nil ? savedID : nil
+        persist(agendaChanged: true)
+        return savedID
     }
     @discardableResult
     func toggleItem(_ id: UUID, expectedCompleted: Bool? = nil, now: Date = .now) -> PlannerItem? {
-        guard storageIssue == nil, let index = allItems.firstIndex(where: { $0.id == id }),
+        guard canEdit, let index = allItems.firstIndex(where: { $0.id == id }),
               expectedCompleted == nil || allItems[index].isCompleted == expectedCompleted else { return nil }
         invalidateReminderResult(id)
         allItems[index].isCompleted.toggle()
         allItems[index].completedAt = allItems[index].isCompleted ? now : nil
-        persist()
-        return storageIssue == nil ? allItems[index] : nil
+        persist(agendaChanged: true)
+        return allItems[index]
     }
     func deleteItem(_ id: UUID) {
-        guard storageIssue == nil else { return }
+        guard canEdit, allItems.contains(where: { $0.id == id }) else { return }
         invalidateReminderResult(id)
         allItems.removeAll { $0.id == id }
         removeManualItem(id)
-        persist()
+        persist(agendaChanged: true)
     }
     private func invalidateReminderResult(_ id: UUID) {
         reminderAttempts[id] = nil
@@ -393,7 +378,7 @@ struct ReminderReopenFailure: Identifiable {
 
     @discardableResult
     func createTag(_ name: String) -> Bool {
-        guard storageIssue == nil else { return false }
+        guard canEdit else { return false }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return false }
         if let index = tags.firstIndex(where: { $0.name.caseInsensitiveCompare(clean) == .orderedSame }) {
@@ -405,43 +390,43 @@ struct ReminderReopenFailure: Identifiable {
             selectedTagID = tag.id
         }
         persist()
-        return storageIssue == nil
+        return true
     }
 
     @discardableResult
     func renameTag(_ id: UUID, name: String) -> Bool {
-        guard storageIssue == nil, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return false }
+        guard canEdit, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return false }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, !tags.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(clean) == .orderedSame }) else { return false }
         tags[index].name = clean
         persist()
-        return storageIssue == nil
+        return true
     }
 
     func archiveTag(_ id: UUID) {
-        guard storageIssue == nil, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return }
+        guard canEdit, let index = tags.firstIndex(where: { $0.id == id && !$0.archived }) else { return }
         tags[index].archived = true
         if selectedTagID == id { selectedTagID = nil }
         persist()
     }
 
     func selectTag(_ id: UUID?) {
-        guard storageIssue == nil, id == nil || activeTags.contains(where: { $0.id == id }) else { return }
+        guard canEdit, id == nil || activeTags.contains(where: { $0.id == id }) else { return }
         selectedTagID = id
         persist()
     }
 
     @discardableResult
     func addManualFocus(minutes: Int, daysBack: Int, now: Date = .now) -> Bool {
-        guard storageIssue == nil, (1...9999).contains(minutes), (0...2).contains(daysBack),
+        guard canEdit, (1...9999).contains(minutes), (0...2).contains(daysBack),
               let date = CampusClock.calendar.date(byAdding: .day, value: -daysBack, to: now) else { return false }
         records.append(FocusRecord(finishedAt: date, minutes: minutes, tagName: selectedTagName))
         persist()
-        return storageIssue == nil
+        return true
     }
 
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
-        guard storageIssue == nil, timer == nil, (1...180).contains(minutes) else { return }
+        guard canEdit, timer == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil
         setFocusTimer(FocusTimer(phase: phase, minutes: minutes,
                                  deadline: now.addingTimeInterval(Double(minutes * 60)),
@@ -453,20 +438,20 @@ struct ReminderReopenFailure: Identifiable {
     }
     func pause(now: Date = .now) {
         reconcile(now: now)
-        guard storageIssue == nil, var current = timer, let deadline = current.deadline else { return }
+        guard canEdit, var current = timer, let deadline = current.deadline else { return }
         current.pausedSeconds = max(0, deadline.timeIntervalSince(now))
         current.deadline = nil
         setFocusTimer(current)
     }
     func resume(now: Date = .now) {
-        guard storageIssue == nil, var current = timer, let seconds = current.pausedSeconds else { return }
+        guard canEdit, var current = timer, let seconds = current.pausedSeconds else { return }
         current.deadline = now.addingTimeInterval(seconds)
         current.pausedSeconds = nil
         setFocusTimer(current, requestPermission: true)
     }
     func extendFocus(now: Date = .now) {
         reconcile(now: now)
-        guard storageIssue == nil, var current = timer, current.minutes <= Int.max / 60 - 5 else { return }
+        guard canEdit, var current = timer, current.minutes <= Int.max / 60 - 5 else { return }
         current.minutes += 5
         if let deadline = current.deadline { current.deadline = deadline.addingTimeInterval(300) }
         if let paused = current.pausedSeconds { current.pausedSeconds = paused + 300 }
@@ -480,7 +465,7 @@ struct ReminderReopenFailure: Identifiable {
 
     func stopFocus(now: Date = .now) {
         reconcile(now: now)
-        guard storageIssue == nil, let current = timer else { return }
+        guard canEdit, let current = timer else { return }
         recordInterruptedFocus(current, now: now)
         completedPhase = nil
         setFocusTimer(nil)
@@ -488,7 +473,7 @@ struct ReminderReopenFailure: Identifiable {
 
     func skipFocus(workMinutes: Int, restMinutes: Int, now: Date = .now) {
         reconcile(now: now)
-        guard storageIssue == nil, let current = timer else { return }
+        guard canEdit, let current = timer else { return }
         let next: FocusPhase = current.phase == .work ? .rest : .work
         let minutes = next == .work ? workMinutes : restMinutes
         guard (1...180).contains(minutes) else { return }
@@ -508,39 +493,167 @@ struct ReminderReopenFailure: Identifiable {
 
     func cancel(now: Date = .now) {
         reconcile(now: now)
-        guard storageIssue == nil, timer != nil else { return }
+        guard canEdit, timer != nil else { return }
         setFocusTimer(nil)
     }
     func reconcile(now: Date = .now) {
-        guard storageIssue == nil, let current = timer, let deadline = current.deadline, deadline <= now else { return }
+        guard canEdit, let current = timer, let deadline = current.deadline, deadline <= now else { return }
         if current.phase == .work {
             records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes, tagName: current.tagName))
         }
         completedPhase = current.phase
+        nextFocusPhase = current.phase == .work ? .rest : .work
         setFocusTimer(nil)
-        if storageIssue == nil {
-            defaults.set((current.phase == .work ? FocusPhase.rest : .work).rawValue, forKey: "focus.nextPhase")
-        }
     }
     private func setFocusTimer(_ value: FocusTimer?, requestPermission: Bool = false) {
         timer = value
+        pendingFocusNotification = (value, requestPermission)
         persist()
-        focusNotifications?.synchronize(storageIssue == nil ? value : nil, requestPermission: requestPermission)
     }
 
-    private func persist() {
-        guard storageIssue == nil else { return }
-        do {
-            let data = try JSONEncoder().encode(PlannerSnapshot(items: allItems, records: records, timer: timer, tags: tags, selectedTagID: selectedTagID, todoSortMode: todoSortMode, manualOrder: manualOrder))
-            if let storageURL {
-                try Self.writeProtectedSnapshot(data, to: storageURL)
-            } else {
-                defaults.set(data, forKey: key)
-            }
-        } catch {
-            storageIssue = "本机数据无法保存，请重新打开应用后重试。"
-        }
+    private func persist(agendaChanged: Bool = false) {
+        pendingSave = PlannerSnapshot(items: allItems, records: records, timer: timer, tags: tags,
+                                      selectedTagID: selectedTagID, todoSortMode: todoSortMode, manualOrder: manualOrder)
         revision &+= 1
+        if agendaChanged {
+            agendaRevision &+= 1
+            hasPendingAgendaChanges = true
+        }
+        startSaving()
+    }
+
+    func retrySave() {
+        guard canRetrySave else { return }
+        startSaving()
+    }
+
+    @discardableResult
+    func waitForPendingWrites() async -> Bool {
+        while let saveTask { await saveTask.value }
+        return canEdit && pendingSave == nil
+    }
+
+    private func startSaving() {
+        guard saveTask == nil else { return }
+        canRetrySave = false
+        isSaving = true
+        saveTask = Task {
+            // A newer complete snapshot covers every accepted edit in the in-flight snapshot.
+            while let snapshot = pendingSave {
+                pendingSave = nil
+                let phase = nextFocusPhase
+                let notification = pendingFocusNotification
+                nextFocusPhase = nil
+                pendingFocusNotification = nil
+                if await storage.save(snapshot, nextFocusPhase: phase) {
+                    storageIssue = nil
+                    if let notification {
+                        focusNotifications?.synchronize(notification.timer, requestPermission: notification.requestPermission)
+                    }
+                    continue
+                }
+                nextFocusPhase = nextFocusPhase ?? phase
+                pendingFocusNotification = pendingFocusNotification ?? notification
+                if pendingSave == nil {
+                    pendingSave = snapshot
+                    storageIssue = "本机数据未保存，请重试保存。"
+                    canRetrySave = true
+                    break
+                }
+            }
+            if pendingSave == nil { hasPendingAgendaChanges = false }
+            isSaving = false
+            saveTask = nil
+        }
+    }
+}
+
+// UserDefaults is thread-safe and the remaining storage configuration is immutable.
+private final class PlannerStorage: @unchecked Sendable {
+    private static let queue = DispatchQueue(label: "com.upcpocket.planner-storage", qos: .userInitiated)
+    private let defaults: UserDefaults
+    private let key: String
+    private let overrideURL: URL?
+    private let usesAppSupport: Bool
+
+    init(defaults: UserDefaults, key: String, storageURL: URL?) {
+        self.defaults = defaults
+        self.key = key
+        overrideURL = storageURL
+        usesAppSupport = defaults === UserDefaults.standard
+    }
+
+    private func fileURL() throws -> URL? {
+        if let overrideURL { return overrideURL }
+        guard usesAppSupport else { return nil }
+        return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                           appropriateFor: nil, create: true)
+            .appendingPathComponent("UPCPocketPlanner", isDirectory: true)
+            .appendingPathComponent("local-planner-v1.json", isDirectory: false)
+    }
+
+    func restore() async -> (PlannerSnapshot, String?) {
+        await withCheckedContinuation { continuation in
+            Self.queue.async { continuation.resume(returning: self.readSnapshot()) }
+        }
+    }
+
+    private func readSnapshot() -> (PlannerSnapshot, String?) {
+        let url: URL?
+        do {
+            url = try fileURL()
+        } catch {
+            return (PlannerSnapshot(), "本机数据无法读取，暂时不能修改。")
+        }
+        if let url {
+            do {
+                let data = try Data(contentsOf: url)
+                let snapshot = try JSONDecoder().decode(PlannerSnapshot.self, from: data)
+                Self.excludeFromBackup(url.deletingLastPathComponent())
+                Self.protectFileAndExcludeFromBackup(url)
+                defaults.removeObject(forKey: key)
+                return (snapshot, nil)
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                // A missing file can be migrated. Unreadable or corrupt files must survive.
+            } catch {
+                return (PlannerSnapshot(), "本机数据无法读取，暂时不能修改。")
+            }
+        }
+        guard let legacy = defaults.object(forKey: key) else { return (PlannerSnapshot(), nil) }
+        guard let data = legacy as? Data,
+              let snapshot = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) else {
+            return (PlannerSnapshot(), "本机数据无法读取，暂时不能修改。")
+        }
+        if let url {
+            do {
+                try Self.writeProtectedSnapshot(data, to: url)
+                defaults.removeObject(forKey: key)
+            } catch {
+                return (snapshot, "本机数据无法迁移，请重新打开应用后重试。")
+            }
+        }
+        return (snapshot, nil)
+    }
+
+    func save(_ snapshot: PlannerSnapshot, nextFocusPhase: FocusPhase?) async -> Bool {
+        await withCheckedContinuation { continuation in
+            Self.queue.async {
+                do {
+                    let data = try JSONEncoder().encode(snapshot)
+                    if let url = try self.fileURL() {
+                        try Self.writeProtectedSnapshot(data, to: url)
+                    } else {
+                        self.defaults.set(data, forKey: self.key)
+                    }
+                    if let nextFocusPhase {
+                        self.defaults.set(nextFocusPhase.rawValue, forKey: "focus.nextPhase")
+                    }
+                    continuation.resume(returning: true)
+                } catch {
+                    continuation.resume(returning: false)
+                }
+            }
+        }
     }
 
     private static func writeProtectedSnapshot(_ data: Data, to fileURL: URL) throws {

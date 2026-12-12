@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UPCPocketKit
 
 @main
@@ -183,6 +184,7 @@ struct CampusRootView: View {
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
     @State private var agendaCache = HomeView.AgendaCache()
+    @State private var pendingTodoURL: URL?
     @State private var widgetTodoModal: WidgetTodoModal?
 
     var body: some View {
@@ -229,6 +231,9 @@ struct CampusRootView: View {
         .tint(appearance.resolvedAccentColor)
         .onChange(of: schoolAccount.revision) { _, _ in agendaCache = HomeView.AgendaCache() }
         .onOpenURL(perform: handleDeepLink)
+        .onChange(of: planner.isRestoring) { _, restoring in
+            if !restoring, let url = pendingTodoURL { handleDeepLink(url) }
+        }
         .sheet(item: $widgetTodoModal) { modal in
             switch modal {
             case .list(let day):
@@ -246,7 +251,11 @@ struct CampusRootView: View {
         NavigationStack(path: $path) {
             ZStack {
                 PocketBackdrop()
-                screen(destination)
+                if planner.isRestoring && (destination == .focus || destination == .timetable) {
+                    ProgressView("正在读取日程")
+                } else {
+                    screen(destination)
+                }
             }
             // Keep tab replacement outside the bottom bar's animation.
             .animation(nil, value: destination)
@@ -372,6 +381,11 @@ struct CampusRootView: View {
 
     private func handleDeepLink(_ url: URL) {
         guard let link = CampusDeepLink.parse(url) else { return }
+        pendingTodoURL = nil
+        if case .todo = link, planner.isRestoring {
+            pendingTodoURL = url
+            return
+        }
         switch link {
         case .timetable(let day):
             widgetTodoModal = nil
@@ -535,7 +549,7 @@ private struct RootBackgroundCoordinator: View {
     private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
 
     private var widgetSyncTrigger: String {
-        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.isRestoring)|\(planner.hasPendingAgendaChanges)|\(planner.agendaRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
     private var cardWidgetSyncTrigger: String {
@@ -551,7 +565,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var todoWidgetSyncTrigger: String {
-        "\(planner.revision)|\(planner.storageIssue != nil)"
+        "\(planner.isRestoring)|\(planner.hasPendingAgendaChanges)|\(planner.agendaRevision)|\(planner.storageIssue != nil)"
     }
 
     private var canRefreshHomeAccounts: Bool {
@@ -588,7 +602,9 @@ private struct RootBackgroundCoordinator: View {
             .task(id: firstFramePresented, priority: .utility) {
                 guard firstFramePresented else { return }
                 restoreAccountDetails()
-                if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+                await planner.waitUntilRestored()
+                guard !Task.isCancelled else { return }
+                if planner.canEdit && !planner.hasPendingAgendaChanges { TaskReminders.refresh(items: planner.allItems) }
                 await diagnostics.restore()
             }
             .task(id: scenePhase) {
@@ -636,6 +652,7 @@ private struct RootBackgroundCoordinator: View {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active || phase == .background else { return }
                 if phase == .background {
+                    if planner.isSaving { PlannerBackgroundSave.finishWrites(for: planner) }
                     guard firstFramePresented else { return }
                     syncCardWidget()
                     syncPowerWidget()
@@ -645,9 +662,9 @@ private struct RootBackgroundCoordinator: View {
                 }
                 schoolAccount.restore()
                 restoreAccountDetails()
-                planner.reconcile()
-                if firstFramePresented {
-                    if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+                if !planner.isRestoring { planner.reconcile() }
+                if firstFramePresented && !planner.isRestoring {
+                    if planner.canEdit && !planner.hasPendingAgendaChanges { TaskReminders.refresh(items: planner.allItems) }
                     syncTodoWidget()
                 }
                 Task {
@@ -685,5 +702,27 @@ private struct RootBackgroundCoordinator: View {
 
     private func syncTodoWidget() {
         todoWidgetBridge.sync(planner: planner)
+    }
+}
+
+@MainActor
+private final class PlannerBackgroundSave {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    static func finishWrites(for planner: LocalPlanner) {
+        let save = PlannerBackgroundSave()
+        save.identifier = UIApplication.shared.beginBackgroundTask(withName: "Save planner") {
+            Task { @MainActor in save.end() }
+        }
+        Task {
+            await planner.waitForPendingWrites()
+            save.end()
+        }
+    }
+
+    private func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
     }
 }

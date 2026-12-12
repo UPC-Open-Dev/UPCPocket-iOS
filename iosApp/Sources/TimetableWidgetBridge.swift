@@ -42,7 +42,7 @@ final class TimetableWidgetBridge {
         now: Date = .now,
         force: Bool = false
     ) async -> WidgetSnapshotWriteResult {
-        if showImported && !imported.hasRestored {
+        if planner.isRestoring || planner.hasPendingAgendaChanges || (showImported && !imported.hasRestored) {
             syncGeneration &+= 1
             return .deferred
         }
@@ -69,7 +69,7 @@ final class TimetableWidgetBridge {
             timetableSession: timetable.session,
             timetableCacheRevision: timetable.cacheRevision,
             importedRevision: imported.revision,
-            plannerRevision: planner.revision,
+            plannerRevision: planner.agendaRevision,
             showImported: showImported,
             palette: palette
         )
@@ -284,7 +284,7 @@ final class TimetableWidgetBridge {
             timetable.session == snapshot.timetableSession &&
             timetable.cacheRevision == snapshot.timetableCacheRevision &&
             imported.revision == snapshot.importedRevision &&
-            planner.revision == snapshot.plannerRevision &&
+            planner.agendaRevision == snapshot.plannerRevision &&
             showImported == snapshot.showImported &&
             palette == snapshot.palette &&
             (!cleanupPending || showImported)

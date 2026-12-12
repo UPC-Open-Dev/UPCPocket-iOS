@@ -279,6 +279,7 @@ final class TodoWidgetBridge {
 
     @discardableResult
     func sync(planner: LocalPlanner, now: Date = .now, force: Bool = false) -> WidgetSnapshotWriteResult {
+        guard !planner.isRestoring, !planner.hasPendingAgendaChanges else { return .deferred }
         let payload = buildPayload(planner: planner, now: now)
         return CompanionWidgetPublishHelper.publish(
             payload,
