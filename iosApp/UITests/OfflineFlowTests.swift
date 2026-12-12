@@ -384,7 +384,14 @@ final class OfflineFlowTests: XCTestCase {
         let edit = app.buttons["编辑\(title)"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
         edit.tap()
-        typeTitle(" Edited", in: app)
+        let field = app.textFields["标题"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, title)
+        field.tap()
+        let erase = String(repeating: XCUIKeyboardKey.delete.rawValue, count: title.count)
+        field.typeText(erase + editedTitle)
+        XCTAssertEqual(field.value as? String, editedTitle)
+        app.navigationBars.buttons["保存"].tap()
 
         let markComplete = app.buttons["标记完成\(editedTitle)"]
         XCTAssertTrue(markComplete.waitForExistence(timeout: 10))
