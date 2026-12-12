@@ -17,6 +17,7 @@ final class HomeAgendaCache {
 }
 
 struct HomeView: View {
+    @Environment(\.isTabActive) private var isTabActive
     @Environment(\.appearance) private var appearance
     @Environment(SchoolAccountModel.self) private var schoolAccount
     @Environment(\.homePreferences) private var homePreferences
@@ -58,7 +59,7 @@ struct HomeView: View {
         let visibleModules = homePreferences.visibleModules
         GeometryReader { geometry in
             let topInset = geometry.safeAreaInsets.top
-            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0, showsBackdrop: false) {
+            PageScroll(maxWidth: .infinity, horizontalPadding: 0, verticalPadding: 0, isRootTab: true) {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     hero(period: clock.period, today: day, topInset: topInset)
                     if visibleModules.isEmpty {
@@ -83,8 +84,8 @@ struct HomeView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .task(id: day) {
-            await timetable.loadToday(on: day)
+        .task(id: isTabActive ? day : nil) {
+            if isTabActive { await timetable.loadToday(on: day) }
         }
         .onChange(of: day, initial: true) { _, newDay in
             let previous = agendaCache.previousToday
@@ -95,8 +96,8 @@ struct HomeView: View {
             }
             if previous != newDay { courseDetail = nil }
         }
-        .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
-            if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
+        .task(id: isTabActive ? "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)" : nil) {
+            if isTabActive && !useImported { await timetable.loadHome(on: selectedDay ?? day) }
         }
         .onChange(of: selectedDay) { _, _ in courseDetail = nil }
         .onChange(of: showImported) { _, _ in courseDetail = nil }

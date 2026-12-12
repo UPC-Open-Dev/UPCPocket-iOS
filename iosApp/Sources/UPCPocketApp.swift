@@ -176,7 +176,8 @@ struct CampusRootView: View {
 
     @State private var homeAgendaCache = HomeAgendaCache()
     @AppStorage("timetable.showImported") private var showImported = false
-    @State private var destination: CampusDestination = .home
+    @State private var tabs = CampusRootTabs()
+    private var destination: CampusDestination { tabs.selection }
     @State private var clock = CampusDisplayClock()
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
@@ -273,9 +274,9 @@ struct CampusRootView: View {
         NavigationStack(path: $path) {
             ZStack {
                 PocketBackdrop()
-                screen(destination)
+                CampusTabPages(tabs: tabs, atRoot: path.isEmpty, screen: screen)
             }
-            // Keep tab replacement outside the bottom bar's animation.
+            // Keep tab visibility outside the bottom bar's animation.
             .animation(nil, value: destination)
             .navigationTitle(destination.navigationTitle)
             .toolbar(.hidden, for: .navigationBar)
@@ -373,7 +374,7 @@ struct CampusRootView: View {
         guard destination != item else { return }
         if item != .timetable { clearPendingWeek() }
         path = []
-        destination = item
+        tabs.select(item)
     }
 
     private func syncWidgetSnapshots() async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult] {
@@ -413,15 +414,15 @@ struct CampusRootView: View {
             showTimetable(on: day)
         case .account:
             widgetTodoModal = nil
-            destination = .home
+            tabs.select(.home)
             path = [.schoolAccount]
         case .cardBalance:
             widgetTodoModal = nil
-            destination = .home
+            tabs.select(.home)
             path = [.cardBalance]
         case .power:
             widgetTodoModal = nil
-            destination = .home
+            tabs.select(.home)
             path = [.power(powerWidgetCampus)]
         case .todo(let action):
             let today = CampusClock.day(.now)

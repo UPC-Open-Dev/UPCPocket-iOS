@@ -145,7 +145,10 @@ struct ServicesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.isTabActive) private var isTabActive
+    @Environment(\.isTabSelected) private var isTabSelected
     @FocusState private var searchFocused: Bool
+    @State private var headerHeight: CGFloat = 0
     let directory: ServiceDirectory
     let open: (CampusService) -> Void
     @Binding var category: ServiceCategory
@@ -153,12 +156,19 @@ struct ServicesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-                .frame(maxWidth: 800)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-            PageScroll(maxWidth: 800, showsBackdrop: false) {
+            // The native search editor can retain focus and accessibility nodes
+            // offscreen. Preserve the viewport even at the end of the list.
+            if isTabSelected {
+                header
+                    .frame(maxWidth: 800)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { headerHeight = $0 }
+            } else {
+                Color.clear.frame(height: headerHeight)
+            }
+            PageScroll(maxWidth: 800, isRootTab: true) {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ServiceFilterLayout(spacing: 8) {
                         ForEach(ServiceCategory.allCases) { item in
@@ -181,6 +191,9 @@ struct ServicesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
+        }
+        .onChange(of: isTabActive) { _, active in
+            if !active { searchFocused = false }
         }
     }
 
