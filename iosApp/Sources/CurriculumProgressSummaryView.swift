@@ -12,6 +12,9 @@ struct CurriculumProgressSummaryView: View {
 
     @State private var loadedCatalog: CurriculumCatalog?
     @State private var catalogLoadFailed = false
+    @State private var entry: CurriculumCatalog.Entry?
+    @State private var entryTargetKey: String?
+    @State private var entryFailed = false
     @State private var detail: CurriculumCatalog.Detail?
     @State private var names: CurriculumCatalog.CourseNames?
     @State private var electives: CurriculumCatalog.Electives?
@@ -85,9 +88,8 @@ struct CurriculumProgressSummaryView: View {
                     .fixedSize(horizontal: !vertical, vertical: false)
                     .pocketSecondaryButton()
             }
-            if let target = targetStore.target {
-                if let activeCatalog,
-                   let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId) {
+            if targetStore.target != nil {
+                if let activeCatalog, let entry, entryTargetKey == targetKey {
                     NavigationLink {
                         CurriculumMajorView(
                             catalog: activeCatalog,
@@ -112,8 +114,8 @@ struct CurriculumProgressSummaryView: View {
 
     @ViewBuilder
     private func targetBody(_ target: CurriculumTarget) -> some View {
-        if let activeCatalog {
-            if let entry = activeCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId) {
+        if activeCatalog != nil {
+            if let entry, entryTargetKey == targetKey {
                 let directionName = target.directionCode.flatMap { code in
                     detail?.directions.first { $0.code == code }?.name ?? code
                 }
@@ -148,9 +150,14 @@ struct CurriculumProgressSummaryView: View {
                         .font(.footnote)
                 }
             } else {
-                Text("培养方案读取失败，未找到已选目标（可能随方案调整），请重新选择。")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                if entryTargetKey != targetKey {
+                    ProgressView("正在读取目标方案")
+                        .font(.footnote)
+                } else {
+                    Text(entryFailed ? "培养方案资料读取失败。" : "未找到已选目标，请重新选择。")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
         } else if catalogLoadFailed {
             Text("随包培养方案目录读取失败，无法计算进度。")
@@ -258,13 +265,14 @@ struct CurriculumProgressSummaryView: View {
     @MainActor
     private func loadTargetDetail() async {
         detailFailed = false
-        guard let target = targetStore.target else {
-            detail = nil
-            names = nil
-            electives = nil
-            resolvedTargetKey = nil
-            return
-        }
+        entry = nil
+        entryTargetKey = nil
+        entryFailed = false
+        detail = nil
+        names = nil
+        electives = nil
+        resolvedTargetKey = nil
+        guard let target = targetStore.target else { return }
         let currentCatalog: CurriculumCatalog
         if let active = activeCatalog {
             currentCatalog = active
@@ -280,15 +288,23 @@ struct CurriculumProgressSummaryView: View {
                 return
             }
         }
-        guard let entry = currentCatalog.resolveMajor(cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId),
-              entry.major.detailRef != nil,
-              entry.major.detailStatus != "summary_only" else {
-            detail = nil
-            names = nil
-            electives = nil
-            resolvedTargetKey = targetKey
+        let resolvedEntry: CurriculumCatalog.Entry?
+        do {
+            resolvedEntry = try await currentCatalog.resolveMajorAsync(
+                cohort: target.cohort, collegeId: target.collegeId, majorId: target.majorId
+            )
+        } catch {
+            guard !Task.isCancelled, targetStore.target == target else { return }
+            entryFailed = true
+            entryTargetKey = targetKey
             return
         }
+        guard !Task.isCancelled, targetStore.target == target else { return }
+        entry = resolvedEntry
+        entryTargetKey = targetKey
+        guard let entry = resolvedEntry,
+              entry.major.detailRef != nil,
+              entry.major.detailStatus != "summary_only" else { return }
         do {
             if let pair = try await currentCatalog.detailAsync(for: entry.major) {
                 let loadedElectives = try? await currentCatalog.electivesAsync(for: target.cohort)

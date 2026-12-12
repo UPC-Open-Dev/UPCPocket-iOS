@@ -11,6 +11,15 @@ struct CurriculumView: View {
     @State private var college = ""
     @State private var query = ""
 
+    private struct Search: Equatable {
+        let query: String
+        let cohort: String?
+        let college: String?
+    }
+
+    @State private var completedSearch: Search?
+    @State private var matches: [CurriculumCatalog.Entry]?
+
     @MainActor
     init(
         grades: GradesModel? = nil,
@@ -40,12 +49,34 @@ struct CurriculumView: View {
                         }
                     }
                     let selected = catalog.index.cohorts.first { $0.id == cohort }
-                    let results = catalog.search(query, cohort: selected?.id, college: college.isEmpty ? nil : college)
+                    let search = Search(
+                        query: query, cohort: selected?.id,
+                        college: selected?.colleges.contains(where: { $0.id == college }) == true ? college : nil
+                    )
+                    let results = completedSearch == search ? matches : nil
                     filters(catalog, selected: selected)
-                    if results.isEmpty {
+                        .task(id: search) {
+                            do {
+                                let entries = try await catalog.searchAsync(
+                                    search.query, cohort: search.cohort, college: search.college
+                                )
+                                guard !Task.isCancelled else { return }
+                                matches = entries
+                                completedSearch = search
+                            } catch {
+                                guard !Task.isCancelled else { return }
+                                matches = nil
+                                completedSearch = search
+                            }
+                        }
+                    if completedSearch != search {
+                        BusyPanel(title: "读取专业列表")
+                    } else if results == nil {
+                        StatePanel(title: "专业列表无法读取", detail: "随应用提供的离线资料不可用。", icon: "exclamationmark.circle")
+                    } else if results?.isEmpty == true {
                         StatePanel(title: "没有匹配的专业", detail: "试试专业名称、代码，或切换年级和学院。", icon: "magnifyingglass")
                     }
-                    ForEach(results) { entry in
+                    ForEach(results ?? []) { entry in
                         NavigationLink {
                             CurriculumMajorView(
                                 catalog: catalog,
@@ -100,12 +131,14 @@ struct CurriculumView: View {
                     .textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Picker("年级", selection: $cohort) {
+                Picker("年级", selection: Binding(get: { cohort }, set: { newCohort in
+                    college = ""
+                    cohort = newCohort
+                })) {
                     Text("全部年级").tag("")
                     ForEach(catalog.index.cohorts) { Text($0.label).tag($0.id) }
                 }
                 .accessibilityIdentifier("curriculum.cohort")
-                .onChange(of: cohort) { _, _ in college = "" }
                 if let selected {
                     Picker("学院", selection: $college) {
                         Text("全部学院").tag("")

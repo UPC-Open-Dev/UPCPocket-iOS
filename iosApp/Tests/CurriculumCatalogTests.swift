@@ -6,7 +6,7 @@ final class CurriculumCatalogTests: XCTestCase {
         let catalog = try CurriculumCatalog.load()
         XCTAssertEqual(Set(catalog.index.cohorts.map(\.id)), ["2023", "2024", "2025", "2026"])
         for (cohort, count, electiveCount) in [("2023", 69, 310), ("2024", 81, 316), ("2025", 80, 318), ("2026", 86, 297)] {
-            let entries = catalog.entries.filter { $0.cohort == cohort }
+            let entries = try catalog.search("", cohort: cohort)
             XCTAssertEqual(entries.count, count)
             XCTAssertEqual(catalog.index.cohorts.first { $0.id == cohort }?.colleges.count, 14)
             let electives = try XCTUnwrap(catalog.electives(for: cohort))
@@ -16,11 +16,11 @@ final class CurriculumCatalogTests: XCTestCase {
                 XCTAssertEqual(detail.majorId, entry.major.id)
             }
         }
-        XCTAssertEqual(catalog.entries.count, 316)
+        XCTAssertEqual(try catalog.search("").count, 316)
         let resourceRoot = try XCTUnwrap(Bundle.main.url(forResource: "CurriculumResources", withExtension: nil))
         let files = try XCTUnwrap(FileManager.default.enumerator(at: resourceRoot, includingPropertiesForKeys: nil))
         XCTAssertEqual(files.compactMap { $0 as? URL }.filter { $0.pathExtension == "lzma" }.count, 118)
-        XCTAssertFalse(catalog.search("计算机科学与技术", cohort: "2024", college: "computer").isEmpty)
+        XCTAssertFalse(try catalog.search("计算机科学与技术", cohort: "2024", college: "computer").isEmpty)
         let newCohort = try XCTUnwrap(catalog.index.cohorts.first { $0.id == "2026" })
         XCTAssertTrue(Set(["mse", "ocean", "sci", "sem"]).isSubset(of: Set(newCohort.colleges.map(\.id))))
         let link = try XCTUnwrap(newCohort.externalLinks?.first { $0.collegeId == "huicui" })
@@ -33,7 +33,7 @@ final class CurriculumCatalogTests: XCTestCase {
         XCTAssertFalse(detail.courseGroups.flatMap(\.courses).isEmpty)
         XCTAssertFalse(names.courses.isEmpty)
         XCTAssertFalse(try XCTUnwrap(catalog.electives(for: "2026")).modules.isEmpty)
-        XCTAssertTrue(catalog.search("不存在的专业", cohort: "2025").isEmpty)
+        XCTAssertTrue(try catalog.search("不存在的专业", cohort: "2025").isEmpty)
     }
 
     func test2023VerifiedCreditsFromOfficial754PagePlan() throws {
@@ -87,7 +87,7 @@ final class CurriculumCatalogTests: XCTestCase {
 
     func testCourseSemesterDescription() throws {
         let catalog = try CurriculumCatalog.load()
-        let entry = try XCTUnwrap(catalog.entries.first { $0.major.id == "2024-auto-f1dd9cc8" })
+        let entry = try XCTUnwrap(catalog.search("").first { $0.major.id == "2024-auto-f1dd9cc8" })
         let (detail, names) = try XCTUnwrap(catalog.detail(for: entry.major))
         let course = try XCTUnwrap(detail.courseGroups.flatMap(\.courses).first { $0.courseCode == "MRX410111031" })
         XCTAssertEqual(names.courses["MRX410111031"]?.first, "中国近现代史纲要")
@@ -136,13 +136,35 @@ final class CurriculumCatalogTests: XCTestCase {
         guard case .curriculum = service.route else { return XCTFail("培养方案应打开原生页面") }
     }
 
+    func testFilteredSearchAndSavedTargetOnlyReadSelectedShard() async throws {
+        let bundled = try CurriculumCatalog.load()
+        let cohort = try XCTUnwrap(bundled.index.cohorts.first { $0.id == "2024" })
+        let college = try XCTUnwrap(cohort.colleges.first { $0.id == "computer" })
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let shard = root.appendingPathComponent(college.shardFile)
+        try FileManager.default.createDirectory(at: shard.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try BundledJSONLoader.data(at: bundled.root.appendingPathComponent("index.json"))
+            .write(to: root.appendingPathComponent("index.json"))
+        try BundledJSONLoader.data(at: bundled.root.appendingPathComponent(college.shardFile)).write(to: shard)
+
+        let scoped = try CurriculumCatalog.load(root: root)
+        let entries = try await scoped.searchAsync("计算机科学与技术", cohort: cohort.id, college: college.id)
+        let entry = try XCTUnwrap(entries.first { $0.major.majorName == "计算机科学与技术" })
+        let resolved = try await scoped.resolveMajorAsync(cohort: cohort.id, collegeId: college.id, majorId: entry.id)
+        XCTAssertEqual(resolved, entry)
+        XCTAssertEqual(try bundled.resolveMajor(cohort: cohort.id, collegeId: "old-college-id", majorId: entry.id), entry)
+        XCTAssertThrowsError(try scoped.search(""))
+    }
+
+
     func testAsyncCatalogDetailAndElectivesMatchSynchronousAndUseCache() async throws {
         let syncCatalog = try CurriculumCatalog.load()
         let asyncCatalog = try await CurriculumCatalog.loadAsync()
-        XCTAssertEqual(asyncCatalog.entries.count, syncCatalog.entries.count)
+        XCTAssertEqual(try asyncCatalog.search("").count, try syncCatalog.search("").count)
         XCTAssertEqual(asyncCatalog.index.cohorts.map(\.id), syncCatalog.index.cohorts.map(\.id))
 
-        let entryWithDetail = try XCTUnwrap(syncCatalog.entries.first { $0.major.detailRef != nil })
+        let entryWithDetail = try XCTUnwrap(syncCatalog.search("").first { $0.major.detailRef != nil })
         let syncDetail = try syncCatalog.detail(for: entryWithDetail.major)
         let asyncDetail = try await asyncCatalog.detailAsync(for: entryWithDetail.major)
         XCTAssertEqual(asyncDetail?.0.majorId, syncDetail?.0.majorId)
