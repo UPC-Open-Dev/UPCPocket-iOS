@@ -43,6 +43,103 @@ final class GradesBackgroundTests: XCTestCase {
         XCTAssertEqual(restored.value.terms.first?.error?.name, "NETWORK")
     }
 
+    private func reportForFilters() -> GradesReport {
+        let term = GradesTerm(year: "2025-2026", term: "1")
+        let row = GradesCourse(
+            term: term, ordinal: 0, name: "测量学", scoreText: "90", creditsText: "3",
+            nature: "必修", examType: nil, band: .score90100, pendingReason: nil
+        )
+        return GradesReport(index: GradesIndex(terms: [term], currentTerm: term), terms: [
+            GradesTermResult(term: term, state: .loaded, rows: [row], error: nil, fetchedAtEpochMillis: nil)
+        ])
+    }
+
+    func testLateEmptyFilterCannotReplaceRowsOrSummaryAfterSwitchingBack() async throws {
+        let report = ImmutableGradesReport(value: reportForFilters())
+        func query(_ nature: String) -> GradesPresentationQuery {
+            GradesPresentationQuery(
+                reportID: ObjectIdentifier(report.value), generation: 1, termKey: "", nature: nature,
+                bandKey: "", includedOnly: false, showDetails: true
+            )
+        }
+        let a = query("必修"), b = query("选修")
+        let worker = GradesPresentationWorker.shared
+        let first = await worker.compute(a, report: report, knownNatures: nil)
+        XCTAssertEqual(first.matching(a)?.gradeRows.map(\.name), ["测量学"])
+        XCTAssertEqual(first.matching(a)?.summary.includedCount, 1)
+
+        let pause = GradesPause()
+        let delayed = Task {
+            let result = await worker.compute(b, report: report, knownNatures: first.natures)
+            await pause.hold()
+            return result
+        }
+        await fulfillment(of: [pause.started], timeout: 5)
+        // Keep the controls, but do not render A's metrics or rows for B.
+        XCTAssertTrue(first.query.isSameReport(as: b))
+        XCTAssertNil(first.matching(b))
+        let latest = await worker.compute(a, report: report, knownNatures: first.natures)
+        pause.release()
+        let late = await delayed.value
+        XCTAssertTrue(try XCTUnwrap(late.matching(b)).gradeRows.isEmpty)
+        XCTAssertNil(late.matching(a))
+        XCTAssertEqual(latest.matching(a)?.gradeRows.map(\.name), ["测量学"])
+        XCTAssertEqual(latest.matching(a)?.summary.includedCount, 1)
+    }
+
+    func testClearCacheWhileConvertingSnapshot() async throws {
+        try await checkInterruptedConversion(switchAccount: false)
+    }
+
+    func testSwitchAccountWhileConvertingSnapshot() async throws {
+        try await checkInterruptedConversion(switchAccount: true)
+    }
+
+    private func checkInterruptedConversion(switchAccount: Bool) async throws {
+        let vault = BackgroundTestAccountVault()
+        let credential = SchoolAccountCredential(username: "2207010101", password: "synthetic")
+        vault.record = SchoolAccountRecord(credential: credential, version: "before")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+        let disk = PausedGradesStorage()
+        let pause = GradesPause()
+        let model = GradesModel(snapshotStore: disk, prepareSnapshot: { result, version in
+            if version == "before" { await pause.hold() }
+            return GradesSnapshotRestoreResult(result, accountVersion: version)
+        })
+        model.restore(account: account)
+        let oldTask = try XCTUnwrap(model.restoreRequest?.task)
+        await disk.waitForRead()
+        let report = reportForFilters()
+        disk.resume(.loaded(.from(report: report, accountVersion: "before", savedAtEpochMillis: 101)))
+        await fulfillment(of: [pause.started], timeout: 5)
+        XCTAssertTrue(model.restoringCache)
+        if switchAccount {
+            vault.record = SchoolAccountRecord(credential: credential, version: "after")
+            account.restore()
+            model.restore(account: account)
+            let newTask = try XCTUnwrap(model.restoreRequest?.task)
+            await disk.waitForRead()
+            disk.resume(.loaded(.from(report: report, accountVersion: "after", savedAtEpochMillis: 202)))
+            await newTask.value
+        } else {
+            await model.clearCache()
+        }
+        pause.release()
+        await oldTask.value
+        XCTAssertFalse(model.restoringCache)
+        if switchAccount {
+            XCTAssertNotNil(model.presentedReport)
+            XCTAssertEqual(model.syncedAtEpochMillis, 202)
+            XCTAssertEqual(model.cacheStatus, .ready(savedAtEpochMillis: 202, incomplete: false))
+        } else {
+            XCTAssertTrue(disk.cleared)
+            XCTAssertNil(model.presentedReport)
+            XCTAssertNil(model.syncedAtEpochMillis)
+            XCTAssertEqual(model.cacheStatus, .missing)
+        }
+    }
+
     func testBackgroundGradeRestoreCannotRepublishClearedAccount() async throws {
         let vault = BackgroundTestAccountVault()
         vault.record = SchoolAccountRecord(
@@ -108,4 +205,22 @@ private final class BackgroundTestAccountVault: SchoolAccountVault {
     func read() throws -> SchoolAccountRecord? { record }
     func write(_ record: SchoolAccountRecord) throws { self.record = record }
     func delete() throws { record = nil }
+}
+
+@MainActor
+private final class GradesPause {
+    let started = XCTestExpectation(description: "Grade work suspended")
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func hold() async {
+        await withCheckedContinuation {
+            continuation = $0
+            started.fulfill()
+        }
+    }
+
+    func release() {
+        continuation?.resume()
+        continuation = nil
+    }
 }

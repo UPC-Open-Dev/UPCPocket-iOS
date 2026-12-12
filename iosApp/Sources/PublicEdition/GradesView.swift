@@ -110,8 +110,8 @@ struct GradesView: View {
             let data = await GradesPresentationWorker.shared.compute(
                 query, report: ImmutableGradesReport(value: report), knownNatures: natures
             )
-            guard !Task.isCancelled, query == derivedQuery else { return }
-            derivedCache = data
+            guard !Task.isCancelled, let current = data.matching(derivedQuery) else { return }
+            derivedCache = current
         }
     }
 
@@ -153,8 +153,6 @@ struct GradesView: View {
     @ViewBuilder private func results(_ derived: GradesDerivedData, matching query: GradesPresentationQuery) -> some View {
         let natures = derived.natures ?? []
         let visibleTerms = derived.terms.filter { showEmptyTerms || $0.hasCourses }
-        let resultsAreCurrent = derived.query == query
-        let hasSuccessfulScope = derived.hasSuccessfulScope
         let incomplete = derived.incomplete
         if incomplete || (!model.presentsWebReport && model.hasRetainedTerms) {
             Text(model.presentsWebReport
@@ -202,10 +200,18 @@ struct GradesView: View {
             }
             Toggle("仅看计入统计的课程", isOn: $includedOnly)
         }
-        let summary = derived.summary
-        if !resultsAreCurrent {
+        if let current = derived.matching(query) {
+            currentResults(current, visibleTerms: visibleTerms)
+        } else {
             BusyPanel(title: "正在更新成绩")
-        } else if hasSuccessfulScope {
+        }
+    }
+
+    @ViewBuilder
+    private func currentResults(_ derived: GradesDerivedData, visibleTerms: [GradeTermRow]) -> some View {
+        let summary = derived.summary
+        let hasSuccessfulScope = derived.hasSuccessfulScope
+        if hasSuccessfulScope {
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                 metricCard(number(summary.gpa), title: "总 GPA", detail: "均分 \(number(summary.weightedAverage))")
                 metricCard(String(format: "%.2f", summary.earnedCredits), title: "已获学分", detail: String(format: "修读 %.2f", summary.attemptedCredits))
@@ -214,20 +220,18 @@ struct GradesView: View {
             }
         } else { Text("当前范围没有成功同步的学期，无法计算统计。") .foregroundStyle(.secondary) }
         if showDetails {
-            if resultsAreCurrent {
-                if hasSuccessfulScope && derived.gradeRows.isEmpty { Text("当前范围没有课程记录").foregroundStyle(.secondary) }
-                ForEach(derived.gradeRows) { row in
-                    PocketCard(usesGlass: false) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.name).font(.headline)
-                            Text(row.termAndNature)
-                            Text(row.scoreAndCredits)
-                            if let reason = row.pendingReason { Text("待核：\(reason)").foregroundStyle(.secondary) }
-                        }
+            if hasSuccessfulScope && derived.gradeRows.isEmpty { Text("当前范围没有课程记录").foregroundStyle(.secondary) }
+            ForEach(derived.gradeRows) { row in
+                PocketCard(usesGlass: false) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.name).font(.headline)
+                        Text(row.termAndNature)
+                        Text(row.scoreAndCredits)
+                        if let reason = row.pendingReason { Text("待核：\(reason)").foregroundStyle(.secondary) }
                     }
                 }
             }
-        } else if resultsAreCurrent {
+        } else {
             if hasSuccessfulScope {
                 Text("成绩分布").font(.headline)
                 PocketCard {
@@ -308,7 +312,7 @@ private struct GradesLoginView: View {
     }
 }
 
-private struct GradeRow: Identifiable, Equatable, Sendable {
+struct GradeRow: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let termAndNature: String
@@ -326,7 +330,7 @@ private struct GradeRow: Identifiable, Equatable, Sendable {
     }
 }
 
-private struct GradeTermRow: Identifiable, Equatable, Sendable {
+struct GradeTermRow: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let statusText: String
@@ -348,14 +352,14 @@ private struct GradeTermRow: Identifiable, Equatable, Sendable {
     }
 }
 
-private struct GradesBandSummary: Identifiable, Sendable {
+struct GradesBandSummary: Identifiable, Sendable {
     let id: String
     let label: String
     let includedCount: Int
     let attemptedCredits: Double
 }
 
-private struct GradesSummaryValue: Sendable {
+struct GradesSummaryValue: Sendable {
     let gpa: Double?
     let weightedAverage: Double?
     let earnedCredits: Double
@@ -395,7 +399,7 @@ struct GradesPresentationQuery: Equatable, Sendable {
     }
 }
 
-private struct GradesDerivedData: Sendable {
+struct GradesDerivedData: Sendable {
     static let bands = [("90–100", "SCORE_90_100"), ("80–89", "SCORE_80_89"),
                         ("70–79", "SCORE_70_79"), ("60–69", "SCORE_60_69"),
                         ("60 以下", "SCORE_BELOW_60")]
@@ -408,9 +412,14 @@ private struct GradesDerivedData: Sendable {
     let incomplete: Bool
     let gradeRows: [GradeRow]
     let bandSummaries: [GradesBandSummary]
+
+    // Only report-wide controls may outlive a filter change.
+    func matching(_ current: GradesPresentationQuery) -> Self? {
+        query == current ? self : nil
+    }
 }
 
-private actor GradesPresentationWorker {
+actor GradesPresentationWorker {
     static let shared = GradesPresentationWorker()
 
     func compute(

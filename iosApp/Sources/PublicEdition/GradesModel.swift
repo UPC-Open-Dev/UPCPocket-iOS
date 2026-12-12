@@ -34,6 +34,8 @@ final class GradesModel {
 
     private let service: any GradesService
     private let snapshotStore: (any GradesSnapshotStorage)?
+    typealias PrepareSnapshot = @Sendable (GradesSnapshotLoadResult, String) async -> GradesSnapshotRestoreResult
+    private let prepareSnapshot: PrepareSnapshot
     private let nowMillis: () -> Int64
     private let diagnostics: DiagnosticSettingsModel?
     private var generation = 0
@@ -49,7 +51,9 @@ final class GradesModel {
     private var snapshotAccountVersion: String?
     private var pendingClear = false
     @ObservationIgnored private var clearGeneration = 0
-    @ObservationIgnored private var restoreRequest: (id: UUID, version: String, generation: Int)?
+    @ObservationIgnored private(set) var restoreRequest: (
+        id: UUID, version: String, generation: Int, task: Task<Void, Never>
+    )?
     private(set) var restoringCache = false
     private(set) var attempt: GradesAttempt?
     private var accountReport: GradesReport?
@@ -78,11 +82,15 @@ final class GradesModel {
     init(
         service: (any GradesService)? = nil,
         snapshotStore: (any GradesSnapshotStorage)? = nil,
+        prepareSnapshot: @escaping PrepareSnapshot = { result, version in
+            GradesSnapshotRestoreResult(result, accountVersion: version)
+        },
         nowMillis: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
         diagnostics: DiagnosticSettingsModel? = nil
     ) {
         self.service = service ?? GradesKitService()
         self.snapshotStore = snapshotStore
+        self.prepareSnapshot = prepareSnapshot
         self.nowMillis = nowMillis
         self.diagnostics = diagnostics
     }
@@ -150,14 +158,14 @@ final class GradesModel {
         if let restoreRequest, restoreRequest.version == version, restoreRequest.generation == current { return }
         let requestID = UUID()
         let revision = account.revision
-        restoreRequest = (requestID, version, current)
+        restoreRequest?.task.cancel()
         restoringCache = true
-        Task { [weak self] in
+        let task = Task { [weak self, prepareSnapshot] in
             guard self?.restoreRequest?.id == requestID else { return }
             let result = await store.loadAsync()
             guard self?.restoreRequest?.id == requestID else { return }
             let restored = await Task.detached(priority: .utility) {
-                GradesSnapshotRestoreResult(result, accountVersion: version)
+                await prepareSnapshot(result, version)
             }.value
             guard let self, self.restoreRequest?.id == requestID else { return }
             self.restoreRequest = nil
@@ -167,6 +175,7 @@ final class GradesModel {
                   (try? account.balanceAccount()?.version) == version else { return }
             self.applySnapshot(restored, version: version)
         }
+        restoreRequest = (requestID, version, current, task)
     }
 
     private func applySnapshot(_ result: GradesSnapshotRestoreResult, version: String) {
@@ -383,6 +392,7 @@ final class GradesModel {
     }
 
     func clear() {
+        restoreRequest?.task.cancel()
         restoreRequest = nil
         restoringCache = false
         cancelActiveAttempt()
