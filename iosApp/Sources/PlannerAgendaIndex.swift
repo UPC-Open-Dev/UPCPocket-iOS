@@ -35,10 +35,11 @@ final class PlannerAgendaIndex {
                 continue
             }
             let scheduled = ScheduledItem(item: item, start: start, position: position)
-            if item.scheduledEndAt == nil {
-                singleDay[CampusClock.day(start), default: []].append(scheduled)
-            } else {
+            let startDay = CampusClock.day(start)
+            if let end = item.scheduledEndAt, CampusClock.day(end) != startDay {
                 spans.append(scheduled)
+            } else {
+                singleDay[startDay, default: []].append(scheduled)
             }
             if !item.isCompleted { pendingScheduled.append(scheduled) }
         }
