@@ -8,7 +8,7 @@ struct UPCPocketApp: App {
     @State private var schoolAccount: SchoolAccountModel
     @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
-    @State private var planner = LocalPlanner(focusNotifications: .live)
+    @State private var planner = LocalPlanner(focusNotifications: .live, backgroundFileStorage: true)
     @State private var imported: ImportedTimetableStore
 
     @State private var power: PowerModel
@@ -47,12 +47,12 @@ struct UPCPocketApp: App {
             clearGrades: { try await gradesModel.clearForAccountChange() },
             clearCurriculumTarget: { try targetStore.clearForAccountChange() },
             clearWidgetBridge: {
-                try bridge.clearForAccountChange(
+                try await bridge.clearForAccountChange(
                     showImported: UserDefaults.standard.bool(forKey: "timetable.showImported"),
                     palette: appearanceModel.palette
                 )
             },
-            clearCardBalanceWidget: { try cardBridge.clearForAccountChange() },
+            clearCardBalanceWidget: { try await cardBridge.clearForAccountChange() },
             clearDiagnostics: { try await diagnosticsModel.clearForAccountChange() }
         )
         account.onAccountCleanup = {
@@ -173,6 +173,7 @@ struct CampusRootView: View {
     let powerWidgetBridge: PowerWidgetBridge
     let todoWidgetBridge: TodoWidgetBridge
 
+    @State private var homeAgendaCache = HomeAgendaCache()
     @AppStorage("timetable.showImported") private var showImported = false
     @State private var destination: CampusDestination = .home
     @State private var clock = CampusDisplayClock()
@@ -322,7 +323,8 @@ struct CampusRootView: View {
     private func screen(_ item: CampusDestination) -> some View {
         switch item {
         case .home:
-            HomeView(timetable: timetable, clock: clock, imported: imported, classrooms: classrooms, planner: planner, services: services, power: power,
+            HomeView(timetable: timetable, clock: clock, imported: imported, classrooms: classrooms, planner: planner, agendaCache: homeAgendaCache,
+                     services: services, power: power,
                      cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:),
                      openAcademicCalendar: { path.append(.academicCalendar) }, openSettings: { path.append(.settings) },
                      openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
@@ -347,9 +349,9 @@ struct CampusRootView: View {
 
     private func syncWidgetSnapshots() async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult] {
         let now = Date.now
-        let card = cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount, now: now, force: true)
-        let power = powerWidgetBridge.sync(power: power, campus: powerWidgetCampus, now: now, force: true)
-        let todo = todoWidgetBridge.sync(planner: planner, now: now, force: true)
+        let card = await cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount, now: now, force: true)
+        let power = await powerWidgetBridge.sync(power: power, campus: powerWidgetCampus, now: now, force: true)
+        let todo = await todoWidgetBridge.sync(planner: planner, now: now, force: true)
         let timetable = await syncWidgets(now: now, force: true)
         return [.timetable: timetable, .cardBalance: card, .power: power, .todo: todo]
     }
@@ -533,7 +535,7 @@ private struct RootBackgroundCoordinator: View {
     private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
 
     private var widgetSyncTrigger: String {
-        "\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.revision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.revision)|\(planner.itemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
     private var cardWidgetSyncTrigger: String {
@@ -549,7 +551,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var todoWidgetSyncTrigger: String {
-        "\(planner.revision)|\(planner.storageIssue != nil)"
+        "\(planner.hasRestored)|\(planner.itemsRevision)|\(planner.storageIssue != nil)"
     }
 
     private var canRefreshHomeAccounts: Bool {
@@ -586,8 +588,11 @@ private struct RootBackgroundCoordinator: View {
             .task(id: firstFramePresented, priority: .utility) {
                 guard firstFramePresented else { return }
                 restoreAccountDetails()
-                if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
+                if planner.canEdit { TaskReminders.refresh(items: planner.allItems) }
                 await diagnostics.restore()
+            }
+            .onChange(of: planner.hasRestored) { _, restored in
+                if restored, firstFramePresented, planner.canEdit { TaskReminders.refresh(items: planner.allItems) }
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -616,13 +621,13 @@ private struct RootBackgroundCoordinator: View {
                 if firstFramePresented { _ = await syncWidgets(.now, false) }
             }
             .task(id: firstFramePresented ? cardWidgetSyncTrigger : nil, priority: .utility) {
-                if firstFramePresented { syncCardWidget() }
+                if firstFramePresented { await syncCardWidget() }
             }
             .task(id: firstFramePresented ? powerWidgetSyncTrigger : nil, priority: .utility) {
-                if firstFramePresented { syncPowerWidget() }
+                if firstFramePresented { await syncPowerWidget() }
             }
             .task(id: firstFramePresented ? todoWidgetSyncTrigger : nil, priority: .utility) {
-                if firstFramePresented { syncTodoWidget() }
+                if firstFramePresented { await syncTodoWidget() }
             }
             .task(id: scenePhase == .active ? planner.timer?.deadline : nil) {
                 guard scenePhase == .active, let deadline = planner.timer?.deadline else { return }
@@ -635,20 +640,23 @@ private struct RootBackgroundCoordinator: View {
                 guard phase == .active || phase == .background else { return }
                 if phase == .background {
                     guard firstFramePresented else { return }
-                    syncCardWidget()
-                    syncPowerWidget()
-                    syncTodoWidget()
-                    Task { _ = await syncWidgets(.now, false) }
+                    Task {
+                        _ = await planner.flushPendingWrites()
+                        await syncCardWidget()
+                        await syncPowerWidget()
+                        await syncTodoWidget()
+                        _ = await syncWidgets(.now, false)
+                    }
                     return
                 }
                 schoolAccount.restore()
                 restoreAccountDetails()
                 planner.reconcile()
                 if firstFramePresented {
-                    if planner.storageIssue == nil { TaskReminders.refresh(items: planner.allItems) }
-                    syncTodoWidget()
+                    if planner.canEdit { TaskReminders.refresh(items: planner.allItems) }
                 }
                 Task {
+                    if firstFramePresented { await syncTodoWidget() }
                     if schoolAccount.cleanupRequired {
                         _ = await schoolAccount.recoverPendingCleanup(timetable: timetable)
                         restoreAccountDetails()
@@ -673,15 +681,15 @@ private struct RootBackgroundCoordinator: View {
         curriculumTarget.restore(account: schoolAccount)
     }
 
-    private func syncCardWidget() {
-        cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount)
+    private func syncCardWidget() async {
+        await cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount)
     }
 
-    private func syncPowerWidget() {
-        powerWidgetBridge.sync(power: power, campus: powerWidgetCampus)
+    private func syncPowerWidget() async {
+        await powerWidgetBridge.sync(power: power, campus: powerWidgetCampus)
     }
 
-    private func syncTodoWidget() {
-        todoWidgetBridge.sync(planner: planner)
+    private func syncTodoWidget() async {
+        await todoWidgetBridge.sync(planner: planner)
     }
 }

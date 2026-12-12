@@ -3,7 +3,7 @@ import WidgetKit
 
 final class TimetableWidgetStore {
     static let filename = "timetable-widget-v1.json"
-    private let storage: WidgetSnapshotFileStore<TimetableWidgetPayload>
+    let storage: WidgetSnapshotFileStore<TimetableWidgetPayload>
 
     init(fileURL: URL? = nil) {
         self.storage = WidgetSnapshotFileStore(filename: Self.filename, fileURL: fileURL)

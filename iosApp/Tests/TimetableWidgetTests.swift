@@ -237,13 +237,15 @@ final class TimetableWidgetTests: XCTestCase {
         XCTAssertEqual(savedImported.days.first { $0.day == "2026-09-01" }?.courses.first?.name, "导入物理")
 
         // An imported snapshot remains available while that source is selected.
-        XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, palette: .classic, now: now))
+        let preservedImported = try await bridge.clearForAccountChange(showImported: true, palette: .classic, now: now)
+        XCTAssertTrue(preservedImported)
         XCTAssertEqual(reloadCount, 2)
         XCTAssertEqual(store.load(), savedImported)
 
         // The preference can change before the App Group snapshot is replaced.
         XCTAssertTrue(store.save(savedCampus))
-        XCTAssertTrue(try bridge.clearForAccountChange(showImported: true, palette: .classic, now: now))
+        let clearedCampus = try await bridge.clearForAccountChange(showImported: true, palette: .classic, now: now)
+        XCTAssertTrue(clearedCampus)
         XCTAssertEqual(reloadCount, 3)
         XCTAssertEqual(store.load()?.status, .noAccount)
         XCTAssertEqual(store.load()?.days, [])
@@ -299,7 +301,7 @@ final class TimetableWidgetTests: XCTestCase {
 
         vault.record = nil
         account.restore()
-        _ = try bridge.clearForAccountChange(showImported: false, palette: .classic, now: now)
+        _ = try await bridge.clearForAccountChange(showImported: false, palette: .classic, now: now)
         XCTAssertEqual(store.load()?.status, .noAccount)
 
         release.continuation.finish()
@@ -333,7 +335,7 @@ final class TimetableWidgetTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: roDir.path)
 
         do {
-            try pendingBridge.clearForAccountChange(showImported: false, palette: .classic, now: now)
+            try await pendingBridge.clearForAccountChange(showImported: false, palette: .classic, now: now)
             XCTFail("Expected cleanup error")
         } catch SchoolAccountError.cleanup {
             XCTAssertTrue(pendingBridge.cleanupPending)

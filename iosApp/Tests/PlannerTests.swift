@@ -277,4 +277,36 @@ final class PlannerTests: XCTestCase {
         XCTAssertNotNil(corrupted.storageIssue)
         XCTAssertTrue(corrupted.allItems.isEmpty)
     }
+    func testBackgroundPlannerMigratesAndPersistsOrderedEdits() async throws {
+        let storage = defaults()
+        let now = Date(timeIntervalSinceReferenceDate: 200)
+        let legacy = LocalPlanner(defaults: storage, now: now)
+        let id = try XCTUnwrap(legacy.saveItem(title: "旧日程", scheduledAt: now))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("planner.json")
+
+        let planner = LocalPlanner(defaults: storage, storageURL: file, now: now, backgroundFileStorage: true)
+        XCTAssertFalse(planner.hasRestored)
+        let restored = await planner.flushPendingWrites()
+        XCTAssertTrue(restored)
+        XCTAssertNil(storage.data(forKey: "localPlanner.v1"))
+        let day = CampusClock.day(now)
+        XCTAssertEqual(planner.items(on: day).map(\.title), ["旧日程"])
+
+        let agendaVersion = planner.itemsRevision
+        XCTAssertTrue(planner.addManualFocus(minutes: 15, daysBack: 0, now: now))
+        XCTAssertEqual(planner.itemsRevision, agendaVersion)
+        for title in ["第二版", "第三版", "最终版本"] {
+            XCTAssertEqual(planner.saveItem(id: id, title: title, scheduledAt: now), id)
+        }
+        XCTAssertEqual(planner.items(on: day).map(\.title), ["最终版本"])
+        let saved = await planner.flushPendingWrites()
+        XCTAssertTrue(saved)
+        let reopened = LocalPlanner(defaults: defaults(), storageURL: file, now: now)
+        XCTAssertEqual(reopened.items(on: day).map(\.title), ["最终版本"])
+        XCTAssertEqual(reopened.records.map(\.minutes), [15])
+        XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
 }

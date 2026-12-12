@@ -305,7 +305,7 @@ struct PlannerEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存", action: save)
-                        .disabled(state.saving || state.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.storageIssue != nil)
+                        .disabled(state.saving || state.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.canEdit)
                 }
             }
         }
@@ -373,6 +373,21 @@ struct PlannerEditor: View {
             if let value = saved.todo?.dueAt { state.dueDate = value }
             state.importance = saved.todo?.importance ?? .normal
         }
+        state.saving = true
+        Task {
+            let saved = await model.flushPendingWrites()
+            state.saving = false
+            guard saved else {
+                state.failure = model.storageIssue ?? "更改未保存，请重试。"
+                return
+            }
+            finishSave(id: id, refreshReminders: refreshReminders, ensureDelivery: ensureDelivery,
+                       active: active, futureReminder: futureReminder, savedReminder: savedReminder)
+        }
+    }
+
+    private func finishSave(id: UUID, refreshReminders: Bool, ensureDelivery: Bool,
+                            active: Bool, futureReminder: Bool, savedReminder: Date?) {
         guard refreshReminders else { dismiss(); return }
         TaskReminders.refresh(items: model.allItems, requestPermission: ensureDelivery, preferredID: ensureDelivery ? id : nil)
         if active, futureReminder, let attemptedReminder = savedReminder {

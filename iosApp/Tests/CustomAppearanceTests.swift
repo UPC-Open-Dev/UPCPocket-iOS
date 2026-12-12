@@ -60,7 +60,10 @@ final class CustomAppearanceTests: XCTestCase {
         }
         let pngData = try XCTUnwrap(testImage.pngData())
 
-        await model.importBackground(data: pngData, slot: .global)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let input = tempDir.appendingPathComponent("photo.png")
+        try pngData.write(to: input)
+        await model.importBackground(.file(input), slot: .global)
         XCTAssertTrue(model.hasCustomBackground)
         XCTAssertNil(model.backgroundError)
         XCTAssertFalse(model.extractedBackgroundHexes.isEmpty)

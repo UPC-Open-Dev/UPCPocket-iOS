@@ -130,7 +130,7 @@ struct JwxtAcademicResults: View {
                     Text(group.title).font(.headline).accessibilityAddTraits(.isHeader)
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    PocketCard {
+                    PocketCard(usesGlass: false) {
                         VStack(alignment: .leading, spacing: 8) {
                             if !row.title.isEmpty { Text(row.title).font(.headline) }
                             fields(row.fields)

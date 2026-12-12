@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum WidgetSnapshotSource: String, CaseIterable, Identifiable {
+enum WidgetSnapshotSource: String, CaseIterable, Identifiable, Sendable {
     case timetable, cardBalance, power, todo
 
     var id: Self { self }
@@ -68,7 +68,7 @@ enum WidgetSnapshotSource: String, CaseIterable, Identifiable {
     }
 }
 
-enum WidgetSettingsSnapshotState: Equatable {
+enum WidgetSettingsSnapshotState: Equatable, Sendable {
     case unavailable, missing, unreadable
     case written(at: Date, detail: String)
 
@@ -91,6 +91,7 @@ struct WidgetSettingsView: View {
     @State private var snapshots: [WidgetSnapshotSource: WidgetSettingsSnapshotState] = [:]
     @State private var results: [WidgetSnapshotSource: WidgetSnapshotWriteResult] = [:]
     @State private var syncing = false
+    @State private var readGeneration = 0
 
     private var columns: [GridItem] {
         [GridItem(dynamicTypeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 245),
@@ -125,7 +126,7 @@ struct WidgetSettingsView: View {
                             results = [:]
                             Task {
                                 results = await syncSnapshots()
-                                refreshStatuses()
+                                await refreshStatuses()
                                 syncing = false
                             }
                         } label: {
@@ -171,14 +172,20 @@ struct WidgetSettingsView: View {
         .navigationTitle("桌面与锁屏小组件")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: scenePhase) {
-            if scenePhase == .active { refreshStatuses() }
+            if scenePhase == .active { await refreshStatuses() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .widgetSnapshotsChanged).receive(on: RunLoop.main)) { _ in
-            if scenePhase == .active && !syncing { refreshStatuses() }
+            if scenePhase == .active && !syncing { Task { await refreshStatuses() } }
         }
     }
 
-    private func refreshStatuses() {
-        snapshots = Dictionary(uniqueKeysWithValues: WidgetSnapshotSource.allCases.map { ($0, $0.inspect()) })
+    private func refreshStatuses() async {
+        readGeneration &+= 1
+        let generation = readGeneration
+        let read = await WidgetSnapshotIO.perform {
+            Dictionary(uniqueKeysWithValues: WidgetSnapshotSource.allCases.map { ($0, $0.inspect()) })
+        }
+        guard !Task.isCancelled, readGeneration == generation else { return }
+        snapshots = read
     }
 }

@@ -1,6 +1,26 @@
+import CoreTransferable
 import PhotosUI
+import UniformTypeIdentifiers
 import SwiftUI
 import UIKit
+
+private final class BackgroundPhoto: Transferable, Sendable {
+    let url: URL
+
+    init(url: URL) { self.url = url }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString)
+                .appendingPathExtension(received.file.pathExtension)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return BackgroundPhoto(url: copy)
+        }
+    }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
 
 struct AppearanceSettingsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -42,8 +62,10 @@ struct AppearanceSettingsView: View {
             pickerReadError = nil
             Task {
                 do {
-                    if let data = try await item.loadTransferable(type: Data.self) {
-                        await appearance.importBackground(data: data, slot: .global)
+                    if let photo = try await item.loadTransferable(type: BackgroundPhoto.self) {
+                        guard !Task.isCancelled else { return }
+                        await appearance.importBackground(.file(photo.url), slot: .global)
+                        withExtendedLifetime(photo) {}
                         if appearance.backgroundError == nil {
                             PocketHaptics.success()
                         } else {
@@ -65,8 +87,10 @@ struct AppearanceSettingsView: View {
             cardPickerReadError = nil
             Task {
                 do {
-                    if let data = try await item.loadTransferable(type: Data.self) {
-                        await appearance.importBackground(data: data, slot: .campusCard)
+                    if let photo = try await item.loadTransferable(type: BackgroundPhoto.self) {
+                        guard !Task.isCancelled else { return }
+                        await appearance.importBackground(.file(photo.url), slot: .campusCard)
+                        withExtendedLifetime(photo) {}
                         if appearance.cardBackgroundError == nil {
                             PocketHaptics.success()
                         } else {

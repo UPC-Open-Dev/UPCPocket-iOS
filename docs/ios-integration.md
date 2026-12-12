@@ -70,7 +70,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 成绩与学分
 
-成绩模型及 `GradesSnapshotStore` 保留。已有快照使用 AES-GCM 和本机钥匙串密钥保护，按账号版本读取。成绩页保留学分和分数统计、缓存清理，以及与随包培养方案联动的学分进度估算。公开版无法刷新在线成绩。
+成绩快照使用 AES-GCM 和本机钥匙串密钥保护，按账号版本读取。公开版在串行文件队列解密和解码，提交结果时再次确认账号版本。KMP 的 `GradesReport.select(...)` 兼容原有筛选，`overview(year:term:)` 一次返回总览和分段统计。成绩页保留学分和分数统计、缓存清理，以及与随包培养方案联动的学分进度估算。公开版无法刷新在线成绩。
 
 ## 离线 V3 课表导入
 
@@ -110,7 +110,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 本机日程与专注
 
-- `LocalPlanner` 默认以原子 JSON 写入 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`（开启 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`，并在升级后首次读取时从旧版 `UserDefaults` `localPlanner.v1` 迁移并移除旧键）。已有 `scheduledAt` 仍表示一个本机排期时间点，可选的 `scheduledEndAt` 表示结束。旧数据直接读取，原事项 ID、完成状态、待办截止、排序、提醒和专注记录随快照保留。时段按上海时间录入和显示，结束必须晚于开始。 [本机模型](../iosApp/Sources/PlannerModel.swift)
+- `LocalPlanner` 默认以原子 JSON 写入 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`（开启 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`，并在升级后首次读取时从旧版 `UserDefaults` `localPlanner.v1` 迁移并移除旧键）。宿主在串行文件队列恢复和保存快照。日程待办与专注状态使用各自的观察入口。已有 `scheduledAt` 仍表示一个本机排期时间点，可选的 `scheduledEndAt` 表示结束。旧数据直接读取，原事项 ID、完成状态、待办截止、排序、提醒和专注记录随快照保留。时段按上海时间录入和显示，结束必须晚于开始。 [本机模型](../iosApp/Sources/PlannerModel.swift)
 - 首页当天安排和周日期标记、课表个人日程和日程待办按所选上海日期读取。时段和日窗口均用半开区间，开始早于日窗口结束且结束晚于日窗口开始时显示，结束于 00:00 的时段在其结束日不显示。跨日列表显示两端日期和时间，首页将延续到当天的日程排在当天开始处。待办截止排序和一次性提醒独立使用各自字段。 [日程编辑与列表](../iosApp/Sources/PlannerAgenda.swift)
 - 番茄钟持久化截止时间或暂停余量，恢复前台时以原截止时间归档专注记录。开始和继续可请求系统通知权限，运行中延长或切换阶段会更新一次性请求。暂停、结束、取消和完成只清理 `upcpocket.focus.phase-complete` 的待触发请求；重新启动时可恢复仍有效的请求。系统拒绝授权、通知队列已满或调度失败时，计时和记录照常。番茄钟与待办共用通知系统配额，已有待办请求会保留。 [番茄钟通知](../iosApp/Sources/FocusNotifications.swift) · [待办提醒](../iosApp/Sources/TaskReminders.swift) · [Apple 本地通知](https://developer.apple.com/documentation/UserNotifications/scheduling-a-notification-locally-from-your-app)
 

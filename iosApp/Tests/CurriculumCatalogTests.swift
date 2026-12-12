@@ -154,4 +154,24 @@ final class CurriculumCatalogTests: XCTestCase {
             XCTAssertEqual(asyncElectives?.modules.count, syncElectives?.modules.count)
         }
     }
+    func testDirectoryPagesAndFilteredSearchMatchCompleteCatalog() async throws {
+        let complete = try CurriculumCatalog.load()
+        let header = try await CurriculumCatalog.openAsync()
+        var page = try await header.directoryPage(query: "", cohort: nil, college: nil)
+        XCTAssertNotNil(page.nextShard)
+        XCTAssertLessThan(page.entries.count, complete.entries.count)
+        var ids = page.entries.map(\.id)
+        while let next = page.nextShard {
+            page = try await header.directoryPage(query: "", cohort: nil, college: nil, from: next)
+            ids.append(contentsOf: page.entries.map(\.id))
+        }
+        XCTAssertEqual(ids, complete.entries.map(\.id))
+
+        let filtered = try await header.directoryPage(query: "080902", cohort: "2023", college: "computer")
+        XCTAssertEqual(filtered.entries, complete.search("080902", cohort: "2023", college: "computer"))
+        let first = try XCTUnwrap(filtered.entries.first)
+        let target = try await header.resolveMajorAsync(cohort: first.cohort, collegeId: first.college.id, majorId: first.id)
+        XCTAssertEqual(target, first)
+    }
+
 }
