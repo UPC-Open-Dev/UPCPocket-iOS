@@ -1,4 +1,5 @@
 import CryptoKit
+import Dispatch
 import Foundation
 import Security
 import UPCPocketKit
@@ -14,12 +15,11 @@ enum GradesSnapshotKeychainError: Error {
     case corrupted
 }
 
-@MainActor
-struct KeychainGradesSnapshotKeyVault: GradesSnapshotKeyVault {
+struct KeychainGradesSnapshotKeyVault: GradesSnapshotKeyVault, Sendable {
     private let service: String
     private let account: String
 
-    init(
+    nonisolated init(
         service: String = "com.upcpocket.ios.grades-snapshot-key.v1",
         account: String = "grades-key"
     ) {
@@ -27,7 +27,7 @@ struct KeychainGradesSnapshotKeyVault: GradesSnapshotKeyVault {
         self.account = account
     }
 
-    private var baseQuery: [String: Any] {
+    nonisolated private var baseQuery: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -36,7 +36,7 @@ struct KeychainGradesSnapshotKeyVault: GradesSnapshotKeyVault {
         ]
     }
 
-    func readKey() throws -> SymmetricKey? {
+    nonisolated func readKey() throws -> SymmetricKey? {
         var request = baseQuery
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -50,7 +50,7 @@ struct KeychainGradesSnapshotKeyVault: GradesSnapshotKeyVault {
         return SymmetricKey(data: data)
     }
 
-    func writeKey(_ key: SymmetricKey) throws {
+    nonisolated func writeKey(_ key: SymmetricKey) throws {
         let data = key.withUnsafeBytes { Data($0) }
         let update: [String: Any] = [
             kSecValueData as String: data,
@@ -68,7 +68,7 @@ struct KeychainGradesSnapshotKeyVault: GradesSnapshotKeyVault {
     }
 }
 
-struct GradesSnapshotTerm: Codable, Equatable {
+struct GradesSnapshotTerm: Codable, Equatable, Sendable {
     let year: String
     let term: String
 
@@ -86,7 +86,7 @@ struct GradesSnapshotTerm: Codable, Equatable {
     }
 }
 
-struct GradesSnapshotCourse: Codable, Equatable {
+struct GradesSnapshotCourse: Codable, Equatable, Sendable {
     let year: String
     let term: String
     let ordinal: Int32
@@ -99,7 +99,7 @@ struct GradesSnapshotCourse: Codable, Equatable {
     let pendingReason: String?
 }
 
-struct GradesSnapshotTermResult: Codable, Equatable {
+struct GradesSnapshotTermResult: Codable, Equatable, Sendable {
     let term: GradesSnapshotTerm
     let stateName: String
     let rows: [GradesSnapshotCourse]
@@ -107,7 +107,7 @@ struct GradesSnapshotTermResult: Codable, Equatable {
     let fetchedAtEpochMillis: Int64?
 }
 
-struct GradesSnapshot: Codable, Equatable {
+struct GradesSnapshot: Codable, Equatable, Sendable {
     // The first payload version did not distinguish native and web authorization.
     static let currentVersion = 2
     private static let maxTerms = 200
@@ -283,7 +283,7 @@ struct GradesSnapshot: Codable, Equatable {
     }
 }
 
-enum GradesSnapshotLoadResult: Equatable {
+enum GradesSnapshotLoadResult: Equatable, Sendable {
     case missing
     case loaded(GradesSnapshot)
     case unreadable
@@ -291,13 +291,86 @@ enum GradesSnapshotLoadResult: Equatable {
 
 @MainActor
 protocol GradesSnapshotStorage {
+    var restoresInBackground: Bool { get }
     func load() -> GradesSnapshotLoadResult
     func save(_ snapshot: GradesSnapshot) throws
     func clear() throws
+    func loadAsync() async -> GradesSnapshotLoadResult
+    func saveAsync(_ snapshot: GradesSnapshot) async throws
+    func clearAsync() async throws
+}
+
+extension GradesSnapshotStorage {
+    var restoresInBackground: Bool { false }
+    func loadAsync() async -> GradesSnapshotLoadResult { load() }
+    func saveAsync(_ snapshot: GradesSnapshot) async throws { try save(snapshot) }
+    func clearAsync() async throws { try clear() }
 }
 
 @MainActor
 final class GradesSnapshotStore: GradesSnapshotStorage {
+    private let files: EncryptedGradesFiles
+    private let keyVault: (any GradesSnapshotKeyVault)?
+
+    init(fileURL: URL? = nil, keyVault: (any GradesSnapshotKeyVault)? = nil) {
+        let url = fileURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("UPCPocketKit", isDirectory: true)
+            .appendingPathComponent("grades", isDirectory: true)
+            .appendingPathComponent("grades-snapshot-v1.json")
+        files = EncryptedGradesFiles(fileURL: url)
+        self.keyVault = keyVault
+    }
+
+    var restoresInBackground: Bool { keyVault == nil }
+
+    func load() -> GradesSnapshotLoadResult {
+        let vault = keyVault ?? KeychainGradesSnapshotKeyVault()
+        return files.load(readKey: vault.readKey)
+    }
+
+    func save(_ snapshot: GradesSnapshot) throws {
+        let vault = keyVault ?? KeychainGradesSnapshotKeyVault()
+        try files.save(snapshot, readKey: vault.readKey, writeKey: vault.writeKey)
+    }
+
+    func clear() throws { try files.clear() }
+
+    func loadAsync() async -> GradesSnapshotLoadResult {
+        guard restoresInBackground else { return load() }
+        let files = files
+        return await withCheckedContinuation { continuation in
+            EncryptedGradesFiles.queue.async {
+                continuation.resume(returning: files.load(readKey: KeychainGradesSnapshotKeyVault().readKey))
+            }
+        }
+    }
+
+    func saveAsync(_ snapshot: GradesSnapshot) async throws {
+        guard restoresInBackground else { try save(snapshot); return }
+        let files = files
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            EncryptedGradesFiles.queue.async {
+                let vault = KeychainGradesSnapshotKeyVault()
+                continuation.resume(with: Result {
+                    try files.save(snapshot, readKey: vault.readKey, writeKey: vault.writeKey)
+                })
+            }
+        }
+    }
+
+    func clearAsync() async throws {
+        guard restoresInBackground else { try clear(); return }
+        let files = files
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            EncryptedGradesFiles.queue.async {
+                continuation.resume(with: Result { try files.clear() })
+            }
+        }
+    }
+}
+
+private struct EncryptedGradesFiles: Sendable {
+    static let queue = DispatchSerialQueue(label: "com.upcpocket.ios.grades-snapshot", qos: .utility)
     private static let envelopeFormat = "upcpocket.grades.snapshot"
     private static let envelopeVersion = 1
     private static let maxBytes = 16 * 1024 * 1024
@@ -308,21 +381,9 @@ final class GradesSnapshotStore: GradesSnapshotStorage {
         let ciphertext: String
     }
 
-    private let fileURL: URL?
-    private let keyVault: any GradesSnapshotKeyVault
+    let fileURL: URL?
 
-    init(
-        fileURL: URL? = nil,
-        keyVault: (any GradesSnapshotKeyVault)? = nil
-    ) {
-        self.fileURL = fileURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("UPCPocketKit", isDirectory: true)
-            .appendingPathComponent("grades", isDirectory: true)
-            .appendingPathComponent("grades-snapshot-v1.json")
-        self.keyVault = keyVault ?? KeychainGradesSnapshotKeyVault()
-    }
-
-    func load() -> GradesSnapshotLoadResult {
+    func load(readKey: () throws -> SymmetricKey?) -> GradesSnapshotLoadResult {
         guard let fileURL else { return .unreadable }
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return .missing }
         do {
@@ -337,7 +398,7 @@ final class GradesSnapshotStore: GradesSnapshotStorage {
                   envelope.version == Self.envelopeVersion,
                   let sealedBytes = Data(base64Encoded: envelope.ciphertext),
                   sealedBytes.count <= Self.maxBytes,
-                  let key = try keyVault.readKey() else {
+                  let key = try readKey() else {
                 return .unreadable
             }
             let box = try AES.GCM.SealedBox(combined: sealedBytes)
@@ -351,17 +412,18 @@ final class GradesSnapshotStore: GradesSnapshotStorage {
         }
     }
 
-    func save(_ snapshot: GradesSnapshot) throws {
+    func save(_ snapshot: GradesSnapshot, readKey: () throws -> SymmetricKey?,
+              writeKey: (SymmetricKey) throws -> Void) throws {
         guard snapshot.isValid(), let fileURL else { throw PocketIssue.storage }
         let plainData = try JSONEncoder().encode(snapshot)
         guard plainData.count <= Self.maxBytes else { throw PocketIssue.storage }
 
         let key: SymmetricKey
-        if let existing = try keyVault.readKey() {
+        if let existing = try readKey() {
             key = existing
         } else {
             let generated = SymmetricKey(size: .bits256)
-            try keyVault.writeKey(generated)
+            try writeKey(generated)
             key = generated
         }
 

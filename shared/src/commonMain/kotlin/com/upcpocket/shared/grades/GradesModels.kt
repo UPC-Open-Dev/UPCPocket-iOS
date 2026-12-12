@@ -38,63 +38,94 @@ class GradesSummary(
     val passRate: Double?,
     val requiredPending: Boolean,
 )
+class GradesBandTotals(val band: GradesBand, val includedCount: Int, val attemptedCredits: Double)
+class GradesOverview(val summary: GradesSummary, val bands: List<GradesBandTotals>)
+
 class GradesReport(val index: GradesIndex, val terms: List<GradesTermResult>) {
-    fun select(year: String?, term: String?, nature: String?, band: GradesBand?, includedOnly: Boolean): GradesSelection {
+    private class Normalized(
+        val course: GradesCourse,
+        val points: Double?,
+        val credits: Double?,
+        val required: Boolean?,
+    ) {
+        val included: Boolean get() = course.pendingReason == null && points != null && credits != null
+    }
+
+    private val normalized: List<Normalized> by lazy {
         val all = terms.flatMap { it.rows }
-        val duplicate = all.groupingBy { it.name.trim() }.eachCount().filterValues { it > 1 }.keys
-        val rows = all.map { c ->
-            val credit = c.creditsText?.toDoubleOrNull()
+        val duplicates = all.groupingBy { it.name.trim() }.eachCount().filterValues { it > 1 }.keys
+        all.map { course ->
+            val points = score(course.scoreText)
+            val credits = course.creditsText?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
             val reason = when {
-                c.name.trim() in duplicate -> "同名课程待核"
-                c.pendingReason != null -> c.pendingReason
-                score(c.scoreText) == null -> "成绩待核"
-                credit == null || !credit.isFinite() || credit <= 0.0 -> "学分待核"
+                course.name.trim() in duplicates -> "同名课程待核"
+                course.pendingReason != null -> course.pendingReason
+                points == null -> "成绩待核"
+                credits == null -> "学分待核"
                 else -> null
             }
-            if (reason == c.pendingReason) c else GradesCourse(
-                c.term, c.ordinal, c.name, c.scoreText, c.creditsText, c.nature, c.examType, c.band, reason,
+            val row = if (reason == course.pendingReason) course else GradesCourse(
+                course.term, course.ordinal, course.name, course.scoreText, course.creditsText,
+                course.nature, course.examType, course.band, reason,
             )
+            Normalized(row, points, credits, requiredNature(course.nature))
         }
-            .filter { course ->
-                val matchesTerm = year == null && term == null ||
-                    course.term.year == year && course.term.term == term
-                val matchesNature = nature == null ||
-                    if (nature == "性质未知") course.nature.isNullOrBlank() else course.nature == nature
-                matchesTerm && matchesNature && (band == null || course.band == band)
-            }
-        val included = rows.mapNotNull { course ->
-            val points = score(course.scoreText)
-            val credits = course.creditsText?.toDoubleOrNull()
-            if (course.pendingReason != null || points == null || credits == null || !credits.isFinite() || credits <= 0.0) null
-            else Triple(course, points, credits)
+    }
+
+    fun select(year: String?, term: String?, nature: String?, band: GradesBand?, includedOnly: Boolean): GradesSelection {
+        val rows = normalized.filter { row ->
+            val course = row.course
+            val matchesNature = nature == null ||
+                if (nature == "性质未知") course.nature.isNullOrBlank() else course.nature == nature
+            matchesTerm(course, year, term) && matchesNature && (band == null || course.band == band)
         }
-        // Scale before multiplication so even extreme but finite credits cannot overflow the mean.
-        fun average(items: List<Triple<GradesCourse, Double, Double>>, gpa: Boolean): Double? {
-            val scale = items.maxOfOrNull { it.third } ?: return null
-            val denominator = items.sumOf { it.third / scale }
-            if (denominator <= 0.0 || !denominator.isFinite()) return null
-            return items.sumOf {
-                val metric = if (gpa) { if (it.second >= 60) it.second / 10 - 5 else 0.0 } else it.second
-                (it.third / scale) * metric / denominator
-            }.takeIf { it.isFinite() }
+        val included = rows.filter { it.included }
+        return GradesSelection((if (includedOnly) included else rows).map { it.course }, summary(rows, included))
+    }
+
+    fun overview(year: String?, term: String?): GradesOverview {
+        val rows = normalized.filter { matchesTerm(it.course, year, term) }
+        val included = rows.filter { it.included }
+        val groupedBands = included.groupBy { it.course.band }
+        val bands = GradesBand.entries.map { band ->
+            val entries = groupedBands[band].orEmpty()
+            GradesBandTotals(band, entries.size, creditSum(entries))
         }
-        fun creditSum(items: List<Triple<GradesCourse, Double, Double>>): Double =
-            items.fold(0.0) { total, item -> (total + item.third).coerceAtMost(Double.MAX_VALUE) }
-        val passed = included.filter { it.second >= 60 }
-        val required = included.filter { requiredNature(it.first.nature) == true }
-        val includedCourses = included.map { it.first }
-        val pending = rows.filter { it.pendingReason != null }
-        val requiredPending = rows.any { requiredNature(it.nature) == null } ||
-            pending.any { requiredNature(it.nature) != false }
-        return GradesSelection(
-            if (includedOnly) includedCourses else rows,
-            GradesSummary(included.size, pending.size, passed.size, creditSum(passed), creditSum(included),
-                average(included, false), average(included, true), average(required, false),
-                average(required, true), if (included.isEmpty()) null else passed.size.toDouble() / included.size,
-                requiredPending),
+        return GradesOverview(summary(rows, included), bands)
+    }
+
+    private fun matchesTerm(course: GradesCourse, year: String?, term: String?): Boolean =
+        year == null && term == null || course.term.year == year && course.term.term == term
+
+    private fun summary(rows: List<Normalized>, included: List<Normalized>): GradesSummary {
+        val passed = included.filter { it.points!! >= 60 }
+        val required = included.filter { it.required == true }
+        val pending = rows.filter { it.course.pendingReason != null }
+        val requiredPending = rows.any { it.required == null } || pending.any { it.required != false }
+        return GradesSummary(
+            included.size, pending.size, passed.size, creditSum(passed), creditSum(included),
+            average(included, false), average(included, true), average(required, false),
+            average(required, true), if (included.isEmpty()) null else passed.size.toDouble() / included.size,
+            requiredPending,
         )
     }
+
+    // Scale before multiplication so even extreme but finite credits cannot overflow the mean.
+    private fun average(items: List<Normalized>, gpa: Boolean): Double? {
+        val scale = items.maxOfOrNull { it.credits!! } ?: return null
+        val denominator = items.sumOf { it.credits!! / scale }
+        if (denominator <= 0.0 || !denominator.isFinite()) return null
+        return items.sumOf {
+            val points = it.points!!
+            val metric = if (gpa) { if (points >= 60) points / 10 - 5 else 0.0 } else points
+            (it.credits!! / scale) * metric / denominator
+        }.takeIf { it.isFinite() }
+    }
+
+    private fun creditSum(items: List<Normalized>): Double =
+        items.fold(0.0) { total, item -> (total + item.credits!!).coerceAtMost(Double.MAX_VALUE) }
 }
+
 private fun requiredNature(nature: String?): Boolean? = when (nature) {
     "必修", "必修课", "必修课程" -> true
     "选修", "选修课", "选修课程", "限选", "限选课", "任选", "任选课",

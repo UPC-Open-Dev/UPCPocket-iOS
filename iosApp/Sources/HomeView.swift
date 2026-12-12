@@ -1,6 +1,21 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+@MainActor
+final class HomeAgendaCache {
+    fileprivate struct Key: Equatable {
+        let day: String
+        let today: String
+        let week: UUID?
+        let todayWeek: UUID?
+        let importedRevision: Int?
+        let itemsRevision: Int
+    }
+
+    fileprivate var previousToday: String?
+    fileprivate var entry: (key: Key, presentation: HomeAgendaPresentation)?
+}
+
 struct HomeView: View {
     @Environment(\.appearance) private var appearance
     @Environment(SchoolAccountModel.self) private var schoolAccount
@@ -15,6 +30,7 @@ struct HomeView: View {
     private var useImported: Bool { showImported }
     let classrooms: ClassroomModel
     let planner: LocalPlanner
+    let agendaCache: HomeAgendaCache
     let services: ServiceDirectory
     let power: PowerModel
     let cardBalance: CardBalanceModel
@@ -32,26 +48,10 @@ struct HomeView: View {
     @State private var agendaDay: HomeAgendaDay?
     @State private var plannerEditor: PlannerEditorState?
     @SceneStorage("home.selectedDay") private var selectedDay: String?
-    @State private var previousToday: String?
     @AppStorage("home.overviewMasked") private var overviewMasked = false
     @State private var poemSalt = 0
     @State private var isReorderingModules = false
     @State private var draggingModule: HomeModuleID?
-    @State private var agendaCache = AgendaCache()
-
-    private struct AgendaKey: Equatable {
-        let day: String
-        let today: String
-        let week: UUID?
-        let todayWeek: UUID?
-        let importedRevision: Int?
-        let plannerRevision: Int
-    }
-
-    private final class AgendaCache {
-        var key: AgendaKey?
-        var presentation: HomeAgendaPresentation?
-    }
 
     var body: some View {
         let day = clock.day
@@ -87,12 +87,13 @@ struct HomeView: View {
             await timetable.loadToday(on: day)
         }
         .onChange(of: day, initial: true) { _, newDay in
-            let days = HomeDateWindow.days(containing: newDay)
-            if selectedDay == nil || selectedDay == previousToday || !days.contains(selectedDay ?? "") {
+            let previous = agendaCache.previousToday
+            agendaCache.previousToday = newDay
+            if selectedDay != newDay,
+               selectedDay == previous || !HomeDateWindow.days(containing: newDay).contains(selectedDay ?? "") {
                 selectedDay = newDay
             }
-            previousToday = newDay
-            courseDetail = nil
+            if previous != newDay { courseDetail = nil }
         }
         .task(id: "\(selectedDay ?? day)|\(timetable.cacheRevision)|\(timetable.session.description)|\(showImported)") {
             if !useImported { await timetable.loadHome(on: selectedDay ?? day) }
@@ -433,11 +434,13 @@ struct HomeView: View {
     private func today(day: String, realToday: String) -> some View {
         let week = useImported ? imported.week(on: day) : (!timetable.session.isChanging && timetable.session != .cleanupRequired && timetable.homeDay == day ? timetable.home.value : nil)
         let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
-        let key = AgendaKey(day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
-                            importedRevision: useImported ? imported.revision : nil, plannerRevision: planner.revision)
+        let key = HomeAgendaCache.Key(
+            day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
+            importedRevision: useImported ? imported.revision : nil, itemsRevision: planner.itemsRevision
+        )
         let agenda: HomeAgendaPresentation
-        if agendaCache.key == key, let cached = agendaCache.presentation {
-            agenda = cached
+        if let cached = agendaCache.entry, cached.key == key {
+            agenda = cached.presentation
         } else {
             let courses = week?.courses(on: day) ?? []
             let days = HomeDateWindow.days(containing: realToday)
@@ -454,8 +457,7 @@ struct HomeView: View {
                                            day: day, time: timetable.time(for:)),
                 days: days, marked: marked, timedCourses: timedCourses
             )
-            agendaCache.key = key
-            agendaCache.presentation = computed
+            agendaCache.entry = (key, computed)
             agenda = computed
         }
         return PocketCard {

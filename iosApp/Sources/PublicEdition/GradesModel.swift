@@ -48,6 +48,9 @@ final class GradesModel {
     private var verified: (id: UUID, generation: Int, accountVersion: String?)?
     private var snapshotAccountVersion: String?
     private var pendingClear = false
+    @ObservationIgnored private var clearGeneration = 0
+    @ObservationIgnored private var restoreRequest: (id: UUID, version: String, generation: Int)?
+    private(set) var restoringCache = false
     private(set) var attempt: GradesAttempt?
     private var accountReport: GradesReport?
     private var webReport: GradesReport?
@@ -135,7 +138,35 @@ final class GradesModel {
         if snapshotAccountVersion == version && !busy && (accountReport != nil || cacheStatus == .missing) {
             return
         }
-        switch snapshotStore.load() {
+        if snapshotStore.restoresInBackground {
+            restoreInBackground(from: snapshotStore, version: version, account: account)
+        } else {
+            applySnapshot(snapshotStore.load(), version: version)
+        }
+    }
+
+    private func restoreInBackground(from store: any GradesSnapshotStorage, version: String, account: SchoolAccountModel) {
+        let current = generation
+        if let restoreRequest, restoreRequest.version == version, restoreRequest.generation == current { return }
+        let requestID = UUID()
+        let revision = account.revision
+        restoreRequest = (requestID, version, current)
+        restoringCache = true
+        Task { [weak self] in
+            guard self?.restoreRequest?.id == requestID else { return }
+            let result = await store.loadAsync()
+            guard let self, self.restoreRequest?.id == requestID else { return }
+            self.restoreRequest = nil
+            self.restoringCache = false
+            guard self.generation == current, !self.pendingClear, !self.busy,
+                  account.revision == revision, !account.isChanging, account.hasSavedAccount,
+                  (try? account.balanceAccount()?.version) == version else { return }
+            self.applySnapshot(result, version: version)
+        }
+    }
+
+    private func applySnapshot(_ result: GradesSnapshotLoadResult, version: String) {
+        switch result {
         case .missing:
             if snapshotAccountVersion != version {
                 accountReport = nil
@@ -308,9 +339,11 @@ final class GradesModel {
                 snapshotAccountVersion = activeVersion
                 if snapshot.isValid() {
                     do {
-                        try snapshotStore.save(snapshot)
+                        try await snapshotStore.saveAsync(snapshot)
+                        guard current == generation, accountIsCurrent() else { return }
                         cacheStatus = .ready(savedAtEpochMillis: timestamp, incomplete: merged.incomplete)
                     } catch {
+                        guard current == generation, accountIsCurrent() else { return }
                         saveIssue = .storage
                     }
                 }
@@ -351,6 +384,8 @@ final class GradesModel {
     }
 
     func clear() {
+        restoreRequest = nil
+        restoringCache = false
         cancelActiveAttempt()
         accountReport = nil
         issue = nil
@@ -361,19 +396,28 @@ final class GradesModel {
         filterGeneration += 1
     }
 
-    func clearCache() {
+    func clearCache() async {
+        guard !pendingClear else { return }
         clear()
         guard let snapshotStore else { return }
+        pendingClear = true
+        clearGeneration &+= 1
+        let current = clearGeneration
         do {
-            try snapshotStore.clear()
+            try await snapshotStore.clearAsync()
+            guard clearGeneration == current else { return }
             cacheStatus = .missing
         } catch {
+            guard clearGeneration == current else { return }
             saveIssue = .storage
             cacheStatus = .unreadable
         }
+        pendingClear = false
     }
 
     func clearForAccountChange() async throws {
+        clearGeneration &+= 1
+        let current = clearGeneration
         pendingClear = true
         clear()
         cacheStatus = .idle
@@ -382,8 +426,8 @@ final class GradesModel {
             return
         }
         do {
-            try snapshotStore.clear()
-            pendingClear = false
+            try await snapshotStore.clearAsync()
+            if clearGeneration == current { pendingClear = false }
         } catch {
             throw SchoolAccountError.cleanup
         }

@@ -72,7 +72,9 @@ struct CampusTabBar: View {
     @State private var stretch: CGFloat = 0
     @State private var previousTranslationX: CGFloat = 0
     @State private var lastHapticSlot: Int?
+    @GestureState private var tracking = false
 
+    private let dragThreshold: CGFloat = 8
     private let barHeight: CGFloat = 60
     private let horizontalInset: CGFloat = 5
     private let pillHeight: CGFloat = 48
@@ -141,6 +143,9 @@ struct CampusTabBar: View {
             .contentShape(Capsule())
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .updating($tracking) { value, active, _ in
+                        if abs(value.translation.width) > dragThreshold { active = true }
+                    }
                     .onChanged { value in
                         handleDragChanged(
                             value,
@@ -163,6 +168,10 @@ struct CampusTabBar: View {
         .frame(height: barHeight)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("主导航")
+        .onChange(of: tracking) { _, active in
+            if !active { resetDrag(animated: true) }
+        }
+        .onDisappear { resetDrag(animated: false) }
     }
 
     @ViewBuilder
@@ -294,7 +303,7 @@ struct CampusTabBar: View {
     ) {
         if anchorProgress == nil {
             // A tap should never mount the lifted lens or update drag state.
-            guard abs(value.translation.width) > 8 else { return }
+            guard abs(value.translation.width) > dragThreshold else { return }
             let startSlot = CampusTabDragMath.slotIndex(
                 forX: value.startLocation.x,
                 barWidth: barWidth,
@@ -344,12 +353,6 @@ struct CampusTabBar: View {
         count: Int,
         destinations: [CampusDestination]
     ) {
-        defer {
-            anchorProgress = nil
-            previousTranslationX = 0
-            lastHapticSlot = nil
-        }
-
         let targetIndex: Int
         if let anchor = anchorProgress {
             let finalProgress = CampusTabDragMath.dragProgress(
@@ -360,11 +363,7 @@ struct CampusTabBar: View {
                 count: count
             )
             targetIndex = CampusTabDragMath.resolvedDropIndex(progress: finalProgress, count: count)
-            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                dragProgress = nil
-                isLensLifted = false
-                stretch = 0
-            }
+            resetDrag(animated: true)
         } else {
             targetIndex = CampusTabDragMath.slotIndex(
                 forX: value.location.x,
@@ -377,6 +376,18 @@ struct CampusTabBar: View {
 
         if destinations.indices.contains(targetIndex) {
             select(destinations[targetIndex])
+        }
+    }
+
+    private func resetDrag(animated: Bool) {
+        guard anchorProgress != nil else { return }
+        anchorProgress = nil
+        previousTranslationX = 0
+        lastHapticSlot = nil
+        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion || !animated) {
+            dragProgress = nil
+            isLensLifted = false
+            stretch = 0
         }
     }
 }

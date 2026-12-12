@@ -261,7 +261,7 @@ private struct EStationScreen: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ForEach(page.items) { item in
-                    PocketCard {
+                    PocketCard(usesGlass: false) {
                         Button { Task { await catalogModel.open(item) } } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 5) {
@@ -328,7 +328,7 @@ private struct EStationScreen: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(page.items) { item in
-                        PocketCard {
+                        PocketCard(usesGlass: false) {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(verbatim: item.title).font(.headline)
                                 if let status = item.status { Text(verbatim: status).font(.subheadline) }

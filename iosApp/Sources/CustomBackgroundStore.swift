@@ -30,6 +30,11 @@ enum CustomBackgroundError: Error, Equatable, Sendable {
     case saveFailed
 }
 
+enum CustomBackgroundInput: Sendable {
+    case data(Data)
+    case file(URL)
+}
+
 struct CustomBackgroundOutput: @unchecked Sendable {
     let image: UIImage
     let extractedHexes: [String]
@@ -68,8 +73,7 @@ actor CustomBackgroundStore {
 
     nonisolated static func loadDecodedImage(from target: URL, maxEdgePixels: Int) -> UIImage? {
         guard FileManager.default.fileExists(atPath: target.path),
-              let data = try? Data(contentsOf: target),
-              let cgImage = decodeBoundedCGImage(from: data, maxEdgePixels: maxEdgePixels) else {
+              let cgImage = decodeBoundedCGImage(from: .file(target), maxEdgePixels: maxEdgePixels) else {
             return nil
         }
         return UIImage(cgImage: cgImage)
@@ -81,7 +85,11 @@ actor CustomBackgroundStore {
     }
 
     func save(data: Data, for slot: CustomBackgroundSlot) -> Result<CustomBackgroundOutput, CustomBackgroundError> {
-        guard let cgImage = Self.decodeBoundedCGImage(from: data, maxEdgePixels: slot.maxEdgePixels) else {
+        save(.data(data), for: slot)
+    }
+
+    func save(_ input: CustomBackgroundInput, for slot: CustomBackgroundSlot) -> Result<CustomBackgroundOutput, CustomBackgroundError> {
+        guard let cgImage = Self.decodeBoundedCGImage(from: input, maxEdgePixels: slot.maxEdgePixels) else {
             return .failure(.unreadableImage)
         }
         let image = UIImage(cgImage: cgImage)
@@ -228,12 +236,13 @@ actor CustomBackgroundStore {
         }
     }
 
-    private nonisolated static func decodeBoundedCGImage(from data: Data, maxEdgePixels: Int) -> CGImage? {
-        guard !data.isEmpty,
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetCount(source) > 0 else {
-            return nil
+    private nonisolated static func decodeBoundedCGImage(from input: CustomBackgroundInput, maxEdgePixels: Int) -> CGImage? {
+        let source: CGImageSource?
+        switch input {
+        case .data(let data): source = CGImageSourceCreateWithData(data as CFData, nil)
+        case .file(let url): source = CGImageSourceCreateWithURL(url as CFURL, nil)
         }
+        guard let source, CGImageSourceGetCount(source) > 0 else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,
