@@ -12,15 +12,18 @@ struct PlannerSnapshot: Codable, Sendable {
 }
 
 enum PlannerStorage {
+    enum Issue: String, Sendable {
+        case read = "本机数据无法读取，暂时不能修改。"
+        case write = "本机更改尚未保存，请重试保存。"
+    }
+
     struct Restoration: Sendable {
         var snapshot = PlannerSnapshot()
         var removeLegacy = false
-        var issue: String?
+        var issue: Issue?
     }
 
     static let queue = DispatchSerialQueue(label: "com.upcpocket.ios.planner-files", qos: .utility)
-    static let readIssue = "本机数据无法读取，暂时不能修改。"
-    static let writeIssue = "本机数据无法保存，请重新打开应用后重试。"
 
     static func restore(from url: URL?, legacyData: Data?) -> Restoration {
         if let url, FileManager.default.fileExists(atPath: url.path) {
@@ -28,20 +31,20 @@ enum PlannerStorage {
             protectFile(url)
             guard let data = try? Data(contentsOf: url),
                   let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: data) else {
-                return Restoration(issue: readIssue)
+                return Restoration(issue: .read)
             }
             return Restoration(snapshot: decoded, removeLegacy: true)
         }
         guard let legacyData else { return Restoration() }
         guard let decoded = try? JSONDecoder().decode(PlannerSnapshot.self, from: legacyData) else {
-            return Restoration(issue: readIssue)
+            return Restoration(issue: .read)
         }
         guard let url else { return Restoration(snapshot: decoded) }
         do {
             try write(legacyData, to: url)
             return Restoration(snapshot: decoded, removeLegacy: true)
         } catch {
-            return Restoration(snapshot: decoded, issue: writeIssue)
+            return Restoration(snapshot: decoded, issue: .write)
         }
     }
 
