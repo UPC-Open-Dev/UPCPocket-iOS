@@ -109,6 +109,7 @@ struct ReminderReopenFailure: Identifiable {
 
 @MainActor @Observable final class LocalPlanner {
     private let defaults: UserDefaults
+    private let pendingWrites = PlannerWriteCoalescer(queue: PlannerStorage.queue)
     private let key: String
     private let storageURL: URL?
     private let backgroundFileStorage: Bool
@@ -538,7 +539,7 @@ struct ReminderReopenFailure: Identifiable {
         if backgroundFileStorage, let storageURL {
             writeGeneration &+= 1
             let generation = writeGeneration
-            PlannerStorage.queue.async { [weak self] in
+            pendingWrites.submit { [weak self] in
                 do {
                     let data = try JSONEncoder().encode(snapshot)
                     try PlannerStorage.write(data, to: storageURL)
