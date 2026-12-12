@@ -175,7 +175,8 @@ final class TimetableWidgetTests: XCTestCase {
           "classes":[{},{"c_1":[{"course_name":"导入物理","lessArr":[3,4],"course_time":"10:00~11:40","week":"1"}]},{},{},{},{},{}]}]
         }
         """
-        try imported.save(V3TimetableFile.preview(text: v3Raw), day: "2026-09-01")
+        let preview = try await imported.preview(.text(v3Raw))
+        try await imported.save(preview, day: "2026-09-01")
 
         let vault = WidgetAccountVault()
         vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u1", password: "p1"), version: "v1")

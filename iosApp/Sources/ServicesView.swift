@@ -165,6 +165,7 @@ struct ServicesView: View {
                             filterButton(item)
                         }
                     }
+                    .pocketGlassGroup()
                     let sections = (category == .all && query.isEmpty)
                         ? directory.defaultSections
                         : directory.sections(category: category, query: query)

@@ -203,6 +203,10 @@ final class ClassroomModel {
 
         activeQuery = nil
         isLoading = false
+        guard !Task.isCancelled else {
+            syncAvailabilityWithCurrentFilter()
+            return
+        }
 
         switch response {
         case .success(let rawResult):

@@ -30,6 +30,7 @@ struct FocusView: View {
                     CampusIconButton(icon: "chart.xyaxis.line", label: "统计") { showStats = true }
                     CampusIconButton(icon: "slider.horizontal.3", label: "设置") { showSettings = true }
                 }
+                .pocketGlassGroup()
                 if let issue = model.storageIssue { Text(issue).foregroundStyle(.red) }
                 if model.timer?.deadline != nil {
                     TimelineView(.animation(minimumInterval: 1.0)) { context in

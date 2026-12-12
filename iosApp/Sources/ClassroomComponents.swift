@@ -109,6 +109,7 @@ struct ClassroomPeriodGrid: View {
                 }
             }
         }
+        .pocketGlassGroup()
         .coordinateSpace(name: "classroom.periods")
         .onPreferenceChange(PeriodFrames.self) { frames = $0 }
         .simultaneousGesture(

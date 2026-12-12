@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class ImportedTimetableTests: XCTestCase {
-    func testV3FileAndPasteUseTheSameParserAndPersistAnAtomicReplacement() throws {
+    func testV3FileAndPasteUseTheSameParserAndPersistAnAtomicReplacement() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -11,34 +11,40 @@ final class ImportedTimetableTests: XCTestCase {
         let url = dir.appendingPathComponent("sample.json")
         let raw = fixture("信号与系统")
         try Data(raw.utf8).write(to: url)
-        let file = try V3TimetableFile.preview(file: url)
-        let pasted = try V3TimetableFile.preview(text: raw)
+        let first = ImportedTimetableStore(directory: storage)
+        let file = try await first.preview(.file(url))
+        let pasted = try await first.preview(.text(raw))
         XCTAssertEqual(file.label, pasted.label)
         XCTAssertEqual(file.courseCount, 1)
 
-        let first = ImportedTimetableStore(directory: storage)
-        try first.save(file, day: "2026-08-31")
+        try await first.save(file, day: "2026-08-31")
         XCTAssertEqual(first.week?.courses.first?.name, "信号与系统")
-        XCTAssertThrowsError(try V3TimetableFile.preview(text: "{"))
+        do {
+            _ = try await first.preview(.text("{"))
+            XCTFail("The preview must reject malformed JSON")
+        } catch V3TimetableFile.Issue.invalid {
+            XCTAssertEqual(first.week?.courses.first?.name, "信号与系统")
+        }
 
         let restored = ImportedTimetableStore(directory: storage)
-        restored.restore(day: "2026-08-31")
+        await restored.restoreAsync(day: "2026-08-31")
         let course = try XCTUnwrap(restored.week(on: "2026-08-31")?.courses.first)
         XCTAssertEqual(course.name, "信号与系统")
         XCTAssertEqual(course.importedTime?.startsAt, "08:00")
         XCTAssertEqual(restored.week?.isImported, true)
-        try restored.save(V3TimetableFile.preview(text: fixture("自动控制原理")), day: "2026-08-31")
+        XCTAssertEqual(restored.week?.fetchedAt, first.week?.fetchedAt)
+        try await save(fixture("自动控制原理"), to: restored, day: "2026-08-31")
         XCTAssertEqual(restored.week?.courses.first?.name, "自动控制原理")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: storage.path).count, 1)
     }
 
-    func testImportedSourceRemainsAvailableOutsideTermAndUnsupportedPeriodsAreNotDisplayed() throws {
+    func testImportedSourceRemainsAvailableOutsideTermAndUnsupportedPeriodsAreNotDisplayed() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = ImportedTimetableStore(directory: directory)
         XCTAssertFalse(store.hasImportedTimetable)
-        let preview = try V3TimetableFile.preview(text: fixture("晚间课程", periods: "13,14"))
-        try store.save(preview, day: "2026-08-31")
+        let preview = try await store.preview(.text(fixture("晚间课程", periods: "13,14")))
+        try await store.save(preview, day: "2026-08-31")
         XCTAssertTrue(store.hasImportedTimetable)
         XCTAssertNil(store.week(on: "2026-09-07"))
         XCTAssertEqual(preview.courseCount, 1)
@@ -48,12 +54,12 @@ final class ImportedTimetableTests: XCTestCase {
         XCTAssertTrue(TimetableGridBlock.make(for: week.courses, isImported: true).isEmpty)
     }
 
-    func testImportedCoursesCrossingVisiblePeriodsKeepOriginalDetails() throws {
+    func testImportedCoursesCrossingVisiblePeriodsKeepOriginalDetails() async throws {
         for (periods, first, last) in [("11,12,13", 11, 13), ("12,13,14", 12, 14)] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: directory) }
             let store = ImportedTimetableStore(directory: directory)
-            try store.save(V3TimetableFile.preview(text: fixture("跨界课程", periods: periods)), day: "2026-08-31")
+            try await save(fixture("跨界课程", periods: periods), to: store, day: "2026-08-31")
             let week = try XCTUnwrap(store.week(on: "2026-08-31"))
             XCTAssertTrue(week.hasCourses)
             let course = try XCTUnwrap(week.courses(on: "2026-08-31").first)
@@ -68,33 +74,33 @@ final class ImportedTimetableTests: XCTestCase {
         }
     }
 
-    func testSavingAnotherTermKeepsCorruptFileWarningUntilReplaced() throws {
+    func testSavingAnotherTermKeepsCorruptFileWarningUntilReplaced() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let firstRaw = fixture("第一学期")
         let secondRaw = fixture("第二学期").replacingOccurrences(of: "2026-2027", with: "2027-2028")
         let initial = ImportedTimetableStore(directory: directory)
-        try initial.save(V3TimetableFile.preview(text: firstRaw), day: "2026-08-31")
+        try await save(firstRaw, to: initial, day: "2026-08-31")
         let firstPath = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
-        try initial.save(V3TimetableFile.preview(text: secondRaw), day: "2026-08-31")
+        try await save(secondRaw, to: initial, day: "2026-08-31")
         try Data("{broken".utf8).write(to: firstPath)
 
         let restored = ImportedTimetableStore(directory: directory)
-        restored.restore(day: "2026-08-31")
+        await restored.restoreAsync(day: "2026-08-31")
         XCTAssertNotNil(restored.loadIssue)
         XCTAssertEqual(restored.index?.terms.count, 1)
         XCTAssertEqual(restored.week?.courses.first?.name, "第二学期")
-        try restored.save(V3TimetableFile.preview(text: secondRaw), day: "2026-08-31")
+        try await save(secondRaw, to: restored, day: "2026-08-31")
         XCTAssertNotNil(restored.loadIssue, "Saving a different term must preserve the error")
         XCTAssertEqual(restored.index?.terms.count, 1)
         XCTAssertEqual(restored.week?.courses.first?.name, "第二学期")
-        try restored.save(V3TimetableFile.preview(text: firstRaw), day: "2026-08-31")
+        try await save(firstRaw, to: restored, day: "2026-08-31")
         XCTAssertNil(restored.loadIssue)
         XCTAssertEqual(restored.index?.terms.count, 2)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 2)
     }
 
-    func testRescanDropsPreviouslyLoadedCorruptTermAndKeepsHealthyTerm() throws {
+    func testRescanDropsPreviouslyLoadedCorruptTermAndKeepsHealthyTerm() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let first = fixture("学期 A")
@@ -104,29 +110,29 @@ final class ImportedTimetableTests: XCTestCase {
             second = second.replacingOccurrences(of: old, with: new)
         }
         let store = ImportedTimetableStore(directory: directory)
-        try store.save(V3TimetableFile.preview(text: first), day: "2026-08-31")
+        try await save(first, to: store, day: "2026-08-31")
         let firstPath = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
-        try store.save(V3TimetableFile.preview(text: second), day: "2027-08-30")
+        try await save(second, to: store, day: "2027-08-30")
         XCTAssertEqual(store.week(on: "2026-08-31")?.courses.first?.name, "学期 A")
         store.select(WeekSelection(term: TermID(year: "2026-2027", term: "1"), number: 1))
         try Data("{broken".utf8).write(to: firstPath)
-        store.restore(day: "2027-08-30")
+        await store.restoreAsync(day: "2027-08-30")
         XCTAssertEqual(store.selection?.term.year, "2027-2028")
         XCTAssertNil(store.week(on: "2026-08-31"))
-        try store.save(V3TimetableFile.preview(text: second), day: "2027-08-30")
+        try await save(second, to: store, day: "2027-08-30")
         XCTAssertNotNil(store.loadIssue)
         XCTAssertNil(store.week(on: "2026-08-31"))
         XCTAssertEqual(store.week(on: "2027-08-30")?.courses.first?.name, "学期 B")
         XCTAssertEqual(store.selection?.term.year, "2027-2028")
     }
 
-    func testSavedAndRestoredTimetableDirectoryAndFilesAreExcludedFromBackup() throws {
+    func testSavedAndRestoredTimetableDirectoryAndFilesAreExcludedFromBackup() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("imported-backup-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let store = ImportedTimetableStore(directory: directory)
-        try store.save(V3TimetableFile.preview(text: fixture("数字信号处理")), day: "2026-08-31")
+        try await save(fixture("数字信号处理"), to: store, day: "2026-08-31")
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         var savedFile = try XCTUnwrap(files.first)
 
@@ -138,10 +144,45 @@ final class ImportedTimetableTests: XCTestCase {
         try savedFile.setResourceValues(cleared)
 
         let reopened = ImportedTimetableStore(directory: directory)
-        reopened.restore(day: "2026-08-31")
+        await reopened.restoreAsync(day: "2026-08-31")
         XCTAssertEqual(reopened.week?.courses.first?.name, "数字信号处理")
         XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         XCTAssertEqual(try savedFile.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testRestoreOverlappingReplacementKeepsNewDataAndImportedSelection() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let store = ImportedTimetableStore(directory: directory)
+        let day = "2026-08-31"
+        let term = TermID(year: "2026-2027", term: "1")
+        try await save(fixture("旧版本"), to: store, day: day)
+        try await save(fixture("其他学期").replacingOccurrences(of: "2026-2027", with: "2027-2028"),
+                       to: store, day: day)
+        XCTAssertNotEqual(store.selection?.term, term)
+        let replacement = try await store.preview(.text(fixture("替换版本")))
+
+        async let reload: Void = store.restoreAsync(day: day)
+        try await store.save(replacement, day: day)
+        await reload
+
+        XCTAssertEqual(store.selection, WeekSelection(term: term, number: 1))
+        XCTAssertEqual(store.week?.courses.first?.name, "替换版本")
+        XCTAssertEqual(store.index?.terms.count, 2)
+        XCTAssertNil(store.loadIssue)
+
+        let reopened = ImportedTimetableStore(directory: directory)
+        await reopened.restoreAsync(day: day)
+        XCTAssertTrue(reopened.hasRestored)
+        let firstWeek = WeekSelection(term: term, number: 1)
+        reopened.select(firstWeek)
+        XCTAssertEqual(reopened.week?.courses.first?.name, "替换版本")
+    }
+
+    private func save(_ raw: String, to store: ImportedTimetableStore, day: String) async throws {
+        let preview = try await store.preview(.text(raw))
+        try await store.save(preview, day: day)
     }
 
     private func fixture(_ name: String, periods: String = "1") -> String {

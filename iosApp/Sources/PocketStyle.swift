@@ -243,6 +243,27 @@ enum PocketSurfaceRole {
     case card, control, dock
 }
 
+private struct PocketGlassGroup: ViewModifier {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        if #available(iOS 26.0, *), transparent {
+            // The smallest control gap is 5 points, so adjacent shapes stay distinct at rest.
+            GlassEffectContainer(spacing: 4) { content }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func pocketGlassGroup() -> some View {
+        modifier(PocketGlassGroup())
+    }
+}
+
 struct PocketSurface<Surface: InsettableShape>: ViewModifier {
     let shape: Surface
     var role: PocketSurfaceRole = .card

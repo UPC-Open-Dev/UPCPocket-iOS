@@ -126,9 +126,10 @@ struct TimetableGrid: View {
                 .foregroundStyle(.secondary)
                 .frame(height: headerHeight)
             ForEach(WeekLayout.periods, id: \.self) { period in
+                let bellTime = time(period)
                 VStack(spacing: 3) {
                     Text("\(period)").font(.subheadline.weight(.semibold))
-                    Text(time(period)?.startsAt ?? "待定")
+                    Text(bellTime?.startsAt ?? "待定")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -138,7 +139,7 @@ struct TimetableGrid: View {
                 .frame(height: rowHeight)
                 .overlay(alignment: .top) { separator }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("第 \(period) 节，\(time(period)?.label ?? "时间待确认")")
+                .accessibilityLabel("第 \(period) 节，\(bellTime?.label ?? "时间待确认")")
                 .accessibilityIdentifier("timetable.period.\(period)")
             }
         }

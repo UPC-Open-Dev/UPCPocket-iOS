@@ -623,6 +623,23 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(service.requests.count, 1, "Empty period filter must not query")
     }
 
+    func testCancelledClassroomQueryClearsLoadingAndDiscardsResponse() async {
+        let service = FakeClassrooms()
+        let model = ClassroomModel(service: service, defaults: defaults(), now: instant("2025-09-01T01:00:00Z"))
+        let task = Task { await model.query() }
+        await service.waitForRequest()
+        XCTAssertTrue(model.isLoading)
+
+        task.cancel()
+        service.finish(ClassroomAvailability(buildings: ["全部", "旧楼"], rooms: []))
+        await task.value
+
+        XCTAssertFalse(model.isLoading)
+        XCTAssertEqual(model.buildings, ["全部"])
+        XCTAssertNil(model.lastError)
+        if case .idle = model.availability {} else { XCTFail("Cancellation must clear the loading state") }
+    }
+
     func testIcpFilingFooterTextAndLookupURL() {
         XCTAssertEqual(IcpFilingFooter.filingNumber, "蜀ICP备2026078494号-2A")
         XCTAssertEqual(IcpFilingFooter.lookupURL.absoluteString, "https://beian.miit.gov.cn/")
