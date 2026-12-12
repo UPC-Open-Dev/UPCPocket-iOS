@@ -17,7 +17,7 @@ final class TimetableWidgetBridge {
     private let store: TimetableWidgetStore
     private let reloadWidgets: () -> Void
     private let diagnostics: DiagnosticSettingsModel?
-    private var lastSyncedContent: TimetableWidgetPayload?
+    private var clearingAccount = false
     private var syncGeneration: UInt64 = 0
     private(set) var cleanupPending = false
 
@@ -42,6 +42,7 @@ final class TimetableWidgetBridge {
         now: Date = .now,
         force: Bool = false
     ) async -> WidgetSnapshotWriteResult {
+        guard planner.hasRestored, !clearingAccount else { return .deferred }
         // Skip transient startup states before restore() settles cache index.
         if !showImported && !account.isChanging {
             if case .idle = timetable.index, timetable.session == .signedOut {
@@ -53,7 +54,12 @@ final class TimetableWidgetBridge {
         }
 
         if !showImported && cleanupPending {
-            guard store.clear() else { return .failed }
+            let cleanup = syncGeneration
+            clearingAccount = true
+            let cleared = await store.storage.clearAsync()
+            guard syncGeneration == cleanup else { return .deferred }
+            clearingAccount = false
+            guard cleared == .cleared else { return .failed }
             cleanupPending = false
         }
 
@@ -65,7 +71,7 @@ final class TimetableWidgetBridge {
             timetableSession: timetable.session,
             timetableCacheRevision: timetable.cacheRevision,
             importedRevision: imported.revision,
-            plannerRevision: planner.revision,
+            plannerRevision: planner.itemsRevision,
             showImported: showImported,
             palette: palette
         )
@@ -82,7 +88,7 @@ final class TimetableWidgetBridge {
         guard isCurrent(snapshot, account: account, timetable: timetable, imported: imported, planner: planner, showImported: showImported, palette: palette) else {
             return .deferred
         }
-        return publish(payload, force: force)
+        return await publish(payload, force: force)
     }
 
     @discardableResult
@@ -90,17 +96,11 @@ final class TimetableWidgetBridge {
         showImported: Bool,
         palette: AppearancePalette,
         now: Date = .now
-    ) throws -> Bool {
+    ) async throws -> Bool {
         syncGeneration &+= 1
-        if showImported && store.load()?.source == .imported { return true }
-        guard store.clear() else {
-            cleanupPending = true
-            lastSyncedContent = nil
-            diagnostics?.record(module: .widget, action: .clear, result: .fail, reason: .cleanup)
-            throw SchoolAccountError.cleanup
-        }
-        cleanupPending = false
-        lastSyncedContent = nil
+        clearingAccount = true
+        let cleanup = syncGeneration
+        defer { if syncGeneration == cleanup { clearingAccount = false } }
         let emptyPayload = TimetableWidgetPayload(
             schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
             source: .campus,
@@ -109,7 +109,16 @@ final class TimetableWidgetBridge {
             paletteRawValue: palette.rawValue,
             days: []
         )
-        if publish(emptyPayload) == .failed, store.isContainerAvailable { reloadWidgets() }
+        let cleared = await store.storage.clearAsync(
+            preserving: { showImported && $0.source == .imported },
+            replacement: emptyPayload
+        )
+        if syncGeneration == cleanup { cleanupPending = cleared == .failed }
+        if cleared == .failed {
+            diagnostics?.record(module: .widget, action: .clear, result: .fail, reason: .cleanup)
+            throw SchoolAccountError.cleanup
+        }
+        if cleared == .cleared, store.isContainerAvailable { reloadWidgets() }
         return true
     }
 
@@ -219,16 +228,11 @@ final class TimetableWidgetBridge {
     }
 
     private static func agendaByDay(planner: LocalPlanner, days: [String]) -> [String: [TimetableWidgetAgendaItem]] {
-        let datedTodos = planner.allItems.compactMap { item -> (String, PlannerItem, Date)? in
-            guard !item.isCompleted, let due = item.todo?.dueAt else { return nil }
-            return (WidgetCampusClock.day(due), item, due)
-        }
-        let todosByDay = Dictionary(grouping: datedTodos, by: { $0.0 })
-
         return Dictionary(uniqueKeysWithValues: days.map { day in
             var items: [TimetableWidgetAgendaItem] = []
             var seen = Set<UUID>()
-            for (_, todo, due) in todosByDay[day] ?? [] where seen.insert(todo.id).inserted {
+            for todo in planner.dueItems(on: day) where seen.insert(todo.id).inserted {
+                guard let due = todo.todo?.dueAt else { continue }
                 items.append(TimetableWidgetAgendaItem(
                     id: todo.id, title: todo.title, timeLabel: WidgetCampusClock.clockLabel(due),
                     startMinute: WidgetCampusClock.minuteOfDay(due), isAllDay: false, isTodo: true,
@@ -280,30 +284,17 @@ final class TimetableWidgetBridge {
             timetable.session == snapshot.timetableSession &&
             timetable.cacheRevision == snapshot.timetableCacheRevision &&
             imported.revision == snapshot.importedRevision &&
-            planner.revision == snapshot.plannerRevision &&
+            planner.itemsRevision == snapshot.plannerRevision &&
             showImported == snapshot.showImported &&
             palette == snapshot.palette &&
-            (!cleanupPending || showImported)
+            !clearingAccount && (!cleanupPending || showImported)
     }
 
-    @discardableResult
-    private func publish(_ payload: TimetableWidgetPayload, force: Bool = false) -> WidgetSnapshotWriteResult {
-        if !force, let existing = lastSyncedContent ?? store.load(), payload.contentEquals(existing) {
-            lastSyncedContent = existing
-            return .unchanged
-        }
-        let saved = store.save(payload)
-        lastSyncedContent = saved ? payload : nil
-        diagnostics?.record(
-            module: .widget,
-            action: .widgetSync,
-            result: saved ? .ok : (store.isContainerAvailable ? .fail : .skipped),
-            itemCount: payload.days.count
+    private func publish(_ payload: TimetableWidgetPayload, force: Bool) async -> WidgetSnapshotWriteResult {
+        await WidgetSnapshotPublisher.publish(
+            payload, store: store.storage, contentEquals: { $0.contentEquals($1) },
+            itemCount: payload.days.count, diagnostics: diagnostics, force: force, reloadWidgets: reloadWidgets
         )
-        if saved {
-            reloadWidgets()
-        }
-        return saved ? .written : .failed
     }
 
     private static func mapCourse(_ course: CourseMeeting, time: BellTime?) -> TimetableWidgetCourse {

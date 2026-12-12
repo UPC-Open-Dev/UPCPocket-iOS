@@ -11,6 +11,26 @@ struct CurriculumView: View {
     @State private var college = ""
     @State private var query = ""
 
+    @State private var directory: Directory?
+    @State private var directoryFailure: Query?
+
+    private struct Query: Equatable {
+        let text: String
+        let cohort: String?
+        let college: String?
+    }
+
+    private struct Directory {
+        let query: Query
+        var rows: [CurriculumCatalog.Entry]
+        var nextShard: Int?
+    }
+
+    private var directoryQuery: Query {
+        Query(text: query.trimmingCharacters(in: .whitespacesAndNewlines),
+              cohort: cohort.isEmpty ? nil : cohort, college: college.isEmpty ? nil : college)
+    }
+
     @MainActor
     init(
         grades: GradesModel? = nil,
@@ -40,34 +60,23 @@ struct CurriculumView: View {
                         }
                     }
                     let selected = catalog.index.cohorts.first { $0.id == cohort }
-                    let results = catalog.search(query, cohort: selected?.id, college: college.isEmpty ? nil : college)
+                    let request = directoryQuery
                     filters(catalog, selected: selected)
-                    if results.isEmpty {
-                        StatePanel(title: "没有匹配的专业", detail: "试试专业名称、代码，或切换年级和学院。", icon: "magnifyingglass")
-                    }
-                    ForEach(results) { entry in
-                        NavigationLink {
-                            CurriculumMajorView(
-                                catalog: catalog,
-                                entry: entry,
-                                grades: grades,
-                                curriculumTarget: curriculumTarget,
-                                openGrades: openGrades
-                            )
-                        } label: {
-                            PocketCard(usesGlass: false) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(entry.major.majorName).font(.headline)
-                                        Text("\(entry.cohort) 级 · \(entry.college.collegeName) · \(entry.major.programType)")
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                                }
-                            }
+                    if directoryFailure == request {
+                        StatePanel(title: "培养方案无法读取", detail: "随应用提供的离线资料不可用。", icon: "exclamationmark.circle")
+                    } else if let directory, directory.query == request {
+                        if directory.rows.isEmpty && directory.nextShard == nil {
+                            StatePanel(title: "没有匹配的专业", detail: "试试专业名称、代码，或切换年级和学院。", icon: "magnifyingglass")
                         }
-                        .buttonStyle(.plain)
+                        ForEach(directory.rows) { entry in
+                            majorLink(entry, catalog: catalog)
+                        }
+                        if let next = directory.nextShard {
+                            ProgressView()
+                                .task(id: next) { await loadPage(request, from: next, in: catalog) }
+                        }
+                    } else {
+                        BusyPanel(title: "读取离线培养方案")
                     }
                 } else if loadFailed {
                     StatePanel(title: "培养方案无法读取", detail: "随应用提供的离线资料不可用。", icon: "exclamationmark.circle")
@@ -82,15 +91,73 @@ struct CurriculumView: View {
             curriculumTarget.restore(account: account)
             grades.restore(account: account)
             guard catalog == nil else { return }
-            do { catalog = try await CurriculumCatalog.loadAsync() }
+            do {
+                let loaded = try await CurriculumCatalog.openAsync()
+                if !Task.isCancelled { catalog = loaded }
+            }
             catch {
                 if !Task.isCancelled { loadFailed = true }
             }
+        }
+        .task(id: catalog == nil ? nil : directoryQuery) {
+            guard let catalog else { return }
+            let request = directoryQuery
+            if directory?.query == request { return }
+            if !request.text.isEmpty { try? await Task.sleep(for: .milliseconds(160)) }
+            guard !Task.isCancelled else { return }
+            await loadPage(request, from: 0, in: catalog)
         }
         .onChange(of: account.revision) { _, _ in
             curriculumTarget.restore(account: account)
             grades.restore(account: account)
         }
+    }
+
+    private func loadPage(_ request: Query, from offset: Int, in catalog: CurriculumCatalog) async {
+        do {
+            let page = try await catalog.directoryPage(query: request.text, cohort: request.cohort,
+                                                       college: request.college, from: offset)
+            guard !Task.isCancelled, directoryQuery == request else { return }
+            if offset == 0 {
+                directory = Directory(query: request, rows: page.entries, nextShard: page.nextShard)
+            } else if var current = directory, current.query == request, current.nextShard == offset {
+                let previousIDs = Set(current.rows.map(\.id))
+                guard page.entries.allSatisfy({ !previousIDs.contains($0.id) }) else {
+                    throw CurriculumCatalog.LoadError.invalidData
+                }
+                current.rows.append(contentsOf: page.entries)
+                current.nextShard = page.nextShard
+                directory = current
+            }
+            directoryFailure = nil
+        } catch {
+            if !Task.isCancelled, directoryQuery == request { directoryFailure = request }
+        }
+    }
+
+    private func majorLink(_ entry: CurriculumCatalog.Entry, catalog: CurriculumCatalog) -> some View {
+        NavigationLink {
+            CurriculumMajorView(
+                catalog: catalog,
+                entry: entry,
+                grades: grades,
+                curriculumTarget: curriculumTarget,
+                openGrades: openGrades
+            )
+        } label: {
+            PocketCard(usesGlass: false) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.major.majorName).font(.headline)
+                        Text("\(entry.cohort) 级 · \(entry.college.collegeName) · \(entry.major.programType)")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func filters(_ catalog: CurriculumCatalog, selected: CurriculumCatalog.Cohort?) -> some View {

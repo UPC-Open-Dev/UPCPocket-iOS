@@ -382,28 +382,89 @@ struct CurriculumCatalog {
         if let cached = Self.cache.catalog(for: root) {
             return cached
         }
-        return try await Task.detached(priority: .userInitiated) {
-            try Self.load(root: root)
-        }.value
+        return try await offMain { try Self.load(root: root) }
     }
 
     static func load(root: URL) throws -> Self {
-        if let cached = Self.cache.catalog(for: root) {
-            return cached
-        }
-        let index: Index = try read("index.json", root: root)
-        guard index.schemaVersion == 2, !index.cohorts.isEmpty else { throw LoadError.invalidData }
-        let entries = try index.cohorts.flatMap { cohort in
-            try cohort.colleges.flatMap { college -> [Entry] in
-                let shard: MajorShard = try read(college.shardFile, root: root)
-                return shard.majors.map { Entry(cohort: cohort.id, college: college, major: $0) }
-            }
-        }
-        guard Set(entries.map(\.id)).count == entries.count else { throw LoadError.invalidData }
-        let catalog = Self(root: root, index: index, entries: entries,
+        if let cached = Self.cache.catalog(for: root) { return cached }
+        let header = try open(root: root)
+        let entries = try header.entries(in: header.shardLocations(cohort: nil, college: nil))
+        let catalog = Self(root: root, index: header.index, entries: entries,
                            entryIndicesByCohort: Dictionary(grouping: entries.indices) { entries[$0].cohort })
         Self.cache.storeCatalog(catalog, for: root)
         return catalog
+    }
+
+    static func openAsync(bundle: Bundle = .main) async throws -> Self {
+        guard let root = bundle.resourceURL?.appendingPathComponent("CurriculumResources", isDirectory: true) else {
+            throw LoadError.invalidData
+        }
+        return try await offMain { try open(root: root) }
+    }
+
+    private static func open(root: URL) throws -> Self {
+        if let cached = Self.cache.header(for: root) { return cached }
+        let index: Index = try read("index.json", root: root)
+        guard index.schemaVersion == 2, !index.cohorts.isEmpty else { throw LoadError.invalidData }
+        let header = Self(root: root, index: index, entries: [], entryIndicesByCohort: [:])
+        Self.cache.storeHeader(header, for: root)
+        return header
+    }
+
+    struct DirectoryPage {
+        let entries: [Entry]
+        let nextShard: Int?
+    }
+
+    func directoryPage(query: String, cohort: String?, college: String?, from offset: Int = 0) async throws -> DirectoryPage {
+        try await Self.offMain {
+            let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let locations = Array(shardLocations(cohort: cohort, college: college).dropFirst(offset))
+            // Browsing pages through the same ordered catalog. Search checks every shard in the chosen scope.
+            let count = term.isEmpty ? min(4, locations.count) : locations.count
+            let rows = try entries(in: Array(locations.prefix(count))).filter { Self.matches($0, term: term) }
+            return DirectoryPage(entries: rows, nextShard: count < locations.count ? offset + count : nil)
+        }
+    }
+
+    func resolveMajorAsync(cohort: String, collegeId: String, majorId: String) async throws -> Entry? {
+        try await Self.offMain {
+            if let cached = resolveMajor(cohort: cohort, collegeId: collegeId, majorId: majorId) { return cached }
+            if let exact = try entries(in: shardLocations(cohort: cohort, college: collegeId)).first(where: { $0.id == majorId }) {
+                return exact
+            }
+            return try entries(in: shardLocations(cohort: cohort, college: nil)).first { $0.id == majorId }
+        }
+    }
+
+    private func shardLocations(cohort: String?, college: String?) -> [(String, College)] {
+        index.cohorts.filter { cohort == nil || $0.id == cohort }
+            .flatMap { year in year.colleges.filter { college == nil || $0.id == college }.map { (year.id, $0) } }
+    }
+
+    private func entries(in locations: [(String, College)]) throws -> [Entry] {
+        let entries = try locations.flatMap { cohort, college -> [Entry] in
+            try Task.checkCancellation()
+            let shard: MajorShard
+            if let cached = Self.cache.majorShard(root: root, file: college.shardFile) {
+                shard = cached
+            } else {
+                shard = try Self.read(college.shardFile, root: root)
+                Self.cache.storeMajorShard(shard, root: root, file: college.shardFile)
+            }
+            return shard.majors.map { Entry(cohort: cohort, college: college, major: $0) }
+        }
+        guard Set(entries.map(\.id)).count == entries.count else { throw LoadError.invalidData }
+        return entries
+    }
+
+    private static func offMain<Value: Sendable>(_ operation: @escaping @Sendable () throws -> Value) async throws -> Value {
+        let task = Task.detached(priority: .userInitiated, operation: operation)
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     func detail(for major: Major) throws -> (Detail, CourseNames)? {
@@ -435,9 +496,7 @@ struct CurriculumCatalog {
             guard let detail = shard.majors.first(where: { $0.majorId == major.id }) else { throw LoadError.invalidData }
             return (detail, names)
         }
-        return try await Task.detached(priority: .userInitiated) {
-            try self.detail(for: major)
-        }.value
+        return try await Self.offMain { try detail(for: major) }
     }
 
     func electives(for cohort: String) throws -> Electives? {
@@ -455,9 +514,7 @@ struct CurriculumCatalog {
         if let cached = Self.cache.electives(root: root, path: path) {
             return cached
         }
-        return try await Task.detached(priority: .userInitiated) {
-            try self.electives(for: cohort)
-        }.value
+        return try await Self.offMain { try electives(for: cohort) }
     }
 
     func resolveMajor(cohort: String, collegeId: String, majorId: String) -> Entry? {
@@ -481,11 +538,7 @@ struct CurriculumCatalog {
         let matches = candidates.filter { index in
             let entry = entries[index]
             guard college == nil || college == entry.college.id else { return false }
-            return term.isEmpty
-                || entry.major.majorName.localizedCaseInsensitiveContains(term)
-                || (entry.major.majorCode ?? "").localizedCaseInsensitiveContains(term)
-                || entry.college.collegeName.localizedCaseInsensitiveContains(term)
-                || entry.major.programType.localizedCaseInsensitiveContains(term)
+            return Self.matches(entry, term: term)
         }
         if term.utf8.count <= 256 {
             Self.searchLock.withLock {
@@ -496,6 +549,14 @@ struct CurriculumCatalog {
             }
         }
         return matches.map { entries[$0] }
+    }
+
+    private static func matches(_ entry: Entry, term: String) -> Bool {
+        term.isEmpty
+            || entry.major.majorName.localizedCaseInsensitiveContains(term)
+            || (entry.major.majorCode ?? "").localizedCaseInsensitiveContains(term)
+            || entry.college.collegeName.localizedCaseInsensitiveContains(term)
+            || entry.major.programType.localizedCaseInsensitiveContains(term)
     }
 
     static func officialURL(_ raw: String) -> URL? {
@@ -515,55 +576,81 @@ struct CurriculumCatalog {
 
     private static let cache = Cache()
 
+    private struct LRU<Value> {
+        let limit: Int
+        private var values: [String: Value] = [:]
+        private var order: [String] = []
+
+        init(limit: Int) { self.limit = limit }
+
+        mutating func value(for key: String) -> Value? {
+            guard let value = values[key] else { return nil }
+            touch(key)
+            return value
+        }
+
+        mutating func store(_ value: Value, for key: String) {
+            values[key] = value
+            touch(key)
+            if order.count > limit {
+                values.removeValue(forKey: order.removeFirst())
+            }
+        }
+
+        private mutating func touch(_ key: String) {
+            order.removeAll { $0 == key }
+            order.append(key)
+        }
+    }
+
     private final class Cache: @unchecked Sendable {
         private let lock = NSLock()
-        private var catalogs: [String: CurriculumCatalog] = [:]
-        private var detailShards: [String: [String: DetailShard]] = [:]
-        private var courseNamesByRoot: [String: [String: CourseNames]] = [:]
-        private var electivesByRoot: [String: [String: Electives]] = [:]
+        private var headers = LRU<CurriculumCatalog>(limit: 2)
+        private var catalogs = LRU<CurriculumCatalog>(limit: 2)
+        private var majorShards = LRU<MajorShard>(limit: 8)
+        private var detailShards = LRU<DetailShard>(limit: 4)
+        private var courseNames = LRU<CourseNames>(limit: 2)
+        private var electiveShards = LRU<Electives>(limit: 3)
 
-        private static func key(for root: URL) -> String {
-            root.standardizedFileURL.path
+        private static func key(_ root: URL, _ path: String = "") -> String {
+            root.standardizedFileURL.path + "/" + path
         }
 
+        func header(for root: URL) -> CurriculumCatalog? {
+            lock.withLock { headers.value(for: Self.key(root)) }
+        }
+        func storeHeader(_ header: CurriculumCatalog, for root: URL) {
+            lock.withLock { headers.store(header, for: Self.key(root)) }
+        }
         func catalog(for root: URL) -> CurriculumCatalog? {
-            let rootKey = Self.key(for: root)
-            return lock.withLock { catalogs[rootKey] }
+            lock.withLock { catalogs.value(for: Self.key(root)) }
         }
-
         func storeCatalog(_ catalog: CurriculumCatalog, for root: URL) {
-            let rootKey = Self.key(for: root)
-            lock.withLock { catalogs[rootKey] = catalog }
+            lock.withLock { catalogs.store(catalog, for: Self.key(root)) }
         }
-
+        func majorShard(root: URL, file: String) -> MajorShard? {
+            lock.withLock { majorShards.value(for: Self.key(root, file)) }
+        }
+        func storeMajorShard(_ shard: MajorShard, root: URL, file: String) {
+            lock.withLock { majorShards.store(shard, for: Self.key(root, file)) }
+        }
         func detailShard(root: URL, ref: String) -> DetailShard? {
-            let rootKey = Self.key(for: root)
-            return lock.withLock { detailShards[rootKey]?[ref] }
+            lock.withLock { detailShards.value(for: Self.key(root, ref)) }
         }
-
         func storeDetailShard(_ shard: DetailShard, root: URL, ref: String) {
-            let rootKey = Self.key(for: root)
-            lock.withLock { detailShards[rootKey, default: [:]][ref] = shard }
+            lock.withLock { detailShards.store(shard, for: Self.key(root, ref)) }
         }
-
         func courseNames(root: URL, file: String) -> CourseNames? {
-            let rootKey = Self.key(for: root)
-            return lock.withLock { courseNamesByRoot[rootKey]?[file] }
+            lock.withLock { courseNames.value(for: Self.key(root, file)) }
         }
-
         func storeCourseNames(_ names: CourseNames, root: URL, file: String) {
-            let rootKey = Self.key(for: root)
-            lock.withLock { courseNamesByRoot[rootKey, default: [:]][file] = names }
+            lock.withLock { courseNames.store(names, for: Self.key(root, file)) }
         }
-
         func electives(root: URL, path: String) -> Electives? {
-            let rootKey = Self.key(for: root)
-            return lock.withLock { electivesByRoot[rootKey]?[path] }
+            lock.withLock { electiveShards.value(for: Self.key(root, path)) }
         }
-
         func storeElectives(_ electives: Electives, root: URL, path: String) {
-            let rootKey = Self.key(for: root)
-            lock.withLock { electivesByRoot[rootKey, default: [:]][path] = electives }
+            lock.withLock { electiveShards.store(electives, for: Self.key(root, path)) }
         }
     }
 }

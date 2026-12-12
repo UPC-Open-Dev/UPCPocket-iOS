@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 
 extension Notification.Name {
@@ -48,7 +49,34 @@ enum WidgetSnapshotRead<Payload> {
     case unavailable, missing, unreadable, available(Payload)
 }
 
-final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload> {
+enum WidgetSnapshotIO {
+    private static let queue = DispatchSerialQueue(label: "com.upcpocket.ios.widget-snapshots", qos: .utility)
+
+    // Enqueue on the main actor before suspending, so account clears follow previously authorized writes.
+    @MainActor
+    static func perform<Value: Sendable>(_ operation: @escaping @Sendable () -> Value) async -> Value {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: operation()) }
+        }
+    }
+}
+
+enum WidgetDiskWrite: Equatable, Sendable {
+    case written, unchanged, failed
+}
+
+enum WidgetDiskClear: Equatable, Sendable {
+    case preserved, cleared, failed
+}
+
+final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload>: Sendable {
+    // Only WidgetSnapshotIO operations access the cache, in the same order as file operations.
+    private final class PublishedContent: @unchecked Sendable {
+        var payload: Payload?
+    }
+
+    private let published = PublishedContent()
+
     static var maxBytes: Int { 2 * 1024 * 1024 }
 
     private let fileURL: URL?
@@ -59,6 +87,36 @@ final class WidgetSnapshotFileStore<Payload: VersionedWidgetPayload> {
 
     init(fileURL: URL?) {
         self.fileURL = fileURL
+    }
+
+    @MainActor
+    func publish(_ payload: Payload, force: Bool, equivalent: @escaping @Sendable (Payload, Payload) -> Bool) async -> WidgetDiskWrite {
+        await WidgetSnapshotIO.perform {
+            if !force, let existing = self.published.payload ?? self.load(), equivalent(payload, existing) {
+                self.published.payload = existing
+                return .unchanged
+            }
+            let saved = self.save(payload)
+            self.published.payload = saved ? payload : nil
+            return saved ? .written : .failed
+        }
+    }
+
+    @MainActor
+    func clearAsync(preserving keep: @escaping @Sendable (Payload) -> Bool = { _ in false },
+                    replacement: Payload? = nil) async -> WidgetDiskClear {
+        await WidgetSnapshotIO.perform {
+            if let old = self.load(), keep(old) {
+                self.published.payload = old
+                return .preserved
+            }
+            self.published.payload = nil
+            guard self.clear() else { return .failed }
+            if let replacement, self.save(replacement) {
+                self.published.payload = replacement
+            }
+            return .cleared
+        }
     }
 
     var isContainerAvailable: Bool {

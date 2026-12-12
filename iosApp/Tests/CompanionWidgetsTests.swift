@@ -88,7 +88,7 @@ final class CompanionWidgetsTests: XCTestCase {
         ])
     }
 
-    func testSettingsSnapshotStatusAndImmediateSyncRepairAnUnreadableFile() throws {
+    func testSettingsSnapshotStatusAndImmediateSyncRepairAnUnreadableFile() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("widget-settings-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -102,21 +102,25 @@ final class CompanionWidgetsTests: XCTestCase {
         var reloads = 0
         let bridge = TodoWidgetBridge(fileURL: url, reloadWidgets: { reloads += 1 })
         let first = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertEqual(bridge.sync(planner: planner, now: first), .written)
+        let initial = await bridge.sync(planner: planner, now: first)
+        XCTAssertEqual(initial, .written)
         XCTAssertEqual(source.inspect { _ in url }, .written(at: first, detail: "暂无未完成待办"))
-        XCTAssertEqual(bridge.sync(planner: planner, now: first.addingTimeInterval(60)), .unchanged)
+        let noChange = await bridge.sync(planner: planner, now: first.addingTimeInterval(60))
+        XCTAssertEqual(noChange, .unchanged)
         XCTAssertEqual(reloads, 1)
 
         try Data("invalid".utf8).write(to: url)
         XCTAssertEqual(source.inspect { _ in url }, .unreadable)
         let second = first.addingTimeInterval(120)
-        XCTAssertEqual(bridge.sync(planner: planner, now: second, force: true), .written)
+        let repaired = await bridge.sync(planner: planner, now: second, force: true)
+        XCTAssertEqual(repaired, .written)
         XCTAssertEqual(source.inspect { _ in url }, .written(at: second, detail: "暂无未完成待办"))
         XCTAssertEqual(reloads, 2)
 
         let inaccessible = TodoWidgetBridge(fileURL: url.appendingPathComponent("invalid-child"),
                                             reloadWidgets: { reloads += 1 })
-        XCTAssertEqual(inaccessible.sync(planner: planner, force: true), .failed)
+        let failed = await inaccessible.sync(planner: planner, force: true)
+        XCTAssertEqual(failed, .failed)
         XCTAssertEqual(reloads, 2)
     }
 
@@ -378,7 +382,7 @@ final class CompanionWidgetsTests: XCTestCase {
         let model = CardBalanceModel(service: service)
 
         // Loading state before restore must skip write
-        bridge.sync(cardBalance: model, account: account)
+        await bridge.sync(cardBalance: model, account: account)
         XCTAssertNil(store.load())
         XCTAssertEqual(reloads, 0)
 
@@ -401,7 +405,7 @@ final class CompanionWidgetsTests: XCTestCase {
         account.restore()
         await model.restore(account: account)
 
-        bridge.sync(cardBalance: model, account: account)
+        await bridge.sync(cardBalance: model, account: account)
         XCTAssertEqual(reloads, 1)
         let loaded = try XCTUnwrap(store.load())
         XCTAssertEqual(loaded.status, .ready)
@@ -413,22 +417,26 @@ final class CompanionWidgetsTests: XCTestCase {
         XCTAssertFalse(jsonString.contains("studentId"))
 
         // Deduplicated second sync does not reload again
-        bridge.sync(cardBalance: model, account: account)
+        await bridge.sync(cardBalance: model, account: account)
         XCTAssertEqual(reloads, 1)
 
         // Read-only failure sets cleanupPending, throws, and blocks new writes until recovered
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
-        XCTAssertThrowsError(try bridge.clearForAccountChange()) { error in
+        do {
+            _ = try await bridge.clearForAccountChange()
+            XCTFail("Expected a cleanup error")
+        } catch {
             guard case SchoolAccountError.cleanup = error else {
                 return XCTFail("Expected cleanup error, got \(error)")
             }
         }
         XCTAssertTrue(bridge.cleanupPending)
-        bridge.sync(cardBalance: model, account: account)
+        await bridge.sync(cardBalance: model, account: account)
         XCTAssertTrue(bridge.cleanupPending)
 
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        XCTAssertTrue(try bridge.clearForAccountChange())
+        let cleared = try await bridge.clearForAccountChange()
+        XCTAssertTrue(cleared)
         XCTAssertFalse(bridge.cleanupPending)
         let afterClear = try XCTUnwrap(store.load())
         XCTAssertEqual(afterClear.status, .noAccount)
@@ -449,17 +457,17 @@ final class CompanionWidgetsTests: XCTestCase {
         let powerStorage = WidgetPowerTestStorage()
         let powerModel = PowerModel(storage: powerStorage, defaults: testDefaults())
 
-        powerBridge.sync(power: powerModel)
+        await powerBridge.sync(power: powerModel)
         XCTAssertNil(powerStore.load())
         XCTAssertEqual(powerReloads, 0)
 
         await powerModel.restore()
-        powerBridge.sync(power: powerModel)
+        await powerBridge.sync(power: powerModel)
         XCTAssertEqual(powerReloads, 1)
         XCTAssertEqual(powerStore.load()?.status, .empty)
 
         await powerModel.save(building: "8号楼", room: "212", kwh: "42.5")
-        powerBridge.sync(power: powerModel)
+        await powerBridge.sync(power: powerModel)
         XCTAssertEqual(powerReloads, 2)
         let powerSaved = try XCTUnwrap(powerStore.load())
         XCTAssertEqual(powerSaved.status, .ready)
@@ -482,7 +490,7 @@ final class CompanionWidgetsTests: XCTestCase {
             )
         }
         _ = planner.setTodoSortMode(.importance)
-        todoBridge.sync(planner: planner)
+        await todoBridge.sync(planner: planner)
         XCTAssertEqual(todoReloads, 1)
         let todoLoaded = try XCTUnwrap(todoStore.load())
         XCTAssertEqual(todoLoaded.status, .ready)
@@ -494,7 +502,7 @@ final class CompanionWidgetsTests: XCTestCase {
         let brokenDefaults = testDefaults()
         brokenDefaults.set(Data("corrupted-json".utf8), forKey: "localPlanner.v1")
         let brokenPlanner = LocalPlanner(defaults: brokenDefaults)
-        todoBridge.sync(planner: brokenPlanner)
+        await todoBridge.sync(planner: brokenPlanner)
         XCTAssertEqual(todoReloads, 2)
         XCTAssertEqual(todoStore.load()?.status, .readFailed)
     }
