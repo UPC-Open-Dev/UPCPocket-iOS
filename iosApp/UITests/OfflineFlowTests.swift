@@ -271,6 +271,15 @@ final class OfflineFlowTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(course(fixture.firstCourse, in: app).waitForExistence(timeout: 15))
+
+        // The widget targets a different week from the one restored on launch.
+        app.buttons["课表"].tap()
+        XCTAssertTrue(course(fixture.firstCourse, in: app).waitForExistence(timeout: 10))
+        app.terminate()
+        app.open(try XCTUnwrap(URL(string: "upcpocket://timetable?day=\(fixture.secondWeekDay)")))
+        XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 10))
+        XCTAssertTrue(course(fixture.secondCourse, in: app).waitForExistence(timeout: 15))
+        XCTAssertFalse(course(fixture.firstCourse, in: app).exists)
     }
 
     func testTimetableGridMixedDurationCoursesDoNotOverlap() throws {
@@ -471,6 +480,7 @@ final class OfflineFlowTests: XCTestCase {
 private struct TimetableFixture {
     let firstCourse: String
     let secondCourse: String
+    let secondWeekDay: String
     let json: String
 
     init(firstWeekDaySlots: [String: [[String: Any]]]? = nil) throws {
@@ -486,6 +496,7 @@ private struct TimetableFixture {
         formatter.dateFormat = "yyyy-MM-dd"
         let today = calendar.startOfDay(for: .now)
         let start = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+        secondWeekDay = formatter.string(from: try XCTUnwrap(calendar.date(byAdding: .day, value: 8, to: start)))
         let weeks = try [firstCourse, secondCourse].enumerated().map { offset, name -> [String: Any] in
             let dates = try (0..<7).map { day in
                 let date = try XCTUnwrap(calendar.date(byAdding: .day, value: offset * 7 + day, to: start))
