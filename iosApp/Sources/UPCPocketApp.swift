@@ -180,10 +180,19 @@ struct CampusRootView: View {
     @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
     @State private var timetableDay: String?
+    @State private var pendingImportedDay: String?
+    @State private var pendingAccountDay: String?
     @State private var pendingCampusJump: (day: String, authorization: SchoolAccountAuthorizationToken, session: UUID)?
     @State private var serviceCategory: ServiceCategory = .all
     @State private var serviceQuery = ""
     @State private var widgetTodoModal: WidgetTodoModal?
+
+    private var campusIndexIsPending: Bool {
+        switch timetable.index {
+        case .idle, .loading: true
+        case .ready, .failed: false
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -199,6 +208,28 @@ struct CampusRootView: View {
         }
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
+        }
+        .onChange(of: imported.hasRestored) { _, restored in
+            guard restored else { return }
+            let pendingDay = pendingImportedDay
+            pendingImportedDay = nil
+            if let week = Self.restoredImportedWeek(
+                pendingDay: pendingDay, focusedDay: timetableDay,
+                isViewingImportedTimetable: destination == .timetable && showImported,
+                index: imported.index, current: imported.selection
+            ) {
+                imported.select(week)
+            }
+        }
+        .onChange(of: schoolAccount.status) { old, status in
+            guard old == .loading, status != .loading, let day = pendingAccountDay else { return }
+            pendingAccountDay = nil
+            guard destination == .timetable, !showImported, timetableDay == day,
+                  !schoolAccount.isChanging, !schoolAccount.cleanupRequired else { return }
+            showTimetable(on: day)
+        }
+        .onChange(of: campusIndexIsPending) { _, pending in
+            if !pending { handleWeekActionsReady() }
         }
         .background {
             RootBackgroundCoordinator(
@@ -219,10 +250,7 @@ struct CampusRootView: View {
                 todoWidgetBridge: todoWidgetBridge,
                 isOnHomeRoot: destination == .home && path.isEmpty,
                 onWeekActionsReady: handleWeekActionsReady,
-                onClearPendingJump: {
-                    pendingCampusJump = nil
-                    timetable.clearLoginJump()
-                },
+                onClearPendingJump: clearPendingWeek,
                 syncWidgets: { now, force in await syncWidgets(now: now, force: force) }
             )
         }
@@ -311,10 +339,10 @@ struct CampusRootView: View {
     private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
 
     private func handleWeekActionsReady() {
-        guard let jump = pendingCampusJump else { return }
+        guard timetable.allowsWeekActions, !campusIndexIsPending, let jump = pendingCampusJump else { return }
         pendingCampusJump = nil
         if jump.authorization.isValid(), jump.session == timetable.sessionGeneration,
-           destination == .timetable, !showImported {
+           destination == .timetable, !showImported, timetableDay == jump.day {
             selectCampusWeek(on: jump.day)
         }
     }
@@ -342,7 +370,7 @@ struct CampusRootView: View {
 
     private func select(_ item: CampusDestination) {
         guard destination != item else { return }
-        if item != .timetable { pendingCampusJump = nil; timetable.clearLoginJump() }
+        if item != .timetable { clearPendingWeek() }
         path = []
         destination = item
     }
@@ -378,26 +406,22 @@ struct CampusRootView: View {
             path = []
             showTimetable(on: day)
         case .account:
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
+            clearPendingWeek()
             widgetTodoModal = nil
             destination = .home
             path = [.schoolAccount]
         case .cardBalance:
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
+            clearPendingWeek()
             widgetTodoModal = nil
             destination = .home
             path = [.cardBalance]
         case .power:
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
+            clearPendingWeek()
             widgetTodoModal = nil
             destination = .home
             path = [.power(powerWidgetCampus)]
         case .todo(let action):
-            pendingCampusJump = nil
-            timetable.clearLoginJump()
+            clearPendingWeek()
             let today = CampusClock.day(.now)
             switch action {
             case .list:
@@ -417,19 +441,46 @@ struct CampusRootView: View {
         }
     }
 
+    private func clearPendingWeek() {
+        pendingImportedDay = nil
+        pendingAccountDay = nil
+        pendingCampusJump = nil
+        timetable.clearLoginJump()
+    }
+
     private func showTimetable(on day: String) {
         timetableDay = day
         select(.timetable)
-        pendingCampusJump = nil
-        timetable.clearLoginJump()
+        clearPendingWeek()
         if showImported {
-            if let week = imported.index?.activeWeek(on: day), imported.selection != week { imported.select(week) }
-        } else if !timetable.allowsWeekActions, let authorization = schoolAccount.authorizationToken() {
+            if !imported.hasRestored {
+                pendingImportedDay = day
+            } else if let week = imported.index?.activeWeek(on: day), imported.selection != week {
+                imported.select(week)
+            }
+            return
+        }
+        // Bind a cold-start jump to the restored account, which invalidates the initial token.
+        if schoolAccount.status == .loading {
+            pendingAccountDay = day
+            return
+        }
+        if !timetable.allowsWeekActions || campusIndexIsPending,
+           let authorization = schoolAccount.authorizationToken() {
             pendingCampusJump = (day, authorization, timetable.sessionGeneration)
             timetable.setLoginJump(day: day, token: authorization)
         } else {
             selectCampusWeek(on: day)
         }
+    }
+
+    static func restoredImportedWeek(
+        pendingDay: String?, focusedDay: String?, isViewingImportedTimetable: Bool,
+        index: SchoolIndex?, current: WeekSelection?
+    ) -> WeekSelection? {
+        guard isViewingImportedTimetable, let pendingDay, pendingDay == focusedDay,
+              let target = index?.activeWeek(on: pendingDay), target != current else { return nil }
+        return target
     }
 
     private func selectCampusWeek(on day: String) {
