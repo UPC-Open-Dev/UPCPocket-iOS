@@ -141,7 +141,7 @@ final class GradesModel {
         if snapshotStore.restoresInBackground {
             restoreInBackground(from: snapshotStore, version: version, account: account)
         } else {
-            applySnapshot(snapshotStore.load(), version: version)
+            applySnapshot(GradesSnapshotRestoreResult(snapshotStore.load(), accountVersion: version), version: version)
         }
     }
 
@@ -155,17 +155,21 @@ final class GradesModel {
         Task { [weak self] in
             guard self?.restoreRequest?.id == requestID else { return }
             let result = await store.loadAsync()
+            guard self?.restoreRequest?.id == requestID else { return }
+            let restored = await Task.detached(priority: .utility) {
+                GradesSnapshotRestoreResult(result, accountVersion: version)
+            }.value
             guard let self, self.restoreRequest?.id == requestID else { return }
             self.restoreRequest = nil
             self.restoringCache = false
             guard self.generation == current, !self.pendingClear, !self.busy,
                   account.revision == revision, !account.isChanging, account.hasSavedAccount,
                   (try? account.balanceAccount()?.version) == version else { return }
-            self.applySnapshot(result, version: version)
+            self.applySnapshot(restored, version: version)
         }
     }
 
-    private func applySnapshot(_ result: GradesSnapshotLoadResult, version: String) {
+    private func applySnapshot(_ result: GradesSnapshotRestoreResult, version: String) {
         switch result {
         case .missing:
             if snapshotAccountVersion != version {
@@ -183,25 +187,20 @@ final class GradesModel {
             }
             snapshotAccountVersion = version
             cacheStatus = .unreadable
-        case .loaded(let snapshot):
-            if snapshot.accountVersion == version {
-                accountReport = snapshot.toGradesReport()
-                syncedAtEpochMillis = snapshot.savedAtEpochMillis
-                snapshotAccountVersion = version
-                hasRetainedTerms = snapshot.isIncomplete
-                saveIssue = nil
-                cacheStatus = .ready(
-                    savedAtEpochMillis: snapshot.savedAtEpochMillis,
-                    incomplete: snapshot.isIncomplete
-                )
-                filterGeneration += 1
-            } else {
-                accountReport = nil
-                syncedAtEpochMillis = nil
-                snapshotAccountVersion = version
-                hasRetainedTerms = false
-                cacheStatus = .missing
-            }
+        case .loaded(let report, let savedAtEpochMillis, let incomplete):
+            accountReport = report.value
+            syncedAtEpochMillis = savedAtEpochMillis
+            snapshotAccountVersion = version
+            hasRetainedTerms = incomplete
+            saveIssue = nil
+            cacheStatus = .ready(savedAtEpochMillis: savedAtEpochMillis, incomplete: incomplete)
+            filterGeneration += 1
+        case .wrongAccount:
+            accountReport = nil
+            syncedAtEpochMillis = nil
+            snapshotAccountVersion = version
+            hasRetainedTerms = false
+            cacheStatus = .missing
         }
     }
 
