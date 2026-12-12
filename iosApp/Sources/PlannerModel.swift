@@ -121,13 +121,20 @@ struct ReminderReopenFailure: Identifiable {
     private(set) var todoSortMode: PlannerTodoSortMode = .date
     private var manualOrder: [UUID]?
     private(set) var completedPhase: FocusPhase?
-    private(set) var storageIssue: String?
+    private var storageFailure: PlannerStorage.Issue?
+    var storageIssue: String? { storageFailure?.rawValue }
     private(set) var itemsRevision = 0
     private(set) var hasRestored = false
+    private(set) var savedItemsRevision = 0
+    private(set) var isWriting = false
     @ObservationIgnored private var writeGeneration = 0
+    @ObservationIgnored private var pendingFocus: (timer: FocusTimer?, requestPermission: Bool)?
+    private(set) var pendingCompletion: FocusPhase?
     @ObservationIgnored private var agendaIndex: PlannerAgendaIndex?
     @ObservationIgnored private var todoCache: [Bool: [PlannerItem]] = [:]
 
+    var canRetrySave: Bool { storageFailure == .write && !isWriting }
+    var hasSavedAgenda: Bool { hasRestored && savedItemsRevision == itemsRevision && storageFailure != .write }
     var canEdit: Bool { hasRestored && storageIssue == nil }
     private var reminderAttempts: [UUID: UUID] = [:]
     private(set) var reminderFailures: [ReminderReopenFailure] = []
@@ -165,8 +172,13 @@ struct ReminderReopenFailure: Identifiable {
         selectedTagID = snapshot.selectedTagID
         todoSortMode = snapshot.todoSortMode ?? .date
         manualOrder = snapshot.manualOrder
-        storageIssue = restored.issue
+        storageFailure = restored.issue
         invalidateItems()
+        if restored.issue != .write {
+            savedItemsRevision = itemsRevision
+        } else {
+            pendingFocus = (timer, false)
+        }
         hasRestored = true
         reconcile(now: now)
         if canEdit, snapshot.timer == timer {
@@ -430,7 +442,7 @@ struct ReminderReopenFailure: Identifiable {
     }
 
     func start(phase: FocusPhase, minutes: Int, now: Date = .now) {
-        guard canEdit, timer == nil, (1...180).contains(minutes) else { return }
+        guard canEdit, timer == nil, pendingCompletion == nil, (1...180).contains(minutes) else { return }
         completedPhase = nil
         setFocusTimer(FocusTimer(phase: phase, minutes: minutes,
                                  deadline: now.addingTimeInterval(Double(minutes * 60)),
@@ -505,20 +517,18 @@ struct ReminderReopenFailure: Identifiable {
         if current.phase == .work {
             records.append(FocusRecord(finishedAt: deadline, minutes: current.minutes, tagName: current.tagName))
         }
-        completedPhase = current.phase
+        pendingCompletion = current.phase
         setFocusTimer(nil)
-        if storageIssue == nil {
-            defaults.set((current.phase == .work ? FocusPhase.rest : .work).rawValue, forKey: "focus.nextPhase")
-        }
     }
     private func setFocusTimer(_ value: FocusTimer?, requestPermission: Bool = false) {
         timer = value
+        pendingFocus = (value, requestPermission)
         persist()
-        focusNotifications?.synchronize(storageIssue == nil ? value : nil, requestPermission: requestPermission)
     }
 
     func flushPendingWrites() async -> Bool {
-        if backgroundFileStorage {
+        // An edit can arrive while the barrier is queued. Include that generation as well.
+        while backgroundFileStorage && (!hasRestored || isWriting) {
             await withCheckedContinuation { continuation in
                 PlannerStorage.queue.async {
                     DispatchQueue.main.async { continuation.resume() }
@@ -531,33 +541,62 @@ struct ReminderReopenFailure: Identifiable {
     private func persist(changedItems: Bool = false) {
         guard canEdit else { return }
         if changedItems { invalidateItems() }
+        writeSnapshot()
+    }
+
+    func retrySave() {
+        // Failed writes lock edits, so the current model is still the latest complete snapshot.
+        guard canRetrySave else { return }
+        writeSnapshot()
+    }
+
+    private func writeSnapshot() {
         let snapshot = PlannerSnapshot(
             items: allItems, records: records, timer: timer, tags: tags, selectedTagID: selectedTagID,
             todoSortMode: todoSortMode, manualOrder: manualOrder
         )
         if backgroundFileStorage, let storageURL {
+            isWriting = true
             writeGeneration &+= 1
             let generation = writeGeneration
             PlannerStorage.queue.async { [weak self] in
-                do {
-                    let data = try JSONEncoder().encode(snapshot)
-                    try PlannerStorage.write(data, to: storageURL)
-                } catch {
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.writeGeneration == generation else { return }
-                        self.storageIssue = PlannerStorage.writeIssue
-                        self.focusNotifications?.synchronize(nil)
-                    }
+                let result = Result {
+                    try PlannerStorage.write(JSONEncoder().encode(snapshot), to: storageURL)
+                }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.writeGeneration == generation else { return }
+                    self.finishWrite(result)
                 }
             }
             return
         }
-        do {
+        finishWrite(Result {
             let data = try JSONEncoder().encode(snapshot)
             if let storageURL { try PlannerStorage.write(data, to: storageURL) }
             else { defaults.set(data, forKey: key) }
-        } catch {
-            storageIssue = PlannerStorage.writeIssue
+        })
+    }
+
+    private func finishWrite(_ result: Result<Void, Error>) {
+        isWriting = false
+        guard case .success = result else {
+            storageFailure = .write
+            return
+        }
+        if storageIssue != nil {
+            if storageURL != nil { defaults.removeObject(forKey: key) }
+            storageFailure = nil
+        }
+        if savedItemsRevision != itemsRevision { savedItemsRevision = itemsRevision }
+        if let pendingCompletion {
+            let nextPhase: FocusPhase = pendingCompletion == .work ? .rest : .work
+            defaults.set(nextPhase.rawValue, forKey: "focus.nextPhase")
+            completedPhase = pendingCompletion
+            self.pendingCompletion = nil
+        }
+        if let pendingFocus {
+            focusNotifications?.synchronize(pendingFocus.timer, requestPermission: pendingFocus.requestPermission)
+            self.pendingFocus = nil
         }
     }
 }

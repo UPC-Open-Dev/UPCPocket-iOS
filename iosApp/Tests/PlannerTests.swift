@@ -277,6 +277,78 @@ final class PlannerTests: XCTestCase {
         XCTAssertNotNil(corrupted.storageIssue)
         XCTAssertTrue(corrupted.allItems.isEmpty)
     }
+    func testFailedWriteKeepsLatestEditsAndDefersWidgetUntilRetry() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let blocked = root.appendingPathComponent("blocked")
+        let file = blocked.appendingPathComponent("planner.json")
+        let widget = root.appendingPathComponent("widget.json")
+        let bridge = TodoWidgetBridge(fileURL: widget, reloadWidgets: {})
+        let model = LocalPlanner(defaults: defaults(), storageURL: file, backgroundFileStorage: true)
+        XCTAssertFalse(model.canEdit)
+        XCTAssertNil(model.saveItem(title: "too early", scheduledAt: nil))
+        let startup = await bridge.sync(planner: model)
+        XCTAssertEqual(startup, .deferred)
+        let restored = await model.flushPendingWrites()
+        XCTAssertTrue(restored)
+        await bridge.sync(planner: model)
+        let original = try Data(contentsOf: widget)
+        try Data().write(to: blocked)
+        let id = try XCTUnwrap(model.saveItem(title: "草稿", scheduledAt: nil))
+        XCTAssertEqual(model.saveItem(id: id, title: "最终版本", scheduledAt: nil), id)
+        XCTAssertFalse(model.hasSavedAgenda)
+        let failed = await model.flushPendingWrites()
+        XCTAssertFalse(failed)
+        XCTAssertTrue(model.canRetrySave)
+        XCTAssertFalse(model.canEdit)
+        XCTAssertEqual(model.allItems.map(\.title), ["最终版本"])
+        let deferred = await bridge.sync(planner: model, force: true)
+        XCTAssertEqual(deferred, .deferred)
+        XCTAssertEqual(try Data(contentsOf: widget), original)
+
+        try manager.removeItem(at: blocked)
+        model.retrySave()
+        XCTAssertFalse(model.canRetrySave)
+        let saved = await model.flushPendingWrites()
+        XCTAssertTrue(saved)
+        XCTAssertTrue(model.hasSavedAgenda)
+        await bridge.sync(planner: model)
+        XCTAssertEqual(TodoWidgetStore(fileURL: widget).load()?.tasks.first?.title, "最终版本")
+        XCTAssertEqual(LocalPlanner(defaults: defaults(), storageURL: file).allItems, model.allItems)
+    }
+
+    func testFailedMigrationKeepsLegacyUntilRetryAndReadErrorsStayReadOnly() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        try Data().write(to: root)
+        let file = root.appendingPathComponent("planner.json")
+        let store = defaults()
+        let legacy = LocalPlanner(defaults: store)
+        legacy.saveItem(title: "保留", scheduledAt: nil)
+        let model = LocalPlanner(defaults: store, storageURL: file, backgroundFileStorage: true)
+        let migrated = await model.flushPendingWrites()
+        XCTAssertFalse(migrated)
+        XCTAssertTrue(model.canRetrySave)
+        XCTAssertNotNil(store.data(forKey: "localPlanner.v1"))
+        try manager.removeItem(at: root)
+        model.retrySave()
+        let saved = await model.flushPendingWrites()
+        XCTAssertTrue(saved)
+        XCTAssertNil(store.data(forKey: "localPlanner.v1"))
+        XCTAssertEqual(LocalPlanner(defaults: defaults(), storageURL: file).allItems, legacy.allItems)
+
+        let corrupt = Data("invalid".utf8)
+        try corrupt.write(to: file)
+        let broken = LocalPlanner(defaults: store, storageURL: file, backgroundFileStorage: true)
+        let restored = await broken.flushPendingWrites()
+        XCTAssertFalse(restored)
+        XCTAssertFalse(broken.canRetrySave)
+        broken.retrySave()
+        XCTAssertEqual(try Data(contentsOf: file), corrupt)
+    }
+
     func testBackgroundPlannerMigratesAndPersistsOrderedEdits() async throws {
         let storage = defaults()
         let now = Date(timeIntervalSinceReferenceDate: 200)

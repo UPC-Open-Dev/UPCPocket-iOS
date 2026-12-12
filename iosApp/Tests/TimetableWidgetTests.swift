@@ -228,6 +228,14 @@ final class TimetableWidgetTests: XCTestCase {
         await bridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: false, palette: .ocean, now: now)
         XCTAssertEqual(reloadCount, 1)
 
+        // A cold launch must not replace the saved widget with an empty imported timetable.
+        let loading = ImportedTimetableStore(directory: importDir)
+        let deferred = await bridge.sync(timetable: timetable, imported: loading, account: account,
+                                         planner: planner, showImported: true, palette: .classic, now: now)
+        XCTAssertEqual(deferred, .deferred)
+        XCTAssertEqual(store.load()?.source, savedCampus.source)
+        XCTAssertEqual(reloadCount, 1)
+
         // Switching to imported uses imported courses
         await bridge.sync(timetable: timetable, imported: imported, account: account, planner: planner, showImported: true, palette: .classic, now: now)
         XCTAssertEqual(reloadCount, 2)

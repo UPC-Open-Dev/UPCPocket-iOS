@@ -3,6 +3,25 @@ import UPCPocketKit
 @testable import UPCPocket
 
 final class DirectoryGroupingTests: XCTestCase {
+    func testOfficeRowsRetainCampusFilteringOrderAndDetail() async throws {
+        let directory = try XCTUnwrap(CampusDirectory.companion.parse(raw: BundledJSONLoader.string(named: "DirectoryData")))
+        let store = CampusDirectoryStore()
+        for code in ["all", "tdw", "gzk", "dy"] {
+            let results = await store.results(for: OfficeDirectoryQuery(campus: code, keyword: ""))
+            let grouped = try XCTUnwrap(results)
+            for unit in grouped.colleges + grouped.otherUnits {
+                let expected = directory.officesForUnit(unitId: unit.id, campus: code)
+                XCTAssertEqual(unit.offices.map(\.id), expected.map(\.id))
+                XCTAssertEqual(unit.offices.map(\.name), expected.map(\.name))
+            }
+            let filtered = await store.results(for: OfficeDirectoryQuery(campus: code, keyword: "8"))
+            let matches = try XCTUnwrap(filtered).matches
+            let expected = directory.search(campus: code, keyword: "8")
+            XCTAssertEqual(matches.map(\.detail.id), expected.map(\.id))
+            XCTAssertEqual(matches.map(\.title), expected.map { $0.unit == $0.name ? $0.name : "\($0.unit) · \($0.name)" })
+        }
+    }
+
     func testBundledUnitGroupingAndCampusCounts() throws {
         let directory = try XCTUnwrap(CampusDirectory.companion.parse(raw: BundledJSONLoader.string(named: "DirectoryData")))
         XCTAssertEqual(directory.search(campus: "all", keyword: "").count, 124)

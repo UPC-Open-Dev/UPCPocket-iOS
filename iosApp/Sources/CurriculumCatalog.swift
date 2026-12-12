@@ -402,7 +402,7 @@ struct CurriculumCatalog {
         return try await offMain { try open(root: root) }
     }
 
-    private static func open(root: URL) throws -> Self {
+    static func open(root: URL) throws -> Self {
         if let cached = Self.cache.header(for: root) { return cached }
         let index: Index = try read("index.json", root: root)
         guard index.schemaVersion == 2, !index.cohorts.isEmpty else { throw LoadError.invalidData }
@@ -422,7 +422,10 @@ struct CurriculumCatalog {
             let locations = Array(shardLocations(cohort: cohort, college: college).dropFirst(offset))
             // Browsing pages through the same ordered catalog. Search checks every shard in the chosen scope.
             let count = term.isEmpty ? min(4, locations.count) : locations.count
-            let rows = try entries(in: Array(locations.prefix(count))).filter { Self.matches($0, term: term) }
+            let rows = try entries(in: Array(locations.prefix(count))).filter {
+                try Task.checkCancellation()
+                return Self.matches($0, term: term)
+            }
             return DirectoryPage(entries: rows, nextShard: count < locations.count ? offset + count : nil)
         }
     }
@@ -433,7 +436,11 @@ struct CurriculumCatalog {
             if let exact = try entries(in: shardLocations(cohort: cohort, college: collegeId)).first(where: { $0.id == majorId }) {
                 return exact
             }
-            return try entries(in: shardLocations(cohort: cohort, college: nil)).first { $0.id == majorId }
+            // A saved college ID can predate a reorganization. Stop at the matching shard.
+            for location in shardLocations(cohort: cohort, college: nil) where location.1.id != collegeId {
+                if let match = try entries(in: [location]).first(where: { $0.id == majorId }) { return match }
+            }
+            return nil
         }
     }
 
@@ -459,9 +466,12 @@ struct CurriculumCatalog {
     }
 
     private static func offMain<Value: Sendable>(_ operation: @escaping @Sendable () throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
         let task = Task.detached(priority: .userInitiated, operation: operation)
         return try await withTaskCancellationHandler {
-            try await task.value
+            let result = try await task.value
+            try Task.checkCancellation()
+            return result
         } onCancel: {
             task.cancel()
         }

@@ -4,22 +4,42 @@ import UniformTypeIdentifiers
 import SwiftUI
 import UIKit
 
-private final class BackgroundPhoto: Transferable, Sendable {
+// The picker owns its URL only until the transfer closure returns.
+final class PickedBackground: Transferable, Sendable {
     let url: URL
 
-    init(url: URL) { self.url = url }
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .image) { received in
-            let copy = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(received.file.pathExtension)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return BackgroundPhoto(url: copy)
+    init(copying source: URL, directory: URL = CustomBackgroundStore.importDirectory) throws {
+        let target = directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        do {
+            // Protect even a partially transferred photo if the process is interrupted.
+            guard FileManager.default.createFile(atPath: target.path, contents: nil,
+                                                 attributes: [.protectionKey: FileProtectionType.complete]) else {
+                throw CustomBackgroundError.saveFailed
+            }
+            let input = try FileHandle(forReadingFrom: source)
+            defer { try? input.close() }
+            let output = try FileHandle(forWritingTo: target)
+            defer { try? output.close() }
+            while let chunk = try input.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+                try Task.checkCancellation()
+                try output.write(contentsOf: chunk)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
         }
+        url = target
     }
 
     deinit { try? FileManager.default.removeItem(at: url) }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in
+            try PickedBackground(copying: received.file)
+        }
+    }
 }
 
 struct AppearanceSettingsView: View {
@@ -58,11 +78,11 @@ struct AppearanceSettingsView: View {
         }
         .onChange(of: pickedGlobalItem) { _, item in
             guard let item else { return }
-            pickedGlobalItem = nil
             pickerReadError = nil
             Task {
+                defer { pickedGlobalItem = nil }
                 do {
-                    if let photo = try await item.loadTransferable(type: BackgroundPhoto.self) {
+                    if let photo = try await item.loadTransferable(type: PickedBackground.self) {
                         guard !Task.isCancelled else { return }
                         await appearance.importBackground(.file(photo.url), slot: .global)
                         withExtendedLifetime(photo) {}
@@ -83,11 +103,11 @@ struct AppearanceSettingsView: View {
         }
         .onChange(of: pickedCardItem) { _, item in
             guard let item else { return }
-            pickedCardItem = nil
             cardPickerReadError = nil
             Task {
+                defer { pickedCardItem = nil }
                 do {
-                    if let photo = try await item.loadTransferable(type: BackgroundPhoto.self) {
+                    if let photo = try await item.loadTransferable(type: PickedBackground.self) {
                         guard !Task.isCancelled else { return }
                         await appearance.importBackground(.file(photo.url), slot: .campusCard)
                         withExtendedLifetime(photo) {}
@@ -407,7 +427,7 @@ struct AppearanceSettingsView: View {
                     subtitle: "作用于全应用页面底图（启用后首页将自动隐藏插画头图，仅通过系统相册选取）",
                     badgeTitle: "已启用全局背景",
                     image: appearance.customBackgroundImage,
-                    isImporting: appearance.isImportingBackground,
+                    isImporting: appearance.isImportingBackground || pickedGlobalItem != nil,
                     opacity: $settings.customBackgroundOpacity,
                     errorMessage: pickerReadError ?? appearance.backgroundError,
                     pickerItem: $pickedGlobalItem,
@@ -424,7 +444,7 @@ struct AppearanceSettingsView: View {
                     subtitle: "作用于校园卡余额主卡片内部背景",
                     badgeTitle: "已启用校园卡背景",
                     image: appearance.customCardBackgroundImage,
-                    isImporting: appearance.isImportingCardBackground,
+                    isImporting: appearance.isImportingCardBackground || pickedCardItem != nil,
                     opacity: $settings.customCardBackgroundOpacity,
                     errorMessage: cardPickerReadError ?? appearance.cardBackgroundError,
                     pickerItem: $pickedCardItem,

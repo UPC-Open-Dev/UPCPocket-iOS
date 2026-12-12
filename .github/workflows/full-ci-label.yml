@@ -1,0 +1,17 @@
+name: Full CI on label
+
+on:
+  pull_request:
+    types: [labeled]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Keep label events out of the required workflow's check names and concurrency group.
+# The called workflow sees this caller's github.workflow and the original PR payload.
+jobs:
+  full:
+    name: Full CI
+    if: github.event.label.name == 'run-full-ci'
+    uses: ./.github/workflows/kmp-ci.yml

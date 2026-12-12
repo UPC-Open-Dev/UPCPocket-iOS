@@ -98,7 +98,8 @@ struct TimetableGrid: View {
         return HStack(alignment: .top, spacing: 0) {
             axis(width: axisWidth)
             HStack(alignment: .top, spacing: 0) {
-                ForEach(week.days, id: \.self) { day in
+                // The seven column slots survive a week change. Their dates and actions still update.
+                ForEach(Array(week.days.enumerated()), id: \.offset) { _, day in
                     dayColumn(
                         day,
                         blocks: blocksByDay[day] ?? [],
@@ -175,7 +176,8 @@ struct TimetableGrid: View {
                 rowHeight: rowHeight,
                 horizontalInset: compact ? 1 : 3
             ) {
-                ForEach(blocks) { block in
+                // Merged ranges cannot overlap within a day. Preserve the slot across weeks.
+                ForEach(blocks, id: \.firstPeriod) { block in
                     courseButton(block, width: width, compact: compact)
                         .layoutValue(key: TimetablePeriodRangeKey.self, value: block.firstPeriod...block.lastPeriod)
                 }

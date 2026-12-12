@@ -84,7 +84,7 @@ struct FocusView: View {
                     Section("专注统计") {
                         Text("今日 \(model.focusedMinutes(on: today)) 分钟 · 累计 \(model.records.reduce(0) { $0 + $1.minutes }) 分钟")
                         Text("完成 \(model.records.count) 次专注")
-                        Button("补录") { showManual = true }.disabled(model.storageIssue != nil)
+                        Button("补录") { showManual = true }.disabled(!model.canEdit)
                     }
                     Section("专注记录") {
                         if model.records.isEmpty { Text("完成一次专注后，记录会显示在这里。").foregroundStyle(.secondary) }
@@ -119,7 +119,7 @@ struct FocusView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("补录") {
                                 if let minutes = Int(manualMinutes), model.addManualFocus(minutes: minutes, daysBack: daysBack) { showManual = false }
-                            }.disabled(!(Int(manualMinutes).map { (1...9999).contains($0) } ?? false) || model.storageIssue != nil)
+                            }.disabled(!(Int(manualMinutes).map { (1...9999).contains($0) } ?? false) || !model.canEdit)
                         }
                     }
                 }
@@ -156,7 +156,7 @@ struct FocusView: View {
                     .frame(maxWidth: .infinity, minHeight: 42)
             }
             .pocketPrimaryButton(tint: appearance.resolvedSelectionColor)
-            .disabled(model.storageIssue != nil)
+            .disabled(!model.canEdit || model.pendingCompletion != nil)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     timerActions
@@ -166,7 +166,7 @@ struct FocusView: View {
                 }
             }
             .pocketSecondaryButton()
-            .disabled(timer == nil || model.storageIssue != nil)
+            .disabled(timer == nil || !model.canEdit)
             if let completed = model.completedPhase, timer == nil {
                 Text(completed == .work ? "专注完成，已保存记录" : "休息结束")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -202,7 +202,7 @@ struct FocusView: View {
                 Section("新建标签") {
                     TextField("标签名", text: $tagText)
                     Button("新建") { if model.createTag(tagText) { tagText = "" } }
-                        .disabled(tagText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.storageIssue != nil)
+                        .disabled(tagText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.canEdit)
                 }
                 Section("管理标签") {
                     ForEach(model.activeTags) { tag in
