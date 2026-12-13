@@ -104,6 +104,8 @@ struct PageScroll<Content: View>: View {
                     }
                 }
         }
+        .contentMargins(.bottom, isRootTab ? 84 : 0, for: .scrollContent)
+        .contentMargins(.bottom, isRootTab ? 84 : 0, for: .scrollIndicators)
         .background {
             if !isRootTab {
                 PocketBackdrop()

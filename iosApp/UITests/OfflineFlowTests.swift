@@ -67,7 +67,8 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         let firstCategory = app.buttons["学习与空间"].firstMatch
         XCTAssertTrue(firstCategory.isHittable)
-        let list = app.scrollViews.containing(.button, identifier: "学习与空间").firstMatch
+        let pageScrolls = app.scrollViews.matching(NSPredicate(format: "identifier != %@", "campus.rootPager"))
+        let list = pageScrolls.containing(.button, identifier: "学习与空间").firstMatch
         list.swipeUp(velocity: .slow)
         XCTAssertFalse(firstCategory.exists && firstCategory.isHittable)
         // Use a visible row so this also covers compact and wide layouts.
@@ -88,8 +89,8 @@ final class OfflineFlowTests: XCTestCase {
         // XCTest can enumerate retained scroll containers even when UIKit hides them.
         // Only the current one may expose content (including indicators) or accept taps.
         let labeled = NSPredicate(format: "label != nil AND label != ''")
-        XCTAssertEqual(app.scrollViews.containing(labeled).count, 1)
-        XCTAssertEqual(app.scrollViews.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+        XCTAssertEqual(pageScrolls.containing(labeled).count, 1)
+        XCTAssertEqual(pageScrolls.allElementsBoundByIndex.filter(\.isHittable).count, 1)
         app.buttons["首页"].tap()
         XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 5))
         XCTAssertFalse(stats.exists)
@@ -101,6 +102,51 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertFalse(firstCategory.exists && firstCategory.isHittable)
         XCTAssertTrue(row.isHittable)
         XCTAssertEqual(row.frame.midY, y, accuracy: 2)
+    }
+
+    func testHorizontalSwipeSwitchesTabsAndRespectsPagingLocks() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let pager = app.scrollViews["campus.rootPager"].firstMatch
+        let homeTab = app.buttons["首页"]
+        let timetableTab = app.buttons["课表"]
+        let servicesTab = app.buttons["服务"]
+        XCTAssertTrue(pager.waitForExistence(timeout: 10))
+        XCTAssertTrue(homeTab.isSelected)
+
+        // Left swipe advances Home -> Timetable -> Services
+        pager.swipeLeft(velocity: .fast)
+        XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 10))
+        XCTAssertTrue(timetableTab.isSelected)
+
+        pager.swipeLeft(velocity: .fast)
+        let search = app.textFields["搜索服务"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(servicesTab.isSelected)
+
+        // Focusing search locks horizontal paging (drag along inert title row so no service button is tapped)
+        search.tap()
+        let titleHeader = app.staticTexts["校园服务"].firstMatch
+        let dragStart = titleHeader.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let dragEnd = dragStart.withOffset(CGVector(dx: app.windows.firstMatch.frame.width * 0.6, dy: 0))
+        dragStart.press(forDuration: 0.02, thenDragTo: dragEnd)
+        XCTAssertTrue(servicesTab.isSelected)
+        search.typeText("\n")
+
+        // Pushing a detail view locks paging and preserves Services upon return
+        let classroom = app.buttons["空闲教室"].firstMatch
+        XCTAssertTrue(classroom.waitForExistence(timeout: 10))
+        classroom.tap()
+        XCTAssertTrue(app.navigationBars["空闲教室"].waitForExistence(timeout: 10))
+        app.navigationBars["空闲教室"].buttons.firstMatch.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(servicesTab.isSelected)
+
+        // Swiping right returns cleanly to Timetable
+        pager.swipeRight(velocity: .fast)
+        XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 10))
+        XCTAssertTrue(timetableTab.isSelected)
     }
 
     func testServiceSearchSurvivesTabSwitchAndDetailNavigation() {

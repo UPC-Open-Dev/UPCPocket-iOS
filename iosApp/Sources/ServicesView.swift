@@ -142,22 +142,29 @@ final class ServiceDirectory {
 
 private struct ServiceHeaderVisibility: ViewModifier {
     @Environment(\.isTabActive) private var active
-    @Environment(\.isTabSelected) private var selected
+    @Environment(\.isTabVisible) private var visible
     @State private var height: CGFloat = 0
     let searchFocused: FocusState<Bool>.Binding
+    let onSearchFocusChange: (Bool) -> Void
 
     func body(content: Content) -> some View {
         // The native editor exposes accessibility nodes even at zero opacity.
         // Keep the list viewport stable while the editor is offscreen.
         Group {
-            if selected {
+            if visible {
                 content.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
             } else {
                 Color.clear.frame(height: height)
             }
         }
-        .onChange(of: active) { _, visible in
-            if !visible { searchFocused.wrappedValue = false }
+        .onChange(of: active) { _, active in
+            if !active {
+                searchFocused.wrappedValue = false
+                onSearchFocusChange(false)
+            }
+        }
+        .onChange(of: searchFocused.wrappedValue, initial: true) { _, focused in
+            onSearchFocusChange(focused && active)
         }
     }
 }
@@ -170,8 +177,8 @@ struct ServicesView: View {
     @FocusState private var searchFocused: Bool
     let directory: ServiceDirectory
     let open: (CampusService) -> Void
-    @Binding var category: ServiceCategory
-    @Binding var query: String
+    @Bindable var filter: ServicesFilterState
+    var onSearchFocusChange: (Bool) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -180,7 +187,10 @@ struct ServicesView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
-                .modifier(ServiceHeaderVisibility(searchFocused: $searchFocused))
+                .modifier(ServiceHeaderVisibility(
+                    searchFocused: $searchFocused,
+                    onSearchFocusChange: onSearchFocusChange
+                ))
             PageScroll(maxWidth: 800, isRootTab: true) {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ServiceFilterLayout(spacing: 8) {
@@ -189,12 +199,12 @@ struct ServicesView: View {
                         }
                     }
                     .pocketGlassGroup()
-                    let sections = (category == .all && query.isEmpty)
+                    let sections = (filter.category == .all && filter.query.isEmpty)
                         ? directory.defaultSections
-                        : directory.sections(category: category, query: query)
+                        : directory.sections(category: filter.category, query: filter.query)
                     if sections.isEmpty {
                         StatePanel(title: "没有匹配的服务", detail: "换个关键词，或切回全部。", icon: "magnifyingglass",
-                                   actionLabel: query.isEmpty ? nil : "清除搜索") { query = "" }
+                                   actionLabel: filter.query.isEmpty ? nil : "清除搜索") { filter.query = "" }
                     } else {
                         ForEach(sections) { section in
                             serviceGroup(section.category, items: section.items)
@@ -225,14 +235,14 @@ struct ServicesView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("搜索服务", text: $query)
+            TextField("搜索服务", text: $filter.query)
                 .focused($searchFocused)
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
                 .accessibilityLabel("搜索服务")
-            if !query.isEmpty {
+            if !filter.query.isEmpty {
                 Button {
-                    query = ""
+                    filter.query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .frame(width: 44, height: 44)
@@ -249,7 +259,7 @@ struct ServicesView: View {
     }
 
     private func filterButton(_ item: ServiceCategory) -> some View {
-        let selected = category == item
+        let selected = filter.category == item
         let accent = appearance.resolvedAccentColor
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
         let shape = RoundedRectangle(cornerRadius: 14)
@@ -261,7 +271,7 @@ struct ServicesView: View {
         return Button {
             PocketHaptics.selection()
             PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                category = item
+                filter.category = item
             }
             searchFocused = false
         } label: {

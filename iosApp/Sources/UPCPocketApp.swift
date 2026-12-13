@@ -7,17 +7,12 @@ import UPCPocketKit
 struct UPCPocketApp: App {
     @State private var timetable: TimetableModel
     @State private var schoolAccount: SchoolAccountModel
-    @State private var classrooms = ClassroomModel(service: SchoolKitService())
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner(focusNotifications: .live, backgroundFileStorage: true)
     @State private var imported: ImportedTimetableStore
-
     @State private var power: PowerModel
-    @State private var library = LibraryModel()
-    @State private var chaoxing: ChaoxingModel
     @State private var cardBalance: CardBalanceModel
-    @State private var grades: GradesModel
-    @State private var curriculumTarget: CurriculumTargetStore
+    @State private var featureStore: CampusFeatureStore
     @State private var appearance: AppearanceModel
     @State private var homePreferences = HomePreferencesModel()
     @State private var diagnostics: DiagnosticSettingsModel
@@ -38,15 +33,13 @@ struct UPCPocketApp: App {
         let todoBridge = TodoWidgetBridge(diagnostics: diagnosticsModel)
         let account = SchoolAccountModel()
         let balance = CardBalanceModel(diagnostics: diagnosticsModel)
-        let seat = ChaoxingModel()
-        let gradesModel = GradesModel(snapshotStore: GradesSnapshotStore(), diagnostics: diagnosticsModel)
         let powerModel = PowerModel(diagnostics: diagnosticsModel)
-        let targetStore = CurriculumTargetStore()
+        let features = CampusFeatureStore(diagnostics: diagnosticsModel)
         let coordinator = AccountCleanupCoordinator(
-            signOutChaoxing: { seat.signOut() },
+            signOutChaoxing: { features.signOutChaoxing() },
             clearCardBalance: { try await balance.clearForAccountChange() },
-            clearGrades: { try await gradesModel.clearForAccountChange() },
-            clearCurriculumTarget: { try targetStore.clearForAccountChange() },
+            clearGrades: { try await features.clearGradesForAccountChange() },
+            clearCurriculumTarget: { try features.clearCurriculumTargetForAccountChange() },
             clearWidgetBridge: {
                 try await bridge.clearForAccountChange(
                     showImported: UserDefaults.standard.bool(forKey: "timetable.showImported"),
@@ -69,25 +62,31 @@ struct UPCPocketApp: App {
         _todoWidgetBridge = State(initialValue: todoBridge)
         _schoolAccount = State(initialValue: account)
         _cardBalance = State(initialValue: balance)
-        _chaoxing = State(initialValue: seat)
-        _grades = State(initialValue: gradesModel)
         _power = State(initialValue: powerModel)
-        _curriculumTarget = State(initialValue: targetStore)
+        _featureStore = State(initialValue: features)
     }
 
     var body: some Scene {
         WindowGroup {
-            CampusRootView(timetable: timetable, classrooms: classrooms, services: services, planner: planner,
-                           power: power, library: library, chaoxing: chaoxing, cardBalance: cardBalance,
-                           grades: grades, curriculumTarget: curriculumTarget, imported: imported,
-                           widgetBridge: widgetBridge, cardWidgetBridge: cardWidgetBridge,
-                           powerWidgetBridge: powerWidgetBridge, todoWidgetBridge: todoWidgetBridge)
-                .environment(\.appearance, appearance)
-                .environment(\.homePreferences, homePreferences)
-                .environment(\.diagnostics, diagnostics)
-                .environment(schoolAccount)
-                .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
-                .preferredColorScheme(appearance.mode.colorScheme)
+            CampusRootView(
+                timetable: timetable,
+                services: services,
+                planner: planner,
+                power: power,
+                cardBalance: cardBalance,
+                featureStore: featureStore,
+                imported: imported,
+                widgetBridge: widgetBridge,
+                cardWidgetBridge: cardWidgetBridge,
+                powerWidgetBridge: powerWidgetBridge,
+                todoWidgetBridge: todoWidgetBridge
+            )
+            .environment(\.appearance, appearance)
+            .environment(\.homePreferences, homePreferences)
+            .environment(\.diagnostics, diagnostics)
+            .environment(schoolAccount)
+            .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
+            .preferredColorScheme(appearance.mode.colorScheme)
         }
     }
 }
@@ -133,7 +132,7 @@ enum CampusDestination: String, CaseIterable, Identifiable {
     }
 }
 
-private enum CampusPage: Hashable {
+enum CampusPage: Hashable {
     case settings, homeSettings, schoolAccount, classrooms, directory, floorPlan, curriculum, academicCalendar
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
@@ -141,7 +140,7 @@ private enum CampusPage: Hashable {
     case cardBalance
 }
 
-private enum WidgetTodoModal: Identifiable {
+enum WidgetTodoModal: Identifiable {
     case list(day: String)
     case editor(PlannerEditorState)
 
@@ -153,21 +152,21 @@ private enum WidgetTodoModal: Identifiable {
     }
 }
 
+@MainActor
+private final class CampusLinkCoordinator {
+    var pendingLink = PendingWidgetLink.none
+    var weekRequest = 0
+}
+
 struct CampusRootView: View {
     @Environment(\.appearance) private var appearance
-    @Environment(\.diagnostics) private var diagnostics
-    @Environment(\.homePreferences) private var homePreferences
     @Environment(SchoolAccountModel.self) private var schoolAccount
     let timetable: TimetableModel
-    let classrooms: ClassroomModel
     let services: ServiceDirectory
     let planner: LocalPlanner
     let power: PowerModel
-    let library: LibraryModel
-    let chaoxing: ChaoxingModel
     let cardBalance: CardBalanceModel
-    let grades: GradesModel
-    let curriculumTarget: CurriculumTargetStore
+    let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
     let widgetBridge: TimetableWidgetBridge
     let cardWidgetBridge: CardBalanceWidgetBridge
@@ -175,214 +174,106 @@ struct CampusRootView: View {
     let todoWidgetBridge: TodoWidgetBridge
 
     @State private var homeAgendaCache = HomeAgendaCache()
-    @AppStorage("timetable.showImported") private var showImported = false
     @State private var tabs = CampusRootTabs()
-    private var destination: CampusDestination { tabs.selection }
+    @State private var router = CampusRouter()
+    @State private var chrome = CampusTabChromeState()
+    @State private var servicesFilter = ServicesFilterState()
+    @State private var timetableFocus = TimetableFocusState()
+    @State private var widgetTodoModal = WidgetTodoModalState()
     @State private var clock = CampusDisplayClock()
-    @State private var path: [CampusPage] = []
     @State private var browser = OfficialBrowserPresenter()
-    @State private var timetableDay: String?
-    @State private var pendingLink = PendingWidgetLink.none
-    @State private var weekRequest = 0
-    @State private var serviceCategory: ServiceCategory = .all
-    @State private var serviceQuery = ""
-    @State private var widgetTodoModal: WidgetTodoModal?
+    @State private var linkState = CampusLinkCoordinator()
+    @AppStorage("timetable.showImported") private var showImported = false
 
-    private var campusIndexIsPending: Bool {
-        switch timetable.index {
-        case .idle, .loading: true
-        case .ready, .failed: false
-        }
+    private var powerWidgetCampus: CampusChoice {
+        EditionViews.online ? featureStore.preferences.preferredCampus : .tangdaowan
     }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            stack
-                .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollContent)
-                .contentMargins(.bottom, path.isEmpty ? 84 : 0, for: .scrollIndicators)
-            if path.isEmpty {
-                CampusTabBar(tabs: tabs, select: select)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 6)
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
-            }
+            CampusNavigationHost(
+                tabs: tabs,
+                router: router,
+                chrome: chrome,
+                timetable: timetable,
+                services: services,
+                planner: planner,
+                power: power,
+                cardBalance: cardBalance,
+                featureStore: featureStore,
+                imported: imported,
+                clock: clock,
+                homeAgendaCache: homeAgendaCache,
+                servicesFilter: servicesFilter,
+                timetableFocus: timetableFocus,
+                select: select,
+                showTimetable: showTimetable(on:),
+                openService: openService,
+                openOfficial: { browser.open($0) },
+                syncWidgetSnapshots: syncWidgetSnapshots
+            )
+            CampusDockOverlay(tabs: tabs, router: router, chrome: chrome, select: select)
         }
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
-        }
-        .onChange(of: imported.hasRestored) { _, restored in
-            guard restored, case .imported = pendingLink else { return }
-            // A different window or an explicit import can finish the first load.
-            if let index = imported.index, let week = pendingImportedWeek(in: index) {
-                imported.select(week)
-            }
-            pendingLink = .none
-        }
-        .onChange(of: schoolAccount.status) { old, status in
-            guard old == .loading, status != .loading,
-                  let day = pendingLink.takeAccountDay(
-                    viewingCampus: destination == .timetable && !showImported, focusedDay: timetableDay
-                  ), !schoolAccount.isChanging, !schoolAccount.cleanupRequired else { return }
-            showTimetable(on: day)
-        }
-        .onChange(of: campusIndexIsPending) { _, pending in
-            if !pending { handleWeekActionsReady() }
         }
         .background {
             RootBackgroundCoordinator(
                 browser: browser,
                 clock: clock,
                 timetable: timetable,
-                classrooms: classrooms,
                 planner: planner,
                 power: power,
-                chaoxing: chaoxing,
                 cardBalance: cardBalance,
-                grades: grades,
-                curriculumTarget: curriculumTarget,
+                featureStore: featureStore,
                 imported: imported,
                 widgetBridge: widgetBridge,
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
                 todoWidgetBridge: todoWidgetBridge,
-                isOnHomeRoot: { destination == .home && path.isEmpty },
+                isOnHomeRoot: { tabs.selection == .home && router.atRoot },
                 initialImportedWeek: pendingImportedWeek,
+                onIdlePrewarm: {
+                    guard tabs.selection == .home, router.atRoot else { return }
+                    tabs.ensureVisited(.timetable)
+                },
                 onWeekActionsReady: handleWeekActionsReady,
                 onClearPendingJump: clearPendingWeek,
                 syncWidgets: { now, force in await syncWidgets(now: now, force: force) }
             )
         }
-        .tint(appearance.resolvedAccentColor)
+        .modifier(RootTintModifier())
         .onOpenURL(perform: handleDeepLink)
-        .onChange(of: planner.hasRestored) { _, restored in
-            if restored, let link = pendingLink.takeTodo() { open(link) }
-        }
-        .sheet(item: $widgetTodoModal) { modal in
-            switch modal {
-            case .list(let day):
-                PlannerAgendaSheet(planner: planner, day: day, initialTodos: true)
-            case .editor(let state):
-                PlannerEditor(model: planner, state: state)
-                    .environment(\.calendar, CampusClock.calendar)
-                    .environment(\.timeZone, CampusClock.timeZone)
-            }
-        }
+        .modifier(CampusDeepLinkLifecycle(
+            timetable: timetable,
+            imported: imported,
+            planner: planner,
+            onImportedRestored: handleImportedRestored,
+            onAccountStatusChanged: handleAccountStatusChanged,
+            onCampusIndexReady: handleWeekActionsReady,
+            onPlannerRestored: handlePlannerRestored
+        ))
+        .modifier(WidgetTodoModalPresenter(planner: planner, modalState: widgetTodoModal))
         .modifier(RootLoginPresenter(timetable: timetable))
     }
 
-    private var stack: some View {
-        NavigationStack(path: $path) {
-            ZStack {
-                PocketBackdrop()
-                CampusTabPages(tabs: tabs, atRoot: path.isEmpty, screen: screen)
-            }
-            // Keep tab visibility outside the bottom bar's animation.
-            .modifier(CampusTabNavigation(tabs: tabs))
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: CampusPage.self) { page in
-                detail(page).toolbar(.visible, for: .navigationBar)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func detail(_ page: CampusPage) -> some View {
-        switch page {
-        case .settings:
-            SettingsView(timetable: timetable, classrooms: classrooms,
-                         openAccount: { path.append(.schoolAccount) }, syncWidgetSnapshots: syncWidgetSnapshots)
-        case .homeSettings:
-            HomeSettingsView()
-        case .schoolAccount:
-            SchoolAccountView(timetable: timetable)
-        case .grades:
-            EditionViews.grades(model: grades, target: curriculumTarget,
-                openCurriculum: { path.append(.curriculum) }, open: { browser.open($0) })
-        case .classrooms:
-            ClassroomView(model: classrooms)
-        case .directory:
-            DirectoryView(preferredCampus: classrooms.preferredCampus) { campus, placeID, name in
-                openCampusMap(.exact(campus: campus, placeId: placeID, label: name))
-            }
-        case .campusMap(let request):
-            CampusMapView(preferredCampus: classrooms.preferredCampus, initialRequest: request)
-        case .floorPlan:
-            FloorPlanView()
-        case .academicCalendar:
-            AcademicCalendarView { browser.open($0) }
-        case .curriculum:
-            CurriculumView(
-                grades: grades,
-                curriculumTarget: curriculumTarget,
-                openGrades: { path.append(.grades) }
-            )
-        case .sportsVenue(let venue):
-            SportsVenueView(venue: venue)
-        case .library:
-            EditionViews.library(model: library, chaoxing: chaoxing, open: { browser.open($0) })
-        case .power(let campus):
-            EditionViews.power(model: power, campus: campus, open: { browser.open($0) })
-        case .eStation:
-            EditionViews.station(openAccount: { path.append(.schoolAccount) }, open: { browser.open($0) })
-        case .jwxtExams:
-            EditionViews.exams(open: { browser.open($0) })
-        case .shiguang:
-            EditionViews.shiguang(open: { browser.open($0) })
-        case .cardBalance:
-            EditionViews.card(model: cardBalance, openAccount: { path.append(.schoolAccount) }, open: { browser.open($0) })
-        case .learningPlatforms:
-            LearningPlatformsView(directory: services, open: openService)
-        }
-    }
-
-    private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
-
-    private func handleWeekActionsReady() {
-        guard timetable.allowsWeekActions, !campusIndexIsPending,
-              let day = pendingLink.takeCampusDay(
-                viewingCampus: destination == .timetable && !showImported,
-                focusedDay: timetableDay, session: timetable.sessionGeneration
-              ) else { return }
-        selectCampusWeek(on: day)
-    }
-
-    @ViewBuilder
-    private func screen(_ item: CampusDestination) -> some View {
-        switch item {
-        case .home:
-            HomeView(timetable: timetable, clock: clock, imported: imported, classrooms: classrooms, planner: planner, agendaCache: homeAgendaCache,
-                     services: services, power: power,
-                     cardBalance: cardBalance, navigate: select, openTimetable: showTimetable(on:),
-                     openAcademicCalendar: { path.append(.academicCalendar) }, openSettings: { path.append(.settings) },
-                     openService: openService, openOfficial: { browser.open($0) }, openHomeSettings: { path.append(.homeSettings) },
-                     openLocationOnMap: { openCampusMap(.timetableText($0)) })
-        case .timetable:
-            TimetableView(model: timetable, planner: planner, clock: clock, imported: imported,
-                          openAccount: { path.append(.schoolAccount) }, focusedDay: $timetableDay,
-                          openLocationOnMap: { openCampusMap(.timetableText($0)) })
-        case .services:
-            ServicesView(directory: services, open: openService, category: $serviceCategory, query: $serviceQuery)
-        case .focus:
-            FocusView(model: planner, clock: clock)
-        }
-    }
-
     private func select(_ item: CampusDestination) {
-        if case .todo = pendingLink { pendingLink = .none }
-        guard destination != item else { return }
+        chrome.isInteractivePaging = false
+        chrome.liveProgress = nil
+        if case .todo = linkState.pendingLink { linkState.pendingLink = .none }
+        guard tabs.selection != item else { return }
         if item != .timetable { clearPendingWeek() }
-        path = []
+        if !router.path.isEmpty { router.popToRoot() }
         tabs.select(item)
     }
 
     private func syncWidgetSnapshots() async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult] {
         let now = Date.now
         let card = await cardWidgetBridge.sync(cardBalance: cardBalance, account: schoolAccount, now: now, force: true)
-        let power = await powerWidgetBridge.sync(power: power, campus: powerWidgetCampus, now: now, force: true)
+        let powerResult = await powerWidgetBridge.sync(power: power, campus: powerWidgetCampus, now: now, force: true)
         let todo = await todoWidgetBridge.sync(planner: planner, now: now, force: true)
-        let timetable = await syncWidgets(now: now, force: true)
-        return [.timetable: timetable, .cardBalance: card, .power: power, .todo: todo]
+        let timetableResult = await syncWidgets(now: now, force: true)
+        return [.timetable: timetableResult, .cardBalance: card, .power: powerResult, .todo: todo]
     }
 
     @discardableResult
@@ -402,73 +293,113 @@ struct CampusRootView: View {
     private func handleDeepLink(_ url: URL) {
         guard let link = CampusDeepLink.parse(url) else { return }
         clearPendingWeek()
-        if let ready = pendingLink.receive(link, plannerReady: planner.hasRestored) { open(ready) }
+        if let ready = linkState.pendingLink.receive(link, plannerReady: planner.hasRestored) {
+            open(ready)
+        }
+    }
+
+    private func handleImportedRestored() {
+        guard case .imported = linkState.pendingLink else { return }
+        if let index = imported.index, let week = pendingImportedWeek(in: index) {
+            imported.select(week)
+        }
+        linkState.pendingLink = .none
+    }
+
+    private func handleAccountStatusChanged(old: SchoolAccountModel.Status, status: SchoolAccountModel.Status) {
+        guard old == .loading, status != .loading,
+              let day = linkState.pendingLink.takeAccountDay(
+                viewingCampus: tabs.selection == .timetable && !showImported,
+                focusedDay: timetableFocus.focusedDay
+              ), !schoolAccount.isChanging, !schoolAccount.cleanupRequired else { return }
+        showTimetable(on: day)
+    }
+
+    private func handlePlannerRestored() {
+        if let link = linkState.pendingLink.takeTodo() { open(link) }
+    }
+
+    private func handleWeekActionsReady() {
+        let campusIndexIsPending: Bool = switch timetable.index {
+        case .idle, .loading: true
+        case .ready, .failed: false
+        }
+        guard timetable.allowsWeekActions, !campusIndexIsPending,
+              let day = linkState.pendingLink.takeCampusDay(
+                viewingCampus: tabs.selection == .timetable && !showImported,
+                focusedDay: timetableFocus.focusedDay,
+                session: timetable.sessionGeneration
+              ) else { return }
+        selectCampusWeek(on: day)
     }
 
     private func open(_ link: CampusDeepLink) {
         switch link {
         case .timetable(let day):
-            widgetTodoModal = nil
-            path = []
+            widgetTodoModal.modal = nil
+            if !router.path.isEmpty { router.popToRoot() }
             showTimetable(on: day)
         case .account:
-            widgetTodoModal = nil
+            widgetTodoModal.modal = nil
             tabs.select(.home)
-            path = [.schoolAccount]
+            router.setRootPath([.schoolAccount])
         case .cardBalance:
-            widgetTodoModal = nil
+            widgetTodoModal.modal = nil
             tabs.select(.home)
-            path = [.cardBalance]
+            router.setRootPath([.cardBalance])
         case .power:
-            widgetTodoModal = nil
+            widgetTodoModal.modal = nil
             tabs.select(.home)
-            path = [.power(powerWidgetCampus)]
+            router.setRootPath([.power(powerWidgetCampus)])
         case .todo(let action):
             let today = CampusClock.day(.now)
             switch action {
             case .list:
-                widgetTodoModal = .list(day: today)
+                widgetTodoModal.modal = .list(day: today)
             case .create:
-                widgetTodoModal = planner.storageIssue == nil
+                widgetTodoModal.modal = planner.storageIssue == nil
                     ? .editor(PlannerEditorState(day: today, newTodo: true))
                     : .list(day: today)
             case .item(let id):
                 if planner.storageIssue == nil,
                    let existing = planner.allItems.first(where: { $0.id == id }) {
-                    widgetTodoModal = .editor(PlannerEditorState(item: existing, day: today))
+                    widgetTodoModal.modal = .editor(PlannerEditorState(item: existing, day: today))
                 } else {
-                    widgetTodoModal = .list(day: today)
+                    widgetTodoModal.modal = .list(day: today)
                 }
             }
         }
     }
 
     private func clearPendingWeek() {
-        weekRequest &+= 1
-        pendingLink.clearWeek()
+        linkState.weekRequest &+= 1
+        linkState.pendingLink.clearWeek()
         timetable.clearLoginJump()
     }
 
     private func showTimetable(on day: String) {
-        timetableDay = day
+        timetableFocus.focusedDay = day
         select(.timetable)
         clearPendingWeek()
         if showImported {
             if !imported.hasRestored {
-                pendingLink = .imported(day)
+                linkState.pendingLink = .imported(day)
             } else if let week = imported.index?.activeWeek(on: day), imported.selection != week {
                 imported.select(week)
             }
             return
         }
-        // Bind a cold-start jump to the restored account, which invalidates the initial token.
         if schoolAccount.status == .loading {
-            pendingLink = .account(day)
+            linkState.pendingLink = .account(day)
             return
+        }
+        let campusIndexIsPending: Bool = switch timetable.index {
+        case .idle, .loading: true
+        case .ready, .failed: false
         }
         if !timetable.allowsWeekActions || campusIndexIsPending,
            let authorization = schoolAccount.authorizationToken() {
-            pendingLink = .campus(day: day, authorization: authorization, session: timetable.sessionGeneration)
+            linkState.pendingLink = .campus(day: day, authorization: authorization, session: timetable.sessionGeneration)
             timetable.setLoginJump(day: day, token: authorization)
         } else {
             selectCampusWeek(on: day)
@@ -476,17 +407,22 @@ struct CampusRootView: View {
     }
 
     private func pendingImportedWeek(in index: SchoolIndex) -> WeekSelection? {
-        guard case .imported(let day) = pendingLink else { return nil }
+        guard case .imported(let day) = linkState.pendingLink else { return nil }
         return Self.restoredImportedWeek(
-            pendingDay: day, focusedDay: timetableDay,
-            isViewingImportedTimetable: destination == .timetable && showImported,
-            index: index, current: imported.selection
+            pendingDay: day,
+            focusedDay: timetableFocus.focusedDay,
+            isViewingImportedTimetable: tabs.selection == .timetable && showImported,
+            index: index,
+            current: imported.selection
         )
     }
 
     static func restoredImportedWeek(
-        pendingDay: String?, focusedDay: String?, isViewingImportedTimetable: Bool,
-        index: SchoolIndex?, current: WeekSelection?
+        pendingDay: String?,
+        focusedDay: String?,
+        isViewingImportedTimetable: Bool,
+        index: SchoolIndex?,
+        current: WeekSelection?
     ) -> WeekSelection? {
         guard isViewingImportedTimetable, let pendingDay, pendingDay == focusedDay,
               let target = index?.activeWeek(on: pendingDay), target != current else { return nil }
@@ -497,52 +433,267 @@ struct CampusRootView: View {
         guard let authorization = schoolAccount.authorizationToken(),
               let week = timetable.index.value?.activeWeek(on: day), timetable.selection != week else { return }
         let session = timetable.sessionGeneration
-        let request = weekRequest
+        let request = linkState.weekRequest
         Task {
-            guard request == weekRequest, authorization.isValid(), session == timetable.sessionGeneration,
-                  destination == .timetable, !showImported, timetableDay == day else { return }
+            guard request == linkState.weekRequest, authorization.isValid(), session == timetable.sessionGeneration,
+                  tabs.selection == .timetable, !showImported, timetableFocus.focusedDay == day else { return }
             await timetable.select(week)
         }
-    }
-
-    private func openCampusMap(_ request: CampusMapRequest) {
-        path.append(.campusMap(request))
     }
 
     private func openService(_ service: CampusService) {
         switch service.route {
         case .grades:
-            path.append(.grades)
+            router.push(.grades)
         case .classrooms:
-            path.append(.classrooms)
+            router.push(.classrooms)
         case .directory:
-            path.append(.directory)
+            router.push(.directory)
         case .campusMap:
-            path.append(.campusMap(nil))
+            router.push(.campusMap(nil))
         case .floorPlan:
-            path.append(.floorPlan)
+            router.push(.floorPlan)
         case .curriculum:
-            path.append(.curriculum)
+            router.push(.curriculum)
         case .academicCalendar:
-            path.append(.academicCalendar)
+            router.push(.academicCalendar)
         case .sportsVenue(let venue):
-            path.append(.sportsVenue(venue))
+            router.push(.sportsVenue(venue))
         case .library:
-            path.append(.library)
+            router.push(.library)
         case .power(let campus):
-            path.append(.power(campus))
+            router.push(.power(campus))
         case .eStation:
-            path.append(.eStation)
+            router.push(.eStation)
         case .jwxtExams:
-            path.append(.jwxtExams)
+            router.push(.jwxtExams)
         case .shiguang:
-            path.append(.shiguang)
+            router.push(.shiguang)
         case .cardBalance:
-            path.append(.cardBalance)
+            router.push(.cardBalance)
         case .learningPlatforms:
-            path.append(.learningPlatforms)
+            router.push(.learningPlatforms)
         case .web(let url):
             browser.open(url)
+        }
+    }
+}
+
+private struct CampusNavigationHost: View {
+    let tabs: CampusRootTabs
+    @Bindable var router: CampusRouter
+    let chrome: CampusTabChromeState
+    let timetable: TimetableModel
+    let services: ServiceDirectory
+    let planner: LocalPlanner
+    let power: PowerModel
+    let cardBalance: CardBalanceModel
+    let featureStore: CampusFeatureStore
+    let imported: ImportedTimetableStore
+    let clock: CampusDisplayClock
+    let homeAgendaCache: HomeAgendaCache
+    let servicesFilter: ServicesFilterState
+    let timetableFocus: TimetableFocusState
+    let select: (CampusDestination) -> Void
+    let showTimetable: (String) -> Void
+    let openService: (CampusService) -> Void
+    let openOfficial: (URL) -> Void
+    let syncWidgetSnapshots: () async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult]
+
+    var body: some View {
+        NavigationStack(path: $router.path) {
+            ZStack {
+                PocketBackdrop()
+                CampusTabPager(tabs: tabs, router: router, chrome: chrome, onSelect: select, screen: screen)
+            }
+            // Keep tab visibility outside the bottom bar's animation.
+            .modifier(CampusTabNavigation(tabs: tabs))
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: CampusPage.self) { page in
+                detail(page).toolbar(.visible, for: .navigationBar)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func screen(_ item: CampusDestination) -> some View {
+        switch item {
+        case .home:
+            HomeView(
+                timetable: timetable,
+                clock: clock,
+                imported: imported,
+                preferences: featureStore.preferences,
+                planner: planner,
+                agendaCache: homeAgendaCache,
+                services: services,
+                power: power,
+                cardBalance: cardBalance,
+                navigate: select,
+                openTimetable: showTimetable,
+                openAcademicCalendar: { router.push(.academicCalendar) },
+                openSettings: { router.push(.settings) },
+                openService: openService,
+                openOfficial: openOfficial,
+                openHomeSettings: { router.push(.homeSettings) },
+                openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") }
+            )
+        case .timetable:
+            TimetableView(
+                model: timetable,
+                planner: planner,
+                clock: clock,
+                imported: imported,
+                openAccount: { router.push(.schoolAccount) },
+                focusState: timetableFocus,
+                openLocationOnMap: { router.push(.campusMap(.timetableText($0))) }
+            )
+        case .services:
+            ServicesView(
+                directory: services,
+                open: openService,
+                filter: servicesFilter,
+                onSearchFocusChange: { tabs.setPagingLocked($0, reason: "services.search") }
+            )
+        case .focus:
+            FocusView(model: planner, clock: clock)
+        }
+    }
+
+    @ViewBuilder
+    private func detail(_ page: CampusPage) -> some View {
+        switch page {
+        case .settings:
+            SettingsView(
+                timetable: timetable,
+                preferences: featureStore.preferences,
+                setPreferredCampus: featureStore.setPreferredCampus,
+                openAccount: { router.push(.schoolAccount) },
+                syncWidgetSnapshots: syncWidgetSnapshots
+            )
+        case .homeSettings:
+            HomeSettingsView()
+        case .schoolAccount:
+            SchoolAccountView(timetable: timetable)
+        case .grades:
+            EditionViews.grades(
+                model: featureStore.grades(),
+                target: featureStore.curriculumTarget(),
+                openCurriculum: { router.push(.curriculum) },
+                open: openOfficial
+            )
+        case .classrooms:
+            ClassroomView(model: featureStore.classrooms())
+        case .directory:
+            DirectoryView(preferredCampus: featureStore.preferences.preferredCampus) { campus, placeID, name in
+                router.push(.campusMap(.exact(campus: campus, placeId: placeID, label: name)))
+            }
+        case .campusMap(let request):
+            CampusMapView(preferredCampus: featureStore.preferences.preferredCampus, initialRequest: request)
+        case .floorPlan:
+            FloorPlanView()
+        case .academicCalendar:
+            AcademicCalendarView(open: openOfficial)
+        case .curriculum:
+            CurriculumView(
+                grades: featureStore.grades(),
+                curriculumTarget: featureStore.curriculumTarget(),
+                openGrades: { router.push(.grades) }
+            )
+        case .sportsVenue(let venue):
+            SportsVenueView(venue: venue)
+        case .library:
+            EditionViews.library(model: featureStore.library(), chaoxing: featureStore.chaoxing(), open: openOfficial)
+        case .power(let campus):
+            EditionViews.power(model: power, campus: campus, open: openOfficial)
+        case .eStation:
+            EditionViews.station(openAccount: { router.push(.schoolAccount) }, open: openOfficial)
+        case .jwxtExams:
+            EditionViews.exams(open: openOfficial)
+        case .shiguang:
+            EditionViews.shiguang(open: openOfficial)
+        case .cardBalance:
+            EditionViews.card(model: cardBalance, openAccount: { router.push(.schoolAccount) }, open: openOfficial)
+        case .learningPlatforms:
+            LearningPlatformsView(directory: services, open: openService)
+        }
+    }
+}
+
+private struct CampusDockOverlay: View {
+    let tabs: CampusRootTabs
+    let router: CampusRouter
+    let chrome: CampusTabChromeState
+    let select: (CampusDestination) -> Void
+
+    var body: some View {
+        if router.atRoot {
+            CampusTabBar(tabs: tabs, chrome: chrome, select: select)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 6)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+    }
+}
+
+private struct RootTintModifier: ViewModifier {
+    @Environment(\.appearance) private var appearance
+
+    func body(content: Content) -> some View {
+        content.tint(appearance.resolvedAccentColor)
+    }
+}
+
+private struct CampusDeepLinkLifecycle: ViewModifier {
+    @Environment(SchoolAccountModel.self) private var schoolAccount
+    let timetable: TimetableModel
+    let imported: ImportedTimetableStore
+    let planner: LocalPlanner
+    let onImportedRestored: () -> Void
+    let onAccountStatusChanged: (SchoolAccountModel.Status, SchoolAccountModel.Status) -> Void
+    let onCampusIndexReady: () -> Void
+    let onPlannerRestored: () -> Void
+
+    private var campusIndexIsPending: Bool {
+        switch timetable.index {
+        case .idle, .loading: true
+        case .ready, .failed: false
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: imported.hasRestored) { _, restored in
+                if restored { onImportedRestored() }
+            }
+            .onChange(of: schoolAccount.status) { old, status in
+                onAccountStatusChanged(old, status)
+            }
+            .onChange(of: campusIndexIsPending) { _, pending in
+                if !pending { onCampusIndexReady() }
+            }
+            .onChange(of: planner.hasRestored) { _, restored in
+                if restored { onPlannerRestored() }
+            }
+    }
+}
+
+private struct WidgetTodoModalPresenter: ViewModifier {
+    let planner: LocalPlanner
+    @Bindable var modalState: WidgetTodoModalState
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $modalState.modal) { modal in
+            switch modal {
+            case .list(let day):
+                PlannerAgendaSheet(planner: planner, day: day, initialTodos: true)
+            case .editor(let state):
+                PlannerEditor(model: planner, state: state)
+                    .environment(\.calendar, CampusClock.calendar)
+                    .environment(\.timeZone, CampusClock.timeZone)
+            }
         }
     }
 }
@@ -577,13 +728,10 @@ private struct RootBackgroundCoordinator: View {
     let browser: OfficialBrowserPresenter
     let clock: CampusDisplayClock
     let timetable: TimetableModel
-    let classrooms: ClassroomModel
     let planner: LocalPlanner
     let power: PowerModel
-    let chaoxing: ChaoxingModel
     let cardBalance: CardBalanceModel
-    let grades: GradesModel
-    let curriculumTarget: CurriculumTargetStore
+    let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
     let widgetBridge: TimetableWidgetBridge
     let cardWidgetBridge: CardBalanceWidgetBridge
@@ -591,11 +739,14 @@ private struct RootBackgroundCoordinator: View {
     let todoWidgetBridge: TodoWidgetBridge
     let isOnHomeRoot: () -> Bool
     let initialImportedWeek: (SchoolIndex) -> WeekSelection?
+    let onIdlePrewarm: @MainActor () -> Void
     let onWeekActionsReady: () -> Void
     let onClearPendingJump: () -> Void
     let syncWidgets: (Date, Bool) async -> WidgetSnapshotWriteResult
 
-    private var powerWidgetCampus: CampusChoice { EditionViews.online ? classrooms.preferredCampus : .tangdaowan }
+    private var powerWidgetCampus: CampusChoice {
+        EditionViews.online ? featureStore.preferences.preferredCampus : .tangdaowan
+    }
 
     private var widgetSyncTrigger: String {
         "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.hasRestored)|\(imported.revision)|\(planner.savedItemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
@@ -628,7 +779,8 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var homePowerRefreshTrigger: Int? {
-        canRefreshHomeAccounts && classrooms.preferredCampus == .tangdaowan && power.hasRestored && !power.readingCache
+        canRefreshHomeAccounts && featureStore.preferences.preferredCampus == .tangdaowan &&
+            power.hasRestored && !power.readingCache
             ? schoolAccount.revision : nil
     }
 
@@ -653,6 +805,9 @@ private struct RootBackgroundCoordinator: View {
                 restoreAccountDetails()
                 if planner.canEdit && planner.hasSavedAgenda { TaskReminders.refresh(items: planner.allItems) }
                 await diagnostics.restore()
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                onIdlePrewarm()
             }
             .onChange(of: planner.hasRestored) { _, restored in
                 if restored, firstFramePresented, planner.canEdit, planner.hasSavedAgenda { TaskReminders.refresh(items: planner.allItems) }
@@ -730,7 +885,7 @@ private struct RootBackgroundCoordinator: View {
                 }
             }
             .onChange(of: schoolAccount.revision) { _, revision in
-                chaoxing.handleAccountRevisionChange(revision)
+                featureStore.handleAccountRevisionChange(revision)
                 restoreAccountDetails()
             }
             .onChange(of: timetable.allowsWeekActions) { _, available in
@@ -741,8 +896,7 @@ private struct RootBackgroundCoordinator: View {
 
     private func restoreAccountDetails() {
         guard firstFramePresented else { return }
-        grades.restore(account: schoolAccount)
-        curriculumTarget.restore(account: schoolAccount)
+        featureStore.restoreLoadedAccountDetails(account: schoolAccount)
     }
 
     private func syncCardWidget() async {

@@ -46,7 +46,7 @@ struct HomeView: View {
     let imported: ImportedTimetableStore
     @AppStorage("timetable.showImported") private var showImported = false
     private var useImported: Bool { showImported }
-    let classrooms: ClassroomModel
+    let preferences: CampusPreferenceStore
     let planner: LocalPlanner
     let agendaCache: HomeAgendaCache
     let services: ServiceDirectory
@@ -60,6 +60,7 @@ struct HomeView: View {
     let openOfficial: (URL) -> Void
     var openHomeSettings: () -> Void = {}
     var openLocationOnMap: ((String) -> Void)? = nil
+    var onReorderModeChange: (Bool) -> Void = { _ in }
 
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var courseDetail: CourseMeeting?
@@ -117,6 +118,9 @@ struct HomeView: View {
         .onChange(of: timetable.cacheRevision) { _, _ in courseDetail = nil }
         .onChange(of: homePreferences.moduleReorderEnabled) { _, enabled in
             if !enabled { isReorderingModules = false }
+        }
+        .onChange(of: isReorderingModules, initial: true) { _, reordering in
+            onReorderModeChange(reordering)
         }
         .sheet(item: $agendaDay) { selection in
             PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
@@ -240,7 +244,7 @@ struct HomeView: View {
     }
 
     private func hero(period: HomeDayPeriod, today: String, topInset: CGFloat) -> some View {
-        let campus = classrooms.preferredCampus
+        let campus = preferences.preferredCampus
         let showIllustration = homePreferences.heroBannerEnabled && !appearance.hasCustomBackground
         let night = period == .night
         let textColor: Color = if showIllustration {
@@ -590,7 +594,7 @@ struct HomeView: View {
 
     private func campusOverview(day: String) -> some View {
         let card = services.services.first { $0.id == "campuscard" }
-        let powerID = classrooms.preferredCampus == .tangdaowan ? "power" : "gzkpower"
+        let powerID = preferences.preferredCampus == .tangdaowan ? "power" : "gzkpower"
         let powerService = services.services.first { $0.id == powerID }
         let todos = planner.todoItems(completed: false).count
         return VStack(alignment: .leading, spacing: 10) {
@@ -613,7 +617,7 @@ struct HomeView: View {
                                 icon: "creditcard", color: card.tint) { openService(card) }
                 }
                 if let powerService {
-                    let reading = power.entry(for: classrooms.preferredCampus)
+                    let reading = power.entry(for: preferences.preferredCampus)
                     let masked = overviewMasked && reading != nil
                     let powerDetail: String = {
                         if masked { return "已隐藏" }
