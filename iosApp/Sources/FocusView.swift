@@ -1,11 +1,38 @@
 import SwiftUI
 
+/// Keep the per-second dependency local to the timer, away from the agenda.
+struct FocusTabTimer<Panel: View>: View {
+    @Environment(\.isTabActive) private var isTabActive
+    @Environment(\.scenePhase) private var scenePhase
+    let model: LocalPlanner
+    let panel: (Date) -> Panel
+
+    var body: some View {
+        let active = isTabActive && scenePhase == .active
+        Group {
+            if model.timer?.deadline != nil {
+                // Only the display pauses. The original deadline remains authoritative.
+                TimelineView(.animation(minimumInterval: 1, paused: !active)) { context in
+                    panel(.now)
+                        .onChange(of: context.date) { _, now in
+                            if active { model.reconcile(now: now) }
+                        }
+                }
+            } else {
+                panel(.now)
+            }
+        }
+        .onChange(of: active, initial: true) { _, visible in
+            if visible { model.reconcile() }
+        }
+    }
+}
+
 struct FocusView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: LocalPlanner
     let clock: CampusDisplayClock
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("focus.nextPhase") private var phase: FocusPhase = .work
     @AppStorage("focus.workMinutes") private var workMinutes = 25
     @AppStorage("focus.restMinutes") private var restMinutes = 5
@@ -22,7 +49,7 @@ struct FocusView: View {
 
     var body: some View {
         let today = clock.day
-        PageScroll(maxWidth: 720, showsBackdrop: false) {
+        PageScroll(maxWidth: 720, isRootTab: true) {
             VStack(alignment: .leading, spacing: 20) {
                 HStack {
                     CampusPageTitle("专注")
@@ -32,16 +59,7 @@ struct FocusView: View {
                 }
                 .pocketGlassGroup()
                 if let issue = model.storageIssue { Text(issue).foregroundStyle(.red) }
-                if model.timer?.deadline != nil {
-                    TimelineView(.animation(minimumInterval: 1.0)) { context in
-                        timerPanel(now: context.date)
-                            .onChange(of: context.date) { _, now in
-                                if scenePhase == .active { model.reconcile(now: now) }
-                            }
-                    }
-                } else {
-                    timerPanel(now: .now)
-                }
+                FocusTabTimer(model: model, panel: timerPanel)
                 PocketCard {
                     PlannerAgenda(model: model, day: today) { showTodos = true }
                 }
@@ -128,8 +146,6 @@ struct FocusView: View {
         .sheet(isPresented: $showTagsFromPage) { tagManager(isPresented: $showTagsFromPage) }
         .environment(\.calendar, CampusClock.calendar)
         .environment(\.timeZone, CampusClock.timeZone)
-        .onAppear { model.reconcile() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.reconcile() } }
     }
 
     private func timerPanel(now: Date) -> some View {

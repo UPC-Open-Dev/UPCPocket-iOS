@@ -59,6 +59,50 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["校园通讯录"].waitForExistence(timeout: 10))
     }
 
+    func testVisitedTabsHideInactiveControlsAndKeepServiceScrollPosition() throws {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["服务"].tap()
+        let search = app.textFields["搜索服务"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        let firstCategory = app.buttons["学习与空间"].firstMatch
+        XCTAssertTrue(firstCategory.isHittable)
+        let list = app.scrollViews.containing(.button, identifier: "学习与空间").firstMatch
+        list.swipeUp(velocity: .slow)
+        XCTAssertFalse(firstCategory.exists && firstCategory.isHittable)
+        // Use a visible row so this also covers compact and wide layouts.
+        let row = try XCTUnwrap(["图书馆座位预约", "成绩与学分", "宿舍电量", "校园通讯录", "校历", "数字石大"]
+            .map { app.buttons[$0].firstMatch }.first { $0.exists && $0.isHittable })
+        let y = row.frame.midY
+
+        app.buttons["课表"].tap()
+        let help = app.buttons["课表说明"]
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        XCTAssertFalse(search.exists)
+        app.buttons["专注"].tap()
+        let stats = app.buttons["统计"]
+        XCTAssertTrue(stats.waitForExistence(timeout: 5))
+        XCTAssertFalse(help.exists)
+        XCTAssertFalse(app.buttons["调整首页模块顺序"].exists)
+        XCTAssertFalse(app.staticTexts["校园服务"].exists)
+        // XCTest can enumerate retained scroll containers even when UIKit hides them.
+        // Only the current one may expose content (including indicators) or accept taps.
+        let labeled = NSPredicate(format: "label != nil AND label != ''")
+        XCTAssertEqual(app.scrollViews.containing(labeled).count, 1)
+        XCTAssertEqual(app.scrollViews.allElementsBoundByIndex.filter(\.isHittable).count, 1)
+        app.buttons["首页"].tap()
+        XCTAssertTrue(app.buttons["设置"].waitForExistence(timeout: 5))
+        XCTAssertFalse(stats.exists)
+        XCTAssertFalse(search.exists)
+        XCTAssertFalse(help.exists)
+
+        app.buttons["服务"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertFalse(firstCategory.exists && firstCategory.isHittable)
+        XCTAssertTrue(row.isHittable)
+        XCTAssertEqual(row.frame.midY, y, accuracy: 2)
+    }
+
     func testServiceSearchSurvivesTabSwitchAndDetailNavigation() {
         let app = XCUIApplication()
         app.launch()
@@ -88,8 +132,12 @@ final class OfflineFlowTests: XCTestCase {
         app.buttons["校园通讯录"].tap()
         let bar = app.navigationBars["校园通讯录"]
         XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        XCTAssertFalse(search.exists)
+        XCTAssertFalse(app.buttons["课表说明"].exists)
+        XCTAssertFalse(app.buttons["服务"].exists)
         bar.buttons.firstMatch.tap()
         XCTAssertTrue(search.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["服务"].isSelected)
         XCTAssertTrue(app.buttons["校园通讯录"].exists)
     }
 
@@ -280,6 +328,11 @@ final class OfflineFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["课表说明"].waitForExistence(timeout: 10))
         XCTAssertTrue(course(fixture.secondCourse, in: app).waitForExistence(timeout: 15))
         XCTAssertFalse(course(fixture.firstCourse, in: app).exists)
+        app.buttons["服务"].tap()
+        XCTAssertTrue(app.textFields["搜索服务"].waitForExistence(timeout: 10))
+        XCTAssertFalse(course(fixture.secondCourse, in: app).exists)
+        app.buttons["课表"].tap()
+        XCTAssertTrue(course(fixture.secondCourse, in: app).waitForExistence(timeout: 10))
     }
 
     func testTimetableGridMixedDurationCoursesDoNotOverlap() throws {

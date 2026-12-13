@@ -88,7 +88,7 @@ struct PageScroll<Content: View>: View {
     var maxWidth: CGFloat = 1120
     var horizontalPadding: CGFloat = 20
     var verticalPadding: CGFloat = 16
-    var showsBackdrop: Bool = true
+    var isRootTab: Bool = false
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -98,9 +98,14 @@ struct PageScroll<Content: View>: View {
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity)
+                .background {
+                    if isRootTab {
+                        TabScrollAnchor().allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
         }
         .background {
-            if showsBackdrop {
+            if !isRootTab {
                 PocketBackdrop()
             }
         }
