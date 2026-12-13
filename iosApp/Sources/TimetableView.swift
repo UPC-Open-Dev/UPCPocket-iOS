@@ -12,8 +12,13 @@ struct TimetableView: View {
     let clock: CampusDisplayClock
     let imported: ImportedTimetableStore
     let openAccount: () -> Void
-    @Binding var focusedDay: String?
+    @Bindable var focusState: TimetableFocusState
     var openLocationOnMap: ((String) -> Void)? = nil
+
+    private var focusedDay: String? {
+        get { focusState.focusedDay }
+        nonmutating set { focusState.focusedDay = newValue }
+    }
 
     @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage("timetable.layout") private var layout: TimetableLayout = .automatic

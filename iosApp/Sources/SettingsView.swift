@@ -6,7 +6,8 @@ struct SettingsView: View {
     @Environment(\.diagnostics) private var diagnostics
     @Environment(SchoolAccountModel.self) private var account
     let timetable: TimetableModel
-    let classrooms: ClassroomModel
+    let preferences: CampusPreferenceStore
+    let setPreferredCampus: (CampusChoice) -> Void
     let openAccount: () -> Void
     let syncWidgetSnapshots: () async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult]
     @State private var confirmSignOut = false
@@ -47,7 +48,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("常用校区", icon: "mappin", color: .indigo)
                         Picker("常用校区", selection: Binding(
-                            get: { classrooms.preferredCampus }, set: classrooms.setPreferredCampus
+                            get: { preferences.preferredCampus }, set: setPreferredCampus
                         )) {
                             ForEach(CampusChoice.allCases) { Text($0.name).tag($0) }
                         }.pickerStyle(.segmented)

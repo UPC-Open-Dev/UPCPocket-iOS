@@ -1,11 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Only destinations that have actually been selected participate in root layout.
+/// Tracks root tab selection, lazy mounting order, and horizontal-paging locks.
 @Observable
 final class CampusRootTabs {
     private(set) var selection: CampusDestination
     private(set) var visited: [CampusDestination]
+    private var pagingLocks: Set<String> = []
+
+    var isPagingLocked: Bool { !pagingLocks.isEmpty }
 
     init(initial: CampusDestination = .home) {
         selection = initial
@@ -13,13 +16,80 @@ final class CampusRootTabs {
     }
 
     func select(_ tab: CampusDestination) {
-        if !visited.contains(tab) { visited.append(tab) }
+        ensureVisited(tab)
         selection = tab
+    }
+
+    func ensureVisited(_ tab: CampusDestination) {
+        if !visited.contains(tab) { visited.append(tab) }
+    }
+
+    func adjacentDestinations(for tab: CampusDestination) -> [CampusDestination] {
+        let all = CampusDestination.allCases
+        guard let index = all.firstIndex(of: tab) else { return [] }
+        var neighbors: [CampusDestination] = []
+        if index + 1 < all.count { neighbors.append(all[index + 1]) }
+        if index - 1 >= 0 { neighbors.append(all[index - 1]) }
+        return neighbors
+    }
+
+    func setPagingLocked(_ locked: Bool, reason: String) {
+        if locked {
+            pagingLocks.insert(reason)
+        } else {
+            pagingLocks.remove(reason)
+        }
     }
 
     func isActive(_ tab: CampusDestination, atRoot: Bool) -> Bool {
         atRoot && selection == tab
     }
+}
+
+/// Decouples navigation stack changes from the root view and sibling tab trees.
+@MainActor @Observable
+final class CampusRouter {
+    var path: [CampusPage] = []
+
+    var atRoot: Bool { path.isEmpty }
+
+    func push(_ page: CampusPage) {
+        path.append(page)
+    }
+
+    func popToRoot() {
+        path.removeAll()
+    }
+
+    func setRootPath(_ pages: [CampusPage]) {
+        path = pages
+    }
+}
+
+/// Carries high-frequency paging progress exclusively to the bottom dock and visibility chrome.
+@MainActor @Observable
+final class CampusTabChromeState {
+    var liveProgress: CGFloat? = nil
+    var isInteractivePaging = false
+}
+
+/// Isolates services filter and search text from the root container.
+@MainActor @Observable
+final class ServicesFilterState {
+    var category: ServiceCategory = .all
+    var query = ""
+}
+
+/// Isolates timetable focused day state from the root container.
+@MainActor @Observable
+final class TimetableFocusState {
+    var focusedDay: String?
+}
+
+/// Isolates widget deep-link todo sheet presentation from the root container.
+@MainActor @Observable
+final class WidgetTodoModalState {
+    var modal: WidgetTodoModal?
 }
 
 struct CampusTabPages<Screen: View>: View {
@@ -70,6 +140,8 @@ extension EnvironmentValues {
     // A selected root stays visible underneath a push or an interactive pop.
     @Entry var isTabSelected = true
     @Entry var isTabActive = true
+    // Adjacent pages remain temporarily visible while interactively paging.
+    @Entry var isTabVisible = true
 }
 
 /// UIKit needs a single eligible vertical scroll view for a status-bar tap.

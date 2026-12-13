@@ -46,7 +46,7 @@ enum CampusTabDragMath {
         return horizontalInset + (progress + 0.5) * width
     }
 
-    private static func rubberBand(_ raw: CGFloat, maxIndex: CGFloat) -> CGFloat {
+    static func rubberBand(_ raw: CGFloat, maxIndex: CGFloat) -> CGFloat {
         if raw < 0 {
             return raw * 0.25
         }
@@ -65,6 +65,7 @@ struct CampusTabBar: View {
     @Environment(\.colorScheme) private var scheme
 
     let tabs: CampusRootTabs
+    var chrome: CampusTabChromeState = CampusTabChromeState()
     private var selection: CampusDestination { tabs.selection }
     let select: (CampusDestination) -> Void
 
@@ -89,7 +90,10 @@ struct CampusTabBar: View {
         let selectedIndex = destinations.firstIndex(of: selection) ?? 0
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
         let accent = appearance.resolvedAccentColor
-        let displayedProgress = dragPreview?.progress ?? CGFloat(selectedIndex)
+        let pagerProgress = chrome.liveProgress
+        let displayedProgress = dragPreview?.progress ?? pagerProgress ?? CGFloat(selectedIndex)
+        let activeSlot = dragPreview?.slot
+            ?? (pagerProgress.map { CampusTabDragMath.resolvedDropIndex(progress: $0, count: count) } ?? selectedIndex)
 
         GeometryReader { proxy in
             let barWidth = proxy.size.width
@@ -114,12 +118,13 @@ struct CampusTabBar: View {
                 restingPill(transparent: transparent, accent: accent, pillWidth: pillWidth)
                     .opacity(dragPreview == nil || reduceMotion ? 1 : 0)
                     .offset(x: centerX - firstSlotCenterX)
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.20), value: selection)
+                    .animation(reduceMotion || pagerProgress != nil || dragPreview != nil ? nil : .smooth(duration: 0.20),
+                               value: selection)
                     .position(x: firstSlotCenterX, y: barHeight / 2)
 
                 HStack(spacing: 0) {
                     ForEach(Array(destinations.enumerated()), id: \.element.id) { index, item in
-                        let isSelected = (dragPreview?.slot ?? selectedIndex) == index
+                        let isSelected = activeSlot == index
                         tabItem(item: item, selected: isSelected, accent: accent, transparent: transparent)
                     }
                 }
