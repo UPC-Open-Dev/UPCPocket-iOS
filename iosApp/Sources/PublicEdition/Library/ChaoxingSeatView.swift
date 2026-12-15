@@ -176,18 +176,25 @@ struct ChaoxingSeatView: View {
                 .pickerStyle(.segmented)
                 .disabled(model.roomsBusy || model.reserving)
 
-                HStack(spacing: 8) {
-                    Text("预约日期").font(.subheadline).foregroundStyle(.secondary)
-                    ForEach(Array(model.dates.enumerated()), id: \.element) { index, date in
-                        let prefix = index == 0 ? "今天" : "明天"
-                        let selected = model.selectedDate == date
-                        Button("\(prefix) \(ChaoxingSeatTimes.shortDate(date))") {
-                            model.selectDate(date)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        Text("预约日期")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        ForEach(Array(model.dates.enumerated()), id: \.element) { index, date in
+                            let prefix = index == 0 ? "今天" : "明天"
+                            let selected = model.selectedDate == date
+                            Button("\(prefix) \(ChaoxingSeatTimes.shortDate(date))") {
+                                model.selectDate(date)
+                            }
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
+                            .disabled(model.roomsBusy)
                         }
-                        .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
-                        .disabled(model.roomsBusy)
                     }
-                    Spacer()
                 }
             }
         }
@@ -581,6 +588,8 @@ private struct ChaoxingRoomDetailView: View {
                         .font(.subheadline.weight(.medium))
                         .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 4)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
                         .background(

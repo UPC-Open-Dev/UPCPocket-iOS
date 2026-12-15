@@ -93,11 +93,6 @@ struct WidgetSettingsView: View {
     @State private var syncing = false
     @State private var readGeneration = 0
 
-    private var columns: [GridItem] {
-        [GridItem(dynamicTypeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 245),
-                  spacing: 12, alignment: .top)]
-    }
-
     var body: some View {
         PageScroll(maxWidth: 720) {
             VStack(alignment: .leading, spacing: 14) {
@@ -142,14 +137,18 @@ struct WidgetSettingsView: View {
                 }
 
                 Text("可添加的小组件").font(.headline).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                PocketUniformGrid(
+                    mode: dynamicTypeSize.isAccessibilitySize ? .fixed(1) : .adaptive(minimum: 245),
+                    spacing: 12
+                ) {
                     ForEach(PocketWidget.allCases) { widget in
-                        PocketCard {
+                        PocketCard(fillHeight: true, contentAlignment: .topLeading) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(widget.title).font(.subheadline.weight(.semibold))
                                 Text(widget.sizeLabel).font(.caption).foregroundStyle(.secondary)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .accessibilityElement(children: .combine)
                         }
                     }

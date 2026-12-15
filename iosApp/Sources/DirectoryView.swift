@@ -190,6 +190,8 @@ struct DirectoryView: View {
                     if office.campus == "all" {
                         Text("两校区通用")
                             .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(Color.accentColor.opacity(0.14), in: Capsule())

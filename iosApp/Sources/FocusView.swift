@@ -195,20 +195,29 @@ struct FocusView: View {
             PocketHaptics.selection()
             model.skipFocus(workMinutes: workMinutes, restMinutes: restMinutes)
         } label: {
-            Label("跳过", systemImage: "forward.end.fill").frame(maxWidth: .infinity)
+            Label("跳过", systemImage: "forward.end.fill")
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
         }
         Button {
             PocketHaptics.selection()
             model.extendFocus()
         } label: {
-            Text("+5 分钟").frame(maxWidth: .infinity)
+            Text("+5 分钟")
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
         }
         Button {
             PocketHaptics.warning()
             if let current = model.timer { phase = current.phase == .work ? .rest : .work }
             model.stopFocus()
         } label: {
-            Label("结束", systemImage: "stop.fill").frame(maxWidth: .infinity)
+            Label("结束", systemImage: "stop.fill")
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
         }
     }
 

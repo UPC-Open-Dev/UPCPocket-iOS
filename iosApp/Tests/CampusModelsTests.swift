@@ -792,6 +792,15 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(model2.session, .signedOut)
         XCTAssertFalse(model2.isSyncing)
     }
+
+    func testPocketUniformGridMathColumnsAndRowHeights() {
+        XCTAssertEqual(PocketUniformGridMath.columns(width: 720, spacing: 9, mode: .adaptive(minimum: 152)), 4)
+        XCTAssertEqual(PocketUniformGridMath.columns(width: 335, spacing: 9, mode: .adaptive(minimum: 152)), 2)
+        XCTAssertEqual(PocketUniformGridMath.columns(width: 335, spacing: 9, mode: .adaptive(minimum: 210)), 1)
+        XCTAssertEqual(PocketUniformGridMath.columns(width: 720, spacing: 10, mode: .fixed(2)), 2)
+        XCTAssertEqual(PocketUniformGridMath.rowHeights([64, 80, 64, 96, 68], columns: 4), [96, 68])
+        XCTAssertEqual(PocketUniformGridMath.rowHeights([64, 96], columns: 2, minimumRowHeight: 100), [100])
+    }
 }
 
 @MainActor

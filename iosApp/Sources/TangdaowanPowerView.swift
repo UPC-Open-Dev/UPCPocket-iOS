@@ -27,10 +27,14 @@ struct PowerReadingCard: View {
             HStack(spacing: 4) {
                 Label(title, systemImage: selected ? "checkmark.circle.fill" : "bolt")
                     .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
                 if selected && showCurrentBadge {
                     Text("当前")
                         .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(Color.accentColor)
                 }
             }
@@ -119,7 +123,7 @@ struct TangdaowanPowerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
+            PocketUniformGrid(mode: .fixed(2), spacing: 8) {
                 ForEach(TangdaowanMeter.allCases) { choice in
                     Button { selectMeter(choice) } label: {
                         PowerReadingCard(
