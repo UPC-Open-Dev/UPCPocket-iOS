@@ -11,6 +11,7 @@ struct SettingsView: View {
     let openAccount: () -> Void
     let syncWidgetSnapshots: () async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult]
     @State private var confirmSignOut = false
+    @AppStorage("timetable.syncFullSemester") private var syncFullSemester = false
 
     private var appVersionSummary: String {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2"
@@ -58,10 +59,44 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("课表会话", icon: "person.crop.circle", color: appearance.resolvedAccentColor)
                         LabeledContent("状态", value: timetable.session.description)
-                        if EditionViews.online && timetable.session == .signedOut {
-                            Button("使用校方网页登录") { Task { await timetable.beginLogin(account: account, useSavedCredentials: false) } }
-                                .pocketPrimaryButton().disabled(!timetable.allowsWeekActions)
-                        } else if !EditionViews.online {
+                        if EditionViews.online {
+                            Toggle("刷新课表时默认同步整学期", isOn: $syncFullSemester)
+                            Text("默认仅按需同步当前查看的教学周。开启后，在课表页点同步或刷新会逐周同步当前学期全部教学周；仍仅在手动触发时联网，不会后台抓取。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let progress = timetable.semesterSyncProgress {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("正在同步 \(progress.termLabel)（第 \(progress.currentWeek) 周 · \(progress.completedWeeks)/\(progress.totalWeeks)）")
+                                        .font(.subheadline)
+                                    ProgressView(
+                                        value: Double(progress.completedWeeks),
+                                        total: Double(max(1, progress.totalWeeks))
+                                    )
+                                    Button("停止同步", role: .destructive) {
+                                        timetable.cancelSemesterSync()
+                                    }
+                                    .pocketSecondaryButton()
+                                }
+                            } else {
+                                Button("一键同步整学期课表") {
+                                    Task { await timetable.synchronizeSemester(account: account) }
+                                }
+                                .pocketPrimaryButton()
+                                .disabled(!timetable.allowsWeekActions)
+                            }
+                            if let summary = timetable.semesterSyncSummary {
+                                Text(summary.summaryText)
+                                    .font(.footnote)
+                                    .foregroundStyle(summary.failure != nil ? .red : .secondary)
+                            }
+                            if timetable.session == .signedOut {
+                                Button("使用校方网页登录") {
+                                    Task { await timetable.beginLogin(account: account, useSavedCredentials: false) }
+                                }
+                                .pocketSecondaryButton()
+                                .disabled(!timetable.allowsWeekActions)
+                            }
+                        } else {
                             Text("校园课表在线同步已按安全要求闭源。").font(.subheadline).foregroundStyle(.secondary)
                         }
                         if timetable.session == .cleanupRequired {

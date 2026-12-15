@@ -46,7 +46,7 @@ flowchart LR
     Kit -->|普通密码表单| CAS
     Web -->|课表业务 Cookie| Kit
     Kit -->|Darwin HTTP| App[校方课表和空闲教室]
-    Kit --> Cache[iOS Caches 课表快照]
+    Kit --> Cache[iOS Application Support 课表快照]
 ```
 
 
@@ -66,7 +66,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 `PocketResult<T>` 保留可空的 `value` 与 `error`。公开版在线认证、同步和查询返回 `value == nil`、`error == CLOSED_SOURCE`。Swift 通过 `PocketIssue.closedSource` 显示闭源提示。旧签名中无法携带错误的地址与导航方法返回空地址、`nil` 或 `false`。教务旧版解析状态包含 `CLOSED_SOURCE`，与成功但没有数据的 `EMPTY` 有明确区别。
 
-课表的 `cachedIndex()`、`cachedWeek()` 和 `cachedWeekForDate()` 保留离线读取。缺失快照时返回 `CACHE_MISSING`。`refreshIndex()` 和 `syncWeek()` 直接失败，已有缓存可继续使用。`signOut()` 清除校园课表缓存。空闲教室查询接受校区、日期、楼栋和第 1–13 节。全天安排的 `schedule(roomCode:date:)` 接受教室代码及日期，成功结果含 13 节状态。公开版的两种查询均返回 `CLOSED_SOURCE`。
+课表的 `cachedIndex()`、`cachedWeek()` 和 `cachedWeekForDate()` 保留离线读取。缺失快照时返回 `CACHE_MISSING`。`refreshIndex()` 和 `syncWeek()` 直接失败，已有缓存可继续使用。`signOut()` 清除校园课表缓存。完整版中，通过已保存学校账号重新登录验证同一账号时，会保留同一所属账号且仍属于当前有效学期的已同步周缓存；手动网页登录、切换账号或退出登录仍清空旧缓存。界面默认按需同步所选教学周，并在「设置」与课表空周提示提供手动逐周「同步整学期课表」及「刷新课表时默认同步整学期」开关（默认关闭）。空闲教室查询接受校区、日期、楼栋和第 1–13 节。全天安排的 `schedule(roomCode:date:)` 接受教室代码及日期，成功结果含 13 节状态。公开版的两种查询均返回 `CLOSED_SOURCE`。
 
 ## 成绩与学分
 
@@ -102,7 +102,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 宿舍电量
 
-唐岛湾保留既有单读数缓存供首页和组件使用。宿舍表、空调表与趋势另存于本机 `tangdaowan-power-history-v1.json`，文件原子写入，排除备份并使用首次解锁后可访问的文件保护。每个楼栋与房间保留最近 60 点，间隔不足 8 小时的读数替换最新点。唐岛湾线上查询和古镇口原生查询在公开版显示闭源提示。
+唐岛湾保留既有单读数缓存供首页和组件使用。宿舍表、空调表、各表已选楼号/房间号与趋势另存于本机 `tangdaowan-power-history-v1.json`，文件原子写入，排除备份并使用首次解锁后可访问的文件保护。每个楼栋与房间保留最近 60 点，间隔不足 8 小时的读数替换最新点。在线查询使用来自学校页面楼号下拉的模态列表选择器（按「空调」区分寝室与空调楼栋），避免手输短号与学校全称不一致。唐岛湾线上查询和古镇口原生查询在公开版显示闭源提示。
 
 ## 校园地图
 
@@ -117,7 +117,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 ## 持久化与验收
 
 
-已有校园课表快照位于 `Library/Caches/UPCPocketKit`，可能由系统清理。`cachedWeekForDate()` 只读取缓存。导入课表使用单独的本机存储。JVM 运行基于临时目录和合成数据的回归。
+已有校园课表快照位于 `Library/Application Support/UPCPocketKit`（启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`），并兼容只读读取与迁移/清理旧版 `Library/Caches/UPCPocketKit` 快照。`cachedWeekForDate()` 只读取缓存。导入课表使用单独的本机存储。JVM 运行基于临时目录和合成数据的回归。
 
 SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图偏好、导入课表、个人日程和专注记录：导入课表存放在 `Library/Application Support/ImportedTimetableV3/`，个人日程/待办与专注快照明文存储在 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`，两者均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`；`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [导入课表存储](../iosApp/Sources/ImportedTimetableStore.swift) · [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
 

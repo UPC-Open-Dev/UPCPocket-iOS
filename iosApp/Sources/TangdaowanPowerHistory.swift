@@ -1,6 +1,16 @@
 import Foundation
 import Observation
 
+struct MeterInput: Equatable, Codable {
+    var building: String = ""
+    var room: String = ""
+
+    var isEmpty: Bool {
+        building.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        room.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 enum TangdaowanMeter: String, CaseIterable, Identifiable, Codable {
     case room, airConditioner
 
@@ -37,6 +47,8 @@ enum TangdaowanMeter: String, CaseIterable, Identifiable, Codable {
 // latest-record file remains the existing single-reading compatibility surface.
 @MainActor @Observable
 final class TangdaowanPowerHistory {
+    static let maxEntriesPerSeries = 60
+
     struct Series: Codable {
         let building: String
         let room: String
@@ -46,10 +58,26 @@ final class TangdaowanPowerHistory {
     private struct State: Codable {
         var room: PowerEntry?
         var airConditioner: PowerEntry?
+        var roomInput: MeterInput?
+        var airConditionerInput: MeterInput?
         var history: [Series] = []
         var importedLegacy = false
         var knownBuildings: [String]?
     }
+
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+    private static let shortTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = posixLocale
+        formatter.dateFormat = "MM-dd HH:mm"
+        return formatter
+    }()
+    private static let queryTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = posixLocale
+        formatter.dateFormat = "MM-dd HH:mm:ss"
+        return formatter
+    }()
 
     private(set) var issue: String?
     private var state = State()
@@ -68,13 +96,34 @@ final class TangdaowanPowerHistory {
         meter == .room ? state.room : state.airConditioner
     }
 
+    func input(for meter: TangdaowanMeter) -> MeterInput {
+        let stored = meter == .room ? state.roomInput : state.airConditionerInput
+        if let stored, !stored.isEmpty {
+            return stored
+        }
+        if let reading = latest(meter) {
+            return MeterInput(building: reading.building, room: reading.room)
+        }
+        return MeterInput()
+    }
+
     var newest: PowerEntry? {
         [state.room, state.airConditioner].compactMap { $0 }.max { $0.recordedAt < $1.recordedAt }
     }
 
     func series(for reading: PowerEntry?) -> [PowerEntry] {
         guard let reading else { return [] }
-        return state.history.first { $0.building == reading.building && $0.room == reading.room }?.readings ?? []
+        return series(building: reading.building, room: reading.room)
+    }
+
+    func series(building: String, room: String) -> [PowerEntry] {
+        let cleanBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanBuilding.isEmpty, !cleanRoom.isEmpty else { return [] }
+        return state.history.first {
+            $0.building.trimmingCharacters(in: .whitespacesAndNewlines) == cleanBuilding &&
+            $0.room.trimmingCharacters(in: .whitespacesAndNewlines) == cleanRoom
+        }?.readings ?? []
     }
 
     func restore(legacy: PowerEntry?) {
@@ -109,25 +158,89 @@ final class TangdaowanPowerHistory {
         persist(next)
     }
 
+    func saveInput(building: String, room: String, for meter: TangdaowanMeter) {
+        if !loaded { restore(legacy: nil) }
+        let cleanBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedBuilding = (cleanBuilding.isEmpty || TangdaowanMeter.kind(of: cleanBuilding) == meter) ? cleanBuilding : ""
+        let value = MeterInput(building: resolvedBuilding, room: cleanRoom)
+        var next = state
+        switch meter {
+        case .room:
+            if next.roomInput == value { return }
+            next.roomInput = value
+        case .airConditioner:
+            if next.airConditionerInput == value { return }
+            next.airConditionerInput = value
+        }
+        next.importedLegacy = true
+        persist(next)
+    }
+
     func record(_ value: PowerEntry) {
         if !loaded { restore(legacy: nil) }
+        let cleanBuilding = value.building.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRoom = value.room.trimmingCharacters(in: .whitespacesAndNewlines)
         var next = state
-        switch TangdaowanMeter.kind(of: value.building) {
-        case .room: next.room = value
-        case .airConditioner: next.airConditioner = value
+        let slotInput = MeterInput(building: cleanBuilding, room: cleanRoom)
+        switch TangdaowanMeter.kind(of: cleanBuilding) {
+        case .room:
+            next.room = value
+            next.roomInput = slotInput
+        case .airConditioner:
+            next.airConditioner = value
+            next.airConditionerInput = slotInput
         }
-        let readings = Self.merge(series(for: value), with: value)
-        next.history.removeAll { $0.building == value.building && $0.room == value.room }
-        next.history.append(Series(building: value.building, room: value.room, readings: readings))
+        let readings = Self.merge(series(building: cleanBuilding, room: cleanRoom), with: value)
+        next.history.removeAll {
+            $0.building.trimmingCharacters(in: .whitespacesAndNewlines) == cleanBuilding &&
+            $0.room.trimmingCharacters(in: .whitespacesAndNewlines) == cleanRoom
+        }
+        next.history.append(Series(building: cleanBuilding, room: cleanRoom, readings: readings))
         next.history = Array(next.history.suffix(20))
+        next.importedLegacy = true
+        persist(next)
+    }
+
+    func clearSlot(_ meter: TangdaowanMeter) {
+        if !loaded { restore(legacy: nil) }
+        var next = state
+        switch meter {
+        case .room:
+            next.room = nil
+            next.roomInput = nil
+        case .airConditioner:
+            next.airConditioner = nil
+            next.airConditionerInput = nil
+        }
+        next.importedLegacy = true
+        persist(next)
+    }
+
+    func clearHistory(building: String, room: String) {
+        if !loaded { restore(legacy: nil) }
+        let cleanBuilding = building.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanRoom = room.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanBuilding.isEmpty, !cleanRoom.isEmpty else { return }
+        var next = state
+        next.history.removeAll {
+            $0.building.trimmingCharacters(in: .whitespacesAndNewlines) == cleanBuilding &&
+            $0.room.trimmingCharacters(in: .whitespacesAndNewlines) == cleanRoom
+        }
         next.importedLegacy = true
         persist(next)
     }
 
     func clear(_ meter: TangdaowanMeter?) {
         var next = state
-        if meter == nil || meter == .room { next.room = nil }
-        if meter == nil || meter == .airConditioner { next.airConditioner = nil }
+        if meter == nil || meter == .room {
+            next.room = nil
+            next.roomInput = nil
+        }
+        if meter == nil || meter == .airConditioner {
+            next.airConditioner = nil
+            next.airConditionerInput = nil
+        }
         next.history.removeAll { meter == nil || TangdaowanMeter.kind(of: $0.building) == meter }
         next.importedLegacy = true
         persist(next)
@@ -141,7 +254,76 @@ final class TangdaowanPowerHistory {
             if elapsed < 0 { points.removeAll { $0.recordedAt == reading.recordedAt } }
         }
         points.append(reading)
-        return Array(points.sorted { $0.recordedAt < $1.recordedAt }.suffix(60))
+        return Array(points.sorted { $0.recordedAt < $1.recordedAt }.suffix(maxEntriesPerSeries))
+    }
+
+    static func formatShortTime(_ date: Date) -> String {
+        shortTimeFormatter.string(from: date)
+    }
+
+    static func formatQueryTime(_ date: Date) -> String {
+        queryTimeFormatter.string(from: date)
+    }
+
+    static func formatKwhDeltaShort(previousKwh: String, currentKwh: String) -> String? {
+        guard let prev = parseDecimal(previousKwh), let curr = parseDecimal(currentKwh) else { return nil }
+        let diff = roundHalfUpTwoDecimals(curr - prev)
+        if diff == .zero { return "无变化" }
+        let text = formatTwoDecimalString(diff)
+        return diff > .zero ? "+\(text) 度" : "\(text) 度"
+    }
+
+    static func formatDeltaSummary(previous: PowerEntry, current: PowerEntry) -> String? {
+        guard let prev = parseDecimal(previous.kwh), let curr = parseDecimal(current.kwh) else { return nil }
+        let diff = roundHalfUpTwoDecimals(curr - prev)
+        let elapsed = max(0, current.recordedAt.timeIntervalSince(previous.recordedAt))
+        let interval = formatElapsedCompact(elapsedSeconds: elapsed)
+        if diff == .zero {
+            return "较上次无变化 · 间隔 \(interval)"
+        }
+        let text = formatTwoDecimalString(diff)
+        if diff > .zero {
+            return "较上次 +\(text) 度（电量增加）· 间隔 \(interval)"
+        }
+        return "较上次 \(text) 度 · 间隔 \(interval)"
+    }
+
+    static func formatElapsedCompact(elapsedSeconds: TimeInterval) -> String {
+        let totalMinutes = max(1, Int(max(0, elapsedSeconds) / 60))
+        if totalMinutes < 60 { return "\(totalMinutes) 分钟" }
+        let totalHours = totalMinutes / 60
+        if totalHours < 24 { return "\(totalHours) 小时" }
+        let days = totalHours / 24
+        let remHours = totalHours % 24
+        return (days < 3 && remHours > 0) ? "\(days) 天 \(remHours) 小时" : "\(days) 天"
+    }
+
+    private static func parseDecimal(_ raw: String) -> Decimal? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed.range(of: #"^[-+]?(?:\d+(?:\.\d+)?|\.\d+)$"#, options: .regularExpression) != nil,
+              let value = Decimal(string: trimmed, locale: posixLocale),
+              !value.isNaN else {
+            return nil
+        }
+        return value
+    }
+
+    private static func roundHalfUpTwoDecimals(_ value: Decimal) -> Decimal {
+        var source = value
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &source, 2, .plain)
+        return rounded
+    }
+
+    private static func formatTwoDecimalString(_ value: Decimal) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = posixLocale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSDecimalNumber(decimal: value)) ?? NSDecimalNumber(decimal: value).stringValue
     }
 
     static func write<DataType: Encodable>(_ value: DataType, to file: URL) throws {

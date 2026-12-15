@@ -14,6 +14,8 @@ import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.readByteArray
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -23,6 +25,9 @@ internal data class TimetableSnapshot(
     val index: TimetableIndex,
     val weeks: List<TimetableWeek> = emptyList(),
     val version: Int = 1,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val ownerKey: String? = null,
 )
 
 internal interface TimetableCache {
@@ -63,11 +68,22 @@ internal class CachingTimetableCache(private val delegate: TimetableCache) : Tim
     }
 }
 
-internal class FileTimetableCache(private val directory: Path?) : TimetableCache {
+internal class FileTimetableCache(
+    private val directory: Path?,
+    private val legacyDirectory: Path? = null,
+) : TimetableCache {
     override suspend fun read(): TimetableSnapshot? = onDisk { folder ->
         val file = Path(folder, CACHE_FILE)
-        if (!SystemFileSystem.exists(file)) return@onDisk null
-        val bytes = SystemFileSystem.source(file).buffered().use { source ->
+        val legacyFolder = legacyDirectory
+        val sourceFile = when {
+            SystemFileSystem.exists(file) -> file
+            legacyFolder != null && legacyFolder != folder -> {
+                val legacyFile = Path(legacyFolder, CACHE_FILE)
+                if (SystemFileSystem.exists(legacyFile)) legacyFile else return@onDisk null
+            }
+            else -> return@onDisk null
+        }
+        val bytes = SystemFileSystem.source(sourceFile).buffered().use { source ->
             if (source.request(MAX_BYTES + 1)) fail(PocketError.STORAGE)
             source.readByteArray()
         }
@@ -87,6 +103,11 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
             SystemFileSystem.sink(pending).buffered().use { it.write(bytes) }
             commit { SystemFileSystem.atomicMove(pending, target) }
             protectLocalStorageFile(target)
+            val legacyFolder = legacyDirectory
+            if (legacyFolder != null && legacyFolder != folder) {
+                runCatching { SystemFileSystem.delete(Path(legacyFolder, PENDING_FILE), mustExist = false) }
+                runCatching { SystemFileSystem.delete(Path(legacyFolder, CACHE_FILE), mustExist = false) }
+            }
         } catch (failure: Exception) {
             runCatching { SystemFileSystem.delete(pending, mustExist = false) }
             throw failure
@@ -96,6 +117,11 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
     override suspend fun clear() = onDisk { folder ->
         SystemFileSystem.delete(Path(folder, PENDING_FILE), mustExist = false)
         SystemFileSystem.delete(Path(folder, CACHE_FILE), mustExist = false)
+        val legacyFolder = legacyDirectory
+        if (legacyFolder != null && legacyFolder != folder) {
+            SystemFileSystem.delete(Path(legacyFolder, PENDING_FILE), mustExist = false)
+            SystemFileSystem.delete(Path(legacyFolder, CACHE_FILE), mustExist = false)
+        }
     }
 
     private suspend fun <T> onDisk(operation: (Path) -> T): T = withContext(Dispatchers.IO) {
@@ -116,6 +142,6 @@ internal class FileTimetableCache(private val directory: Path?) : TimetableCache
         const val CACHE_FILE = "timetable.json"
         const val PENDING_FILE = "timetable.pending"
         const val MAX_BYTES = 16L * 1024 * 1024
-        val json = Json { encodeDefaults = true }
+        val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
     }
 }

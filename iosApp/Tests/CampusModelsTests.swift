@@ -704,6 +704,94 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertLessThan(f1.maxY, f2.minY)
         XCTAssertEqual(f3.minY - f2.maxY, 4, accuracy: 0.5)
     }
+
+    func testSynchronizeSemesterSyncsAllWeeksCancelsAndStopsOnFailure() async throws {
+        let semesterIndex = SchoolIndex(
+            terms: [SchoolTerm(id: term, label: "2025-2026 秋季", startDate: "2025-09-01", totalWeeks: 4)],
+            currentTerm: term,
+            reportedWeek: 1
+        )
+        let vault = SyntheticTimetableVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u1", password: "p1"), version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+
+        let service = FakeTimetable(index: semesterIndex, today: week(1), selected: week(3))
+        service.savedResult = .success(semesterIndex)
+        service.onSyncWeek = { sel in
+            .success(self.week(sel.number))
+        }
+        let model = TimetableModel(
+            service: service,
+            defaults: defaults(),
+            now: { self.instant("2025-09-15T01:00:00Z") },
+            semesterSyncDelay: {}
+        )
+        await model.restore()
+        await model.select(WeekSelection(term: term, number: 3))
+        let revisionBefore = model.cacheRevision
+
+        await model.synchronizeSemester(account: account)
+        XCTAssertEqual(service.savedCount, 1)
+        XCTAssertEqual(service.syncedWeeks.map(\.number), [3, 1, 2, 4])
+        XCTAssertEqual(model.cacheRevision, revisionBefore + 3)
+        XCTAssertEqual(model.week.value?.selection.number, 3)
+        XCTAssertFalse(model.isSyncing)
+        XCTAssertFalse(model.isSyncingSemester)
+        XCTAssertEqual(model.semesterSyncSummary, TimetableModel.SemesterSyncSummary(
+            termLabel: "2025-2026 秋季",
+            syncedWeeks: 4,
+            totalWeeks: 4,
+            cancelled: false,
+            failure: nil
+        ))
+
+        let revisionSignedIn = model.cacheRevision
+        service.syncedWeeks.removeAll()
+        await model.synchronizeSemester(account: account)
+        XCTAssertEqual(service.syncedWeeks.map(\.number), [3, 1, 2, 4])
+        XCTAssertEqual(model.cacheRevision, revisionSignedIn + 1)
+
+        service.syncedWeeks.removeAll()
+        service.onSyncWeek = { sel in
+            model.cancelSemesterSync()
+            return .success(self.week(sel.number))
+        }
+        await model.synchronizeSemester(account: account)
+        XCTAssertEqual(service.syncedWeeks.map(\.number), [3])
+        XCTAssertEqual(model.semesterSyncSummary?.cancelled, true)
+        XCTAssertEqual(model.semesterSyncSummary?.syncedWeeks, 1)
+        XCTAssertFalse(model.isSyncing)
+
+        service.syncedWeeks.removeAll()
+        service.onSyncWeek = { sel in
+            sel.number == 3 ? .success(self.week(3)) : .failure(.authRequired)
+        }
+        await model.synchronizeSemester(account: account)
+        XCTAssertEqual(service.syncedWeeks.map(\.number), [3, 1])
+        XCTAssertEqual(model.session, .signedOut)
+        XCTAssertEqual(model.semesterSyncSummary?.failure, .authRequired)
+        XCTAssertEqual(model.semesterSyncSummary?.syncedWeeks, 1)
+
+        let service2 = FakeTimetable(index: semesterIndex, today: week(1), selected: week(1))
+        service2.savedResult = .success(semesterIndex)
+        let model2 = TimetableModel(
+            service: service2,
+            defaults: defaults(),
+            now: { self.instant("2025-09-01T01:00:00Z") },
+            semesterSyncDelay: {}
+        )
+        await model2.restore()
+        service2.onSyncWeek = { sel in
+            vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u2", password: "p2"), version: "v2")
+            account.restore()
+            return .success(self.week(sel.number))
+        }
+        await model2.synchronizeSemester(account: account)
+        XCTAssertEqual(service2.syncedWeeks.map(\.number), [1])
+        XCTAssertEqual(model2.session, .signedOut)
+        XCTAssertFalse(model2.isSyncing)
+    }
 }
 
 @MainActor
@@ -722,8 +810,10 @@ private final class FakeTimetable: TimetableService {
     var onWeb: ((SchoolAccountAuthorizationToken) async -> Result<SchoolIndex, PocketIssue>)?
     var cancelCount = 0
     var syncCount = 0
+    var syncedWeeks: [WeekSelection] = []
     var lastSynced: WeekSelection?
     var syncResult: Result<SchoolWeek, PocketIssue>?
+    var onSyncWeek: ((WeekSelection) async -> Result<SchoolWeek, PocketIssue>)?
     var signOutCount = 0
     var signOutResult: Result<Void, PocketIssue> = .success(())
     init(index: SchoolIndex, today: SchoolWeek, selected: SchoolWeek) {
@@ -741,7 +831,13 @@ private final class FakeTimetable: TimetableService {
         }
         return today
     }
-    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> { syncCount += 1; lastSynced = selection; return syncResult ?? today }
+    func syncWeek(_ selection: WeekSelection) async -> Result<SchoolWeek, PocketIssue> {
+        syncCount += 1
+        syncedWeeks.append(selection)
+        lastSynced = selection
+        if let onSyncWeek { return await onSyncWeek(selection) }
+        return syncResult ?? today
+    }
     func beginLogin() async -> Result<SchoolLogin, PocketIssue> {
         loginCount += 1
         var attempt = SchoolLogin(url: URL(string: "https://example.test")!, allowsNavigation: { _ in true }, isLandingPage: { $0 == "https://example.test/landing" }, complete: { _, _ in self.webCompleteCount += 1; return .success(self.info) }, cancel: { self.cancelCount += 1 })

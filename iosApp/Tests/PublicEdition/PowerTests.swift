@@ -126,4 +126,29 @@ final class PowerTests: XCTestCase {
         XCTAssertNil(model.guzhenkouURL(studentId: "2207010101"))
         XCTAssertNil(model.guzhenkouURL(studentId: "bad id!"))
     }
+
+    func testSlotClearHistoryClearAndInvalidBuildingMessage() async {
+        let storage = FakePowerStorage()
+        let model = PowerModel(storage: storage, defaults: testDefaults())
+        await model.save(building: "08号楼(8)", room: "101", kwh: "12.5")
+        XCTAssertEqual(model.meters.latest(.room)?.kwh, "12.5")
+        XCTAssertEqual(model.meters.series(building: "08号楼(8)", room: "101").count, 1)
+
+        model.clearHistory(building: "08号楼(8)", room: "101")
+        XCTAssertTrue(model.meters.series(building: "08号楼(8)", room: "101").isEmpty)
+        XCTAssertNotNil(model.meters.latest(.room))
+
+        await model.clearSlot(meter: .room)
+        XCTAssertNil(model.entry)
+        XCTAssertNil(model.meters.latest(.room))
+        XCTAssertEqual(model.lastBuilding, "")
+        XCTAssertEqual(model.lastRoom, "")
+
+        storage.queryResult = .failure(.invalidInput)
+        await model.query(building: "08", room: "101")
+        XCTAssertEqual(model.queryIssue, "上次保存的楼号不在学校当前列表里，请重新选择。")
+        model.invalidateQuery()
+        XCTAssertNil(model.queryIssue)
+        XCTAssertTrue(model.candidates.isEmpty)
+    }
 }
