@@ -89,7 +89,7 @@ class PowerRepository internal constructor(
     private fun validText(s: String) = s.isNotBlank() && s.length <= 80 && s.none(Char::isISOControl)
 
     private companion object {
-        val cachedQueryNumber = Regex("[0-9]{1,16}(?:\\.[0-9]{1,8})?")
+        val cachedQueryNumber = Regex("-?[0-9]{1,16}(?:\\.[0-9]{1,8})?")
         val number = Regex("(?:0|[1-9][0-9]{0,6})(?:\\.[0-9]{1,3})?")
     }
 }

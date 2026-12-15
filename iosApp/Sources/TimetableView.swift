@@ -31,6 +31,7 @@ struct TimetableView: View {
     @State private var importAction: TimetableImportAction?
     @State private var pendingImport: TimetableImportAction?
     @AppStorage("timetable.showImported") private var showImported = false
+    @AppStorage("timetable.syncFullSemester") private var syncFullSemester = false
 
     @AppStorage("timetable_display_mode") private var displayMode = "all"
     private var useImported: Bool { showImported }
@@ -58,6 +59,11 @@ struct TimetableView: View {
                     }.pickerStyle(.segmented)
                     if displayMode != "courses" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
                     controls
+                    if !useImported, let progress = model.semesterSyncProgress {
+                        semesterProgressCard(progress)
+                    } else if !useImported, let summary = model.semesterSyncSummary {
+                        semesterSummaryCard(summary)
+                    }
                     if !useImported, let issue = model.notice {
                         issuePanel(issue)
                         if EditionViews.online && model.session == .signedOut {
@@ -147,8 +153,15 @@ struct TimetableView: View {
                         defer { reloadingImported = false }
                         await imported.restoreAsync()
                     }
-                } else if EditionViews.online { Task { await model.synchronize(account: account) } }
-                else { Task { await model.reloadCache() } }
+                } else if EditionViews.online {
+                    Task {
+                        if syncFullSemester {
+                            await model.synchronizeSemester(account: account)
+                        } else {
+                            await model.synchronize(account: account)
+                        }
+                    }
+                } else { Task { await model.reloadCache() } }
             }
             .disabled(useImported ? reloadingImported : !model.allowsWeekActions)
         }
@@ -326,7 +339,11 @@ struct TimetableView: View {
         } else {
             switch shownWeek {
             case .idle, .loading:
-                BusyPanel(title: model.isSyncing ? "正在同步所选周" : (model.session == .verifying ? "正在验证学校账号" : "正在读取课表"))
+                BusyPanel(
+                    title: model.isSyncingSemester
+                        ? "正在同步整学期课表"
+                        : (model.isSyncing ? "正在同步所选周" : (model.session == .verifying ? "正在验证学校账号" : "正在读取课表"))
+                )
             case .failed(let issue):
                 issuePanel(issue)
             case .ready(let week):
@@ -382,14 +399,76 @@ struct TimetableView: View {
                 Task { await model.reloadCache() }
             }
         } else if issue == .cacheMissing && !useImported && EditionViews.online {
-            StatePanel(title: issue.title, detail: "保存学校账号后同步课表，或导入 V3 课表。", icon: "tray", actionLabel: "同步课表") {
-                Task { await model.synchronize(account: account) }
+            PocketCard {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack(spacing: 10) {
+                        PocketIconBadge(icon: "tray")
+                        Text(issue.title)
+                    }
+                    .font(.headline)
+                    Text("保存学校账号后同步课表，或导入 V3 课表。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button(syncFullSemester ? "同步整学期课表" : "同步课表") {
+                            Task {
+                                if syncFullSemester {
+                                    await model.synchronizeSemester(account: account)
+                                } else {
+                                    await model.synchronize(account: account)
+                                }
+                            }
+                        }
+                        .pocketPrimaryButton()
+                        Button(syncFullSemester ? "仅同步本周" : "同步整学期") {
+                            Task {
+                                if syncFullSemester {
+                                    await model.synchronize(account: account)
+                                } else {
+                                    await model.synchronizeSemester(account: account)
+                                }
+                            }
+                        }
+                        .pocketSecondaryButton()
+                    }
+                    .disabled(!model.allowsWeekActions)
+                }
             }
         } else if issue == .cacheMissing && !useImported {
             StatePanel(title: issue.title, detail: "请导入 V3 课表。校园课表在线同步已按安全要求闭源。", icon: "tray",
                        actionLabel: "导入课表") { showInfo = true }
         } else {
             StatePanel(title: issue.title, detail: issue.detail, icon: "info.circle")
+        }
+    }
+
+    private func semesterProgressCard(_ progress: TimetableModel.SemesterSyncProgress) -> some View {
+        PocketCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("正在同步 \(progress.termLabel)（第 \(progress.currentWeek) 周 · \(progress.completedWeeks)/\(progress.totalWeeks)）")
+                        .font(.subheadline.weight(.medium))
+                    Spacer(minLength: 8)
+                    Button("停止") { model.cancelSemesterSync() }
+                        .font(.subheadline.weight(.medium))
+                }
+                ProgressView(value: Double(progress.completedWeeks), total: Double(max(1, progress.totalWeeks)))
+            }
+        }
+    }
+
+    private func semesterSummaryCard(_ summary: TimetableModel.SemesterSyncSummary) -> some View {
+        PocketCard {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: summary.failure == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(summary.failure == nil ? Color.accentColor : .orange)
+                Text(summary.summaryText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Button("关闭") { model.clearSemesterSyncSummary() }
+                    .font(.footnote)
+            }
         }
     }
 

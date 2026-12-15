@@ -27,6 +27,40 @@ enum SchoolSession: Equatable {
 @MainActor
 @Observable
 final class TimetableModel {
+    struct SemesterSyncProgress: Equatable {
+        let termLabel: String
+        let currentWeek: Int
+        let completedWeeks: Int
+        let totalWeeks: Int
+    }
+
+    struct SemesterSyncSummary: Equatable {
+        let termLabel: String
+        let syncedWeeks: Int
+        let totalWeeks: Int
+        let cancelled: Bool
+        let failure: PocketIssue?
+
+        var summaryText: String {
+            if let failure {
+                if syncedWeeks > 0 {
+                    return "已同步 \(termLabel) 的 \(syncedWeeks)/\(totalWeeks) 周，其余中断：\(failure.title)（\(failure.detail)）"
+                }
+                return "\(termLabel) 同步未完成：\(failure.title)（\(failure.detail)）"
+            }
+            if cancelled {
+                return "已停止同步，已保留 \(termLabel) 已同步的 \(syncedWeeks)/\(totalWeeks) 周缓存。"
+            }
+            return "已完成 \(termLabel) 全部 \(syncedWeeks)/\(totalWeeks) 周课表同步。"
+        }
+    }
+
+    private enum PendingSyncMode {
+        case none
+        case singleWeek
+        case fullSemester
+    }
+
     private(set) var index: LoadPhase<SchoolIndex> = .idle
     private(set) var selection: WeekSelection?
     private(set) var week: LoadPhase<SchoolWeek> = .idle
@@ -41,17 +75,22 @@ final class TimetableModel {
     private(set) var login: SchoolLogin?
     private(set) var notice: PocketIssue?
     private(set) var isSyncing = false
+    private(set) var semesterSyncProgress: SemesterSyncProgress?
+    private(set) var semesterSyncSummary: SemesterSyncSummary?
+    var isSyncingSemester: Bool { semesterSyncProgress != nil }
 
     @ObservationIgnored private let service: any TimetableService
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let diagnostics: DiagnosticSettingsModel?
+    @ObservationIgnored private let semesterSyncDelay: @MainActor () async -> Void
     @ObservationIgnored private var sessionID = UUID()
     @ObservationIgnored private var weekReadID = UUID()
     @ObservationIgnored private var todayReadID = UUID()
     @ObservationIgnored private var homeSettled: (day: String, revision: Int, session: UUID)?
     @ObservationIgnored private var todaySettled: (day: String, revision: Int, session: UUID)?
-    @ObservationIgnored private var syncAfterLogin = false
+    @ObservationIgnored private var pendingSyncMode: PendingSyncMode = .none
+    @ObservationIgnored private var semesterSyncCancelled = false
     @ObservationIgnored private var loginAuthorization: SchoolAccountAuthorizationToken?
     @ObservationIgnored private var loginJump: (day: String, session: UUID, token: SchoolAccountAuthorizationToken)?
 
@@ -61,12 +100,16 @@ final class TimetableModel {
         service: any TimetableService,
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = Date.init,
-        diagnostics: DiagnosticSettingsModel? = nil
+        diagnostics: DiagnosticSettingsModel? = nil,
+        semesterSyncDelay: @escaping @MainActor () async -> Void = {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
     ) {
         self.service = service
         self.defaults = defaults
         self.now = now
         self.diagnostics = diagnostics
+        self.semesterSyncDelay = semesterSyncDelay
     }
 
     var allowsWeekActions: Bool {
@@ -252,21 +295,24 @@ final class TimetableModel {
     func synchronize(account: SchoolAccountModel? = nil, authorization: SchoolAccountAuthorizationToken? = nil) async {
         guard allowsWeekActions else { return }
         guard session == .signedIn else {
-            await beginLogin(thenSync: true, account: account)
+            await beginLogin(syncMode: .singleWeek, account: account)
             return
         }
-        guard authorization?.isValid() != false,
+        let token = authorization ?? account?.authorizationToken()
+        if account != nil && token == nil { return }
+        guard token?.isValid() != false,
               let selection, index.value?.contains(selection) == true else { return }
         let currentSession = sessionID
         weekReadID = UUID()
         isSyncing = true
+        semesterSyncSummary = nil
         notice = nil
         if week.value == nil { week = .loading }
 
         let result = await service.syncWeek(selection)
         guard currentSession == sessionID else { return }
         isSyncing = false
-        guard authorization?.isValid() != false else {
+        guard token?.isValid() != false else {
             session = .signedOut
             return
         }
@@ -297,8 +343,158 @@ final class TimetableModel {
         }
     }
 
+    func synchronizeSemester(
+        account: SchoolAccountModel? = nil,
+        authorization: SchoolAccountAuthorizationToken? = nil,
+        termID: TermID? = nil
+    ) async {
+        guard allowsWeekActions else { return }
+        semesterSyncSummary = nil
+        guard session == .signedIn else {
+            await beginLogin(syncMode: .fullSemester, account: account)
+            return
+        }
+        let token = authorization ?? account?.authorizationToken()
+        if account != nil && token == nil { return }
+        guard token?.isValid() != false, let info = index.value else { return }
+        guard let term = termID.flatMap({ info.term($0) })
+            ?? selection.flatMap({ info.term($0.term) })
+            ?? info.currentTerm.flatMap({ info.term($0) })
+            ?? info.terms.first,
+              term.totalWeeks > 0 else {
+            return
+        }
+
+        let orderedWeeks: [Int]
+        if let current = selection,
+           current.term == term.id,
+           (1...term.totalWeeks).contains(current.number) {
+            orderedWeeks = [current.number] + (1...term.totalWeeks).filter { $0 != current.number }
+        } else {
+            orderedWeeks = Array(1...term.totalWeeks)
+        }
+
+        let currentSession = sessionID
+        weekReadID = UUID()
+        isSyncing = true
+        semesterSyncCancelled = false
+        notice = nil
+        if week.value == nil { week = .loading }
+
+        var syncedCount = 0
+        var failedIssue: PocketIssue?
+
+        for (idx, weekNumber) in orderedWeeks.enumerated() {
+            if semesterSyncCancelled || Task.isCancelled || currentSession != sessionID || token?.isValid() == false {
+                break
+            }
+            semesterSyncProgress = SemesterSyncProgress(
+                termLabel: term.label,
+                currentWeek: weekNumber,
+                completedWeeks: syncedCount,
+                totalWeeks: term.totalWeeks
+            )
+            let target = WeekSelection(term: term.id, number: weekNumber)
+            let result = await service.syncWeek(target)
+            guard currentSession == sessionID else {
+                semesterSyncProgress = nil
+                return
+            }
+            guard token?.isValid() != false else {
+                isSyncing = false
+                semesterSyncProgress = nil
+                semesterSyncCancelled = false
+                session = .signedOut
+                return
+            }
+            switch result {
+            case .success(let savedWeek):
+                syncedCount += 1
+                if selection == savedWeek.selection {
+                    week = .ready(savedWeek)
+                }
+            case .failure(let issue):
+                failedIssue = issue
+                if issue == .authRequired || issue == .superseded {
+                    session = .signedOut
+                }
+            }
+            if failedIssue != nil { break }
+            if idx + 1 < orderedWeeks.count && !semesterSyncCancelled && !Task.isCancelled {
+                await semesterSyncDelay()
+            }
+        }
+
+        guard currentSession == sessionID else {
+            semesterSyncProgress = nil
+            return
+        }
+        let wasCancelled = semesterSyncCancelled || Task.isCancelled
+        isSyncing = false
+        semesterSyncProgress = nil
+        semesterSyncCancelled = false
+
+        if syncedCount > 0 {
+            invalidateHome()
+            await loadToday(on: CampusClock.day(now()), force: true)
+            if let selected = selection, week.value?.selection != selected {
+                await select(selected)
+            }
+        } else if let issue = failedIssue {
+            if week.value == nil {
+                week = .failed(issue)
+            } else {
+                notice = issue
+            }
+        } else if case .loading = week, let selected = selection {
+            await select(selected)
+        }
+
+        semesterSyncSummary = SemesterSyncSummary(
+            termLabel: term.label,
+            syncedWeeks: syncedCount,
+            totalWeeks: term.totalWeeks,
+            cancelled: wasCancelled,
+            failure: failedIssue
+        )
+
+        if let issue = failedIssue {
+            diagnostics?.record(
+                module: .timetable,
+                action: .queryFail,
+                result: issue == .timeout ? .timeout : .fail,
+                reason: DiagnosticReason(issue: issue),
+                itemCount: syncedCount
+            )
+        } else {
+            diagnostics?.record(
+                module: .timetable,
+                action: .queryComplete,
+                result: wasCancelled ? .partial : .ok,
+                itemCount: syncedCount
+            )
+        }
+    }
+
+    func cancelSemesterSync() {
+        semesterSyncCancelled = true
+    }
+
+    func clearSemesterSyncSummary() {
+        semesterSyncSummary = nil
+    }
+
     func beginLogin(thenSync: Bool = false, account: SchoolAccountModel? = nil,
                     useSavedCredentials: Bool = true) async {
+        await beginLogin(
+            syncMode: thenSync ? .singleWeek : .none,
+            account: account,
+            useSavedCredentials: useSavedCredentials
+        )
+    }
+
+    private func beginLogin(syncMode: PendingSyncMode, account: SchoolAccountModel? = nil,
+                            useSavedCredentials: Bool = true) async {
         guard allowsWeekActions, session == .signedOut else { return }
         var token = account?.authorizationToken()
         if account != nil && token == nil { return }
@@ -317,7 +513,7 @@ final class TimetableModel {
         invalidateHome()
         session = .opening
         notice = nil
-        syncAfterLogin = thenSync
+        pendingSyncMode = syncMode
         switch await service.beginLogin() {
         case .success(let attempt):
             guard attemptSession == sessionID else {
@@ -326,7 +522,11 @@ final class TimetableModel {
             }
             guard token?.isValid() != false else {
                 await attempt.cancel()
-                if attemptSession == sessionID { session = .signedOut; await resumeCacheReads() }
+                if attemptSession == sessionID {
+                    pendingSyncMode = .none
+                    session = .signedOut
+                    await resumeCacheReads()
+                }
                 return
             }
             if let token, let credential, let completeSaved = attempt.completeSaved {
@@ -336,6 +536,7 @@ final class TimetableModel {
                 guard attemptSession == sessionID, token.isValid() else {
                     await attempt.cancel()
                     if attemptSession == sessionID {
+                        pendingSyncMode = .none
                         loginAuthorization = nil
                         session = .signedOut
                         await resumeCacheReads()
@@ -352,6 +553,7 @@ final class TimetableModel {
                     loginAuthorization = nil
                     await attempt.cancel()
                     guard attemptSession == sessionID else { return }
+                    pendingSyncMode = .none
                     session = .signedOut
                     await resumeCacheReads()
                     if attemptSession == sessionID { notice = issue }
@@ -363,6 +565,7 @@ final class TimetableModel {
             session = .awaiting
         case .failure(let issue):
             guard attemptSession == sessionID else { return }
+            pendingSyncMode = .none
             session = .signedOut
             await resumeCacheReads()
             if attemptSession == sessionID { notice = issue }
@@ -418,6 +621,8 @@ final class TimetableModel {
         guard currentSession == sessionID, loginAuthorization?.isValid() != false else { return }
         diagnostics?.record(module: .timetable, action: .authComplete, result: .ok)
         let day = CampusClock.day(now())
+        let mode = pendingSyncMode
+        pendingSyncMode = .none
         let jump = loginJump
         loginJump = nil
         let jumpWeek = jump?.session == currentSession && jump?.token.isValid() == true
@@ -425,7 +630,7 @@ final class TimetableModel {
         let requested = jumpWeek
             ?? selection.flatMap { info.contains($0) ? $0 : nil }
         index = .ready(info)
-        selection = (syncAfterLogin || jumpWeek != nil) ? (requested ?? info.suggestedWeek(on: day)) : info.suggestedWeek(on: day)
+        selection = (mode != .none || jumpWeek != nil) ? (requested ?? info.suggestedWeek(on: day)) : info.suggestedWeek(on: day)
         week = .failed(.cacheMissing)
         today = .failed(.cacheMissing)
         todayDay = nil
@@ -435,13 +640,23 @@ final class TimetableModel {
         login = nil
         let authorization = loginAuthorization
         loginAuthorization = nil
-        if syncAfterLogin { await synchronize(authorization: authorization) }
-        else { await loadToday(on: day) }
+        switch mode {
+        case .singleWeek:
+            await synchronize(authorization: authorization)
+        case .fullSemester:
+            await synchronizeSemester(authorization: authorization)
+        case .none:
+            await loadToday(on: day)
+            if let choice = selection {
+                await select(choice)
+            }
+        }
     }
 
     func cancelLogin() async {
         guard session == .awaiting, let attempt = login else { return }
         session = .cancelling
+        pendingSyncMode = .none
         loginAuthorization = nil
         login = nil
         await attempt.cancel()
@@ -462,6 +677,10 @@ final class TimetableModel {
         sessionID = UUID()
         loginJump = nil
         loginAuthorization = nil
+        pendingSyncMode = .none
+        semesterSyncCancelled = true
+        semesterSyncProgress = nil
+        semesterSyncSummary = nil
         invalidateHome()
         session = .clearing
         index = .idle

@@ -252,7 +252,7 @@ final class PowerModel {
                 diagnostics?.record(module: .power, action: .queryComplete, result: .ok, reason: .empty)
             }
         case .failure(let error):
-            queryIssue = error == .invalidInput ? "请选择楼栋并填写房间号。" : error.detail
+            queryIssue = error == .invalidInput ? "上次保存的楼号不在学校当前列表里，请重新选择。" : error.detail
             diagnostics?.record(
                 module: .power,
                 action: .queryFail,
@@ -260,6 +260,13 @@ final class PowerModel {
                 reason: DiagnosticReason(issue: error)
             )
         }
+    }
+
+    func invalidateQuery() {
+        generation = UUID()
+        queryBusy = false
+        candidates = []
+        queryIssue = nil
     }
 
     func guzhenkouURL(studentId: String) -> URL? {
@@ -296,6 +303,35 @@ final class PowerModel {
         }
     }
     func clearEstimate() { estimate = nil; estimateIssue = nil }
+    func clearSlot(meter: TangdaowanMeter) async {
+        guard !busy, !queryBusy else { return }
+        generation = UUID()
+        busy = true
+        let clearsLatest = entry.map { TangdaowanMeter.kind(of: $0.building) } == meter
+        let result: Result<Void, PocketIssue> = clearsLatest ? await storage.clear() : .success(())
+        busy = false
+        switch result {
+        case .success:
+            meters.clearSlot(meter)
+            entry = meters.newest
+            issue = nil
+            candidates = []
+            queryIssue = nil
+            cacheReadFailed = false
+            hasRestored = true
+            if let entry {
+                saveSelection(building: entry.building, room: entry.room)
+            } else {
+                saveSelection(building: "", room: "")
+            }
+        case .failure(let error):
+            issue = error.detail
+        }
+    }
+    func clearHistory(building: String, room: String) {
+        guard !busy, !queryBusy else { return }
+        meters.clearHistory(building: building, room: room)
+    }
     func clear(meter: TangdaowanMeter? = nil) async {
         guard !busy, !queryBusy else { return }
         generation = UUID()
