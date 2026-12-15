@@ -72,6 +72,8 @@ struct ClassroomView: View {
                             ) { model.choosePreset(group) }
                         }
                         Button("清空") { model.setInlinePeriods([]) }
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .disabled(model.filters.periods.isEmpty)
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -167,7 +169,7 @@ struct ClassroomView: View {
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(7)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .background((!directory && room.available ? Color.green : Color.secondary).opacity(0.11),
                                         in: RoundedRectangle(cornerRadius: 9))
                             .contentShape(Rectangle())

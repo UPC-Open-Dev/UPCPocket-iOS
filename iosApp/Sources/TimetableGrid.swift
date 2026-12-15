@@ -125,11 +125,16 @@ struct TimetableGrid: View {
             Text("节次")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
                 .frame(height: headerHeight)
             ForEach(WeekLayout.periods, id: \.self) { period in
                 let bellTime = time(period)
                 VStack(spacing: 3) {
-                    Text("\(period)").font(.subheadline.weight(.semibold))
+                    Text("\(period)")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Text(bellTime?.startsAt ?? "待定")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)

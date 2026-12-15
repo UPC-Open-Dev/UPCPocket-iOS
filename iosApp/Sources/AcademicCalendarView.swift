@@ -93,7 +93,13 @@ struct AcademicCalendarView: View {
             }
             LazyVGrid(columns: columns, spacing: 4) {
                 Text("周次")
-                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) { Text($0) }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                ForEach(["日", "一", "二", "三", "四", "五", "六"], id: \.self) {
+                    Text($0)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
                 ForEach(grid.weeks, id: \.self) { dates in
                     Text(dates.first.flatMap { data.weekLabel(on: $0) } ?? "—")
                         .lineLimit(1)

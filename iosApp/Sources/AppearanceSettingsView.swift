@@ -243,7 +243,6 @@ struct AppearanceSettingsView: View {
     }
 
     private var accentColorCard: some View {
-        let columns = [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 140 : 86), spacing: 10)]
         let colorPickerBinding = Binding<Color>(
             get: { AppearanceAccentHelper.rawColor(hex: appearance.customAccentHex) },
             set: { newColor in
@@ -266,7 +265,7 @@ struct AppearanceSettingsView: View {
                     }
                 }
 
-                LazyVGrid(columns: columns, spacing: 10) {
+                PocketUniformGrid(mode: .adaptive(minimum: typeSize.isAccessibilitySize ? 140 : 86), spacing: 10) {
                     ForEach(AppearanceAccent.allCases) { item in
                         let selected = appearance.accent == item
                         let previewColor = item == .custom
@@ -296,10 +295,12 @@ struct AppearanceSettingsView: View {
                                 }
                                 Text(item.title)
                                     .multilineTextAlignment(.center)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .font(.caption.weight(selected ? .semibold : .regular))
                                     .foregroundStyle(selected ? appearance.resolvedAccentColor : .secondary)
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                             .padding(.vertical, 8)
                             .background(
                                 selected ? previewColor.opacity(0.12) : Color.clear,

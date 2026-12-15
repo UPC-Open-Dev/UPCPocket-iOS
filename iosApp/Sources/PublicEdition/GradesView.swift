@@ -2,6 +2,7 @@ import SwiftUI
 import UPCPocketKit
 
 struct GradesView: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(SchoolAccountModel.self) private var account
     let model: GradesModel
     let curriculumTarget: CurriculumTargetStore
@@ -212,7 +213,7 @@ struct GradesView: View {
         if current?.hasSuccessfulScope == false {
             Text("当前范围没有成功同步的学期，无法计算统计。").foregroundStyle(.secondary)
         } else {
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            PocketUniformGrid(mode: .fixed(textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                 metricCard(number(summary?.gpa), title: "总 GPA",
                            detail: summary.map { "均分 \(number($0.weightedAverage))" } ?? "正在更新成绩")
                 metricCard(number(summary?.earnedCredits), title: "已获学分",
@@ -279,16 +280,22 @@ struct GradesView: View {
     private func termButton(_ title: String, key: String) -> some View {
         let selected = termKey == key
         return Button(title) { selectTerm(key) }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func metricCard(_ value: String, title: String, detail: String) -> some View {
-        PocketCard {
+        PocketCard(fillHeight: true, contentAlignment: .topLeading) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(value).font(.title2.bold())
+                Text(value)
+                    .font(.title2.bold())
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(detail).font(.caption).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            }.frame(maxWidth: .infinity, minHeight: 76, maxHeight: .infinity, alignment: .topLeading)
         }
     }
     private func number(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "—" }

@@ -570,17 +570,20 @@ struct HomeView: View {
                 StatePanel(title: "还没有置顶服务", detail: "在校园服务中点图钉，将常用服务放到首页。",
                            icon: "pin", actionLabel: "添加常用服务") { navigate(.services) }
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 210 : 130), spacing: 9, alignment: .top)],
-                          spacing: 9) {
+                PocketUniformGrid(mode: .adaptive(minimum: textSize.isAccessibilitySize ? 210 : 152), spacing: 9) {
                     ForEach(services.pinned) { service in
                         Button {
                             PocketHaptics.impactLight()
                             openService(service)
                         } label: {
-                            PocketCard {
+                            PocketCard(fillHeight: true, contentAlignment: .leading) {
                                 HStack(spacing: 7) {
                                     PocketIconBadge(icon: service.icon, tint: service.tint, size: 30)
-                                    Text(service.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                    Text(service.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .multilineTextAlignment(.leading)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                                 .frame(minHeight: 32)
                             }
@@ -607,7 +610,7 @@ struct HomeView: View {
                     }
                 }
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
+            PocketUniformGrid(mode: .fixed(textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 if let card {
                     let snap = schoolAccount.hasSavedAccount && !schoolAccount.isChanging ? cardBalance.snapshot : nil
                     let masked = overviewMasked && snap != nil
@@ -643,24 +646,30 @@ struct HomeView: View {
             PocketHaptics.impactLight()
             action()
         } label: {
-            PocketCard {
+            PocketCard(fillHeight: true, contentAlignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         PocketIconBadge(icon: icon, tint: color, size: 30)
-                        Text(title).font(.subheadline.weight(.semibold))
+                        Text(title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         Spacer(minLength: 0)
                     }
                     Text(value)
                         .font(.title2.weight(.semibold))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .contentTransition(.numericText())
+                    Spacer(minLength: 0)
                     HStack {
                         Text(detail).font(.caption).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.forward").font(.caption).foregroundStyle(color)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity, alignment: .topLeading)
                 .foregroundStyle(.primary)
                 .contentShape(Rectangle())
             }
@@ -808,6 +817,8 @@ private struct HomeAgendaRowsView: View {
     private func courseStatus(_ title: String, color: Color) -> some View {
         Text(title)
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .background(color.opacity(0.16), in: Capsule())

@@ -212,8 +212,12 @@ struct CampusWeekStrip: View {
                     VStack(spacing: 3) {
                         Text(Int(day.suffix(2)).map { String($0) } ?? day)
                             .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text(CampusClock.weekday(day).dropFirst())
                             .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Circle()
                             .fill(hasSchedule ? (selected ? Color.white : appearance.resolvedAccentColor) : .clear)
                             .frame(width: 4, height: 4)
@@ -405,6 +409,8 @@ struct VerificationOverlay: View {
 
 struct PocketCard<Content: View>: View {
     var usesGlass = true
+    var fillHeight = false
+    var contentAlignment: Alignment = .leading
     @ViewBuilder var content: () -> Content
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -415,7 +421,7 @@ struct PocketCard<Content: View>: View {
     var body: some View {
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) && usesGlass
         content()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: contentAlignment)
             .padding(16)
             .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: usesGlass))
             .shadow(
@@ -424,6 +430,75 @@ struct PocketCard<Content: View>: View {
                 x: 0,
                 y: transparent ? 6 : 1
             )
+    }
+}
+
+enum PocketUniformGridMath {
+    enum ColumnMode: Equatable {
+        case fixed(Int)
+        case adaptive(minimum: CGFloat)
+    }
+
+    static func columns(width: CGFloat, spacing: CGFloat, mode: ColumnMode) -> Int {
+        switch mode {
+        case .fixed(let count):
+            return max(1, count)
+        case .adaptive(let minimum):
+            let usableWidth = max(0, width)
+            let itemStep = max(1, minimum) + max(0, spacing)
+            return max(1, Int(floor((usableWidth + max(0, spacing)) / itemStep + 1e-6)))
+        }
+    }
+
+    static func rowHeights(_ heights: [CGFloat], columns: Int, minimumRowHeight: CGFloat = 0) -> [CGFloat] {
+        guard columns > 0, !heights.isEmpty else { return [] }
+        return stride(from: 0, to: heights.count, by: columns).map { start in
+            let end = min(start + columns, heights.count)
+            return max(minimumRowHeight, heights[start..<end].max() ?? 0)
+        }
+    }
+}
+
+/// Arranges cards in a responsive multi-column grid while giving every cell in a row the same height.
+struct PocketUniformGrid: Layout {
+    let mode: PocketUniformGridMath.ColumnMode
+    var spacing: CGFloat = 10
+    var minimumRowHeight: CGFloat = 0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 380
+        let metrics = measure(width: width, subviews: subviews)
+        let totalHeight = metrics.heights.reduce(0, +) + spacing * CGFloat(max(0, metrics.heights.count - 1))
+        return CGSize(width: width, height: totalHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let metrics = measure(width: bounds.width, subviews: subviews)
+        var top = bounds.minY
+        for (row, height) in metrics.heights.enumerated() {
+            let start = row * metrics.columns
+            let end = min(start + metrics.columns, subviews.count)
+            for index in start..<end {
+                let col = index - start
+                let left = bounds.minX + CGFloat(col) * (metrics.cellWidth + spacing)
+                subviews[index].place(
+                    at: CGPoint(x: left, y: top),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: metrics.cellWidth, height: height)
+                )
+            }
+            top += height + spacing
+        }
+    }
+
+    private func measure(width: CGFloat, subviews: Subviews) -> (columns: Int, cellWidth: CGFloat, heights: [CGFloat]) {
+        let columns = PocketUniformGridMath.columns(width: width, spacing: spacing, mode: mode)
+        let cellWidth = max(0, (width - CGFloat(columns - 1) * spacing) / CGFloat(columns))
+        let measured = subviews.map { $0.sizeThatFits(ProposedViewSize(width: cellWidth, height: nil)).height }
+        let heights = PocketUniformGridMath.rowHeights(measured, columns: columns, minimumRowHeight: minimumRowHeight)
+        return (columns, cellWidth, heights)
     }
 }
 
@@ -452,6 +527,8 @@ struct PocketChip: View {
     let title: String
     let selected: Bool
     var expands = false
+    var horizontalPadding: CGFloat = 10
+    var monospacedDigits = false
     let action: () -> Void
 
     var body: some View {
@@ -469,9 +546,12 @@ struct PocketChip: View {
             }
         } label: {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .font(monospacedDigits ? .subheadline.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .allowsTightening(true)
                 .foregroundStyle(selected ? tint : Color.primary)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, horizontalPadding)
                 .frame(maxWidth: expands ? .infinity : nil, minHeight: 44)
                 .modifier(PocketSurface(
                     shape: Capsule(),

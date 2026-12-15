@@ -88,6 +88,8 @@ struct SectionButtons<Item: RawRepresentable & Identifiable & Equatable>: View w
                     } label: {
                         Text(item.rawValue)
                             .font(.subheadline.weight(selected == item ? .semibold : .regular))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 8)
                             .frame(minHeight: 44)
                             .background(selected == item ? Color.accentColor.opacity(0.16) : Color.clear, in: Capsule())

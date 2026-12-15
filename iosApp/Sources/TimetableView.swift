@@ -285,11 +285,17 @@ struct TimetableView: View {
                 }
             } label: {
                 VStack(spacing: 3) {
-                    Text("第 \(selected.number) 周").font(.subheadline.weight(.semibold))
+                    Text("第 \(selected.number) 周")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     if let first = CampusClock.addingDays((selected.number - 1) * 7, to: term.startDate),
                        let last = CampusClock.addingDays(6, to: first) {
                         Text("\(CampusClock.shortDate(first)) – \(CampusClock.shortDate(last))")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
                 .padding(.horizontal, 6)

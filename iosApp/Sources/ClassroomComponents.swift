@@ -94,9 +94,15 @@ struct ClassroomPeriodGrid: View {
     @GestureState private var tracking = false
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 55 : 40), spacing: 5)], spacing: 5) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 60 : 42), spacing: 5)], spacing: 5) {
             ForEach(1...13, id: \.self) { period in
-                PocketChip(title: "\(period)", selected: (preview ?? selected).contains(period), expands: true) {
+                PocketChip(
+                    title: "\(period)",
+                    selected: (preview ?? selected).contains(period),
+                    expands: true,
+                    horizontalPadding: 4,
+                    monospacedDigits: true
+                ) {
                     if anchor == nil { toggle(period) }
                 }
                 .accessibilityLabel("第 \(period) 节")

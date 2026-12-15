@@ -277,6 +277,8 @@ struct ServicesView: View {
         } label: {
             Text(item.rawValue)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .foregroundStyle(selected ? accent : Color.primary)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 42)

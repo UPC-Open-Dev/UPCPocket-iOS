@@ -300,6 +300,8 @@ struct AboutSettingsView: View {
     private func infoPill(_ title: String, tint: Color) -> some View {
         Text(title)
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(tint.opacity(0.14), in: Capsule())
