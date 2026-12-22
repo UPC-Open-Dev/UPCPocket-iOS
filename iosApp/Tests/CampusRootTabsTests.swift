@@ -164,6 +164,7 @@ final class CampusRootTabsTests: XCTestCase {
             appearance: env.appearance,
             homePreferences: env.homePreferences,
             diagnostics: env.diagnostics,
+            toastCenter: PocketToastCenter(),
             schoolAccount: env.account,
             onSelect: { target in
                 selectedEvents.append(target)
@@ -300,6 +301,7 @@ final class CampusRootTabsTests: XCTestCase {
             appearance: env.appearance,
             homePreferences: env.homePreferences,
             diagnostics: env.diagnostics,
+            toastCenter: PocketToastCenter(),
             schoolAccount: env.account,
             onSelect: { tabs.select($0) },
             screen: { item in Text(item.rawValue) }

@@ -259,18 +259,24 @@ struct CampusTabBar: View {
         } else {
             transparent ? Color.primary.opacity(scheme == .dark ? 0.78 : 0.68) : Color.secondary
         }
-        return Image(systemName: selected ? item.selectedIcon : item.icon)
-            .font(.system(size: 23, weight: selected ? .semibold : .medium))
-            .foregroundStyle(foreground)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(item.title)
-            .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : [.isButton])
-            .accessibilityAction {
-                PocketHaptics.selection()
-                select(item)
-            }
+        return VStack(spacing: 2) {
+            Image(systemName: selected ? item.selectedIcon : item.icon)
+                .font(.system(size: 19, weight: selected ? .semibold : .medium))
+            Text(item.title)
+                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(foreground)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.title)
+        .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : [.isButton])
+        .accessibilityAction {
+            PocketHaptics.selection()
+            select(item)
+        }
     }
 
     private func tabDragGesture(

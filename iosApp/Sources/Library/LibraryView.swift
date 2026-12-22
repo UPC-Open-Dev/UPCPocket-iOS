@@ -440,7 +440,7 @@ private struct LibrarySeatMap: View {
             }
         }
         .frame(width: viewport.width, height: viewport.height)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.secondary.opacity(0.08), in: PocketStyle.continuous(PocketStyle.Radius.nested))
         .contentShape(Rectangle())
         .clipped()
         .simultaneousGesture(
@@ -470,10 +470,10 @@ private struct LibrarySeatMap: View {
         let inset = min(4, cell * 0.12)
         let side = max(0, cell - inset)
         let labelSize = min(preferredLabelSize, side / CGFloat(max(2, seat.name.count)) / 0.68)
-        let color: Color = isSelected ? appearance.accent.color
-            : seat.selectable ? appearance.accent.color.opacity(0.28) : Color.secondary.opacity(0.24)
+        let color: Color = isSelected ? appearance.resolvedAccentColor
+            : seat.selectable ? appearance.resolvedAccentColor.opacity(0.28) : Color.secondary.opacity(0.24)
         return Button { select(seat) } label: {
-            RoundedRectangle(cornerRadius: min(6, side * 0.18))
+            PocketStyle.continuous(min(6, max(4, side * 0.18)))
                 .fill(color)
                 .overlay {
                     Text(seat.name)

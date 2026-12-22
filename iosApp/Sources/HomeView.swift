@@ -63,6 +63,7 @@ struct HomeView: View {
     var onReorderModeChange: (Bool) -> Void = { _ in }
 
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var courseDetail: CourseMeeting?
     @State private var agendaDay: HomeAgendaDay?
     @State private var plannerEditor: PlannerEditorState?
@@ -71,6 +72,7 @@ struct HomeView: View {
     @State private var poemSalt = 0
     @State private var isReorderingModules = false
     @State private var draggingModule: HomeModuleID?
+    @State private var dropTargetModule: HomeModuleID?
 
     var body: some View {
         let day = clock.day
@@ -117,10 +119,24 @@ struct HomeView: View {
         .onChange(of: imported.revision) { _, _ in courseDetail = nil }
         .onChange(of: timetable.cacheRevision) { _, _ in courseDetail = nil }
         .onChange(of: homePreferences.moduleReorderEnabled) { _, enabled in
-            if !enabled { isReorderingModules = false }
+            if !enabled {
+                isReorderingModules = false
+                draggingModule = nil
+                dropTargetModule = nil
+            }
         }
         .onChange(of: isReorderingModules, initial: true) { _, reordering in
+            if !reordering {
+                draggingModule = nil
+                dropTargetModule = nil
+            }
             onReorderModeChange(reordering)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                draggingModule = nil
+                dropTargetModule = nil
+            }
         }
         .sheet(item: $agendaDay) { selection in
             PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
@@ -156,7 +172,25 @@ struct HomeView: View {
 
     @ViewBuilder
     private func moduleSection(_ module: HomeModuleID, day: String, visibleCount: Int) -> some View {
+        let visible = homePreferences.visibleModules
+        let moduleIndex = visible.firstIndex(of: module)
+        let targetIndex = dropTargetModule.flatMap { visible.firstIndex(of: $0) }
+        let isDropTarget = dropTargetModule == module && draggingModule != module
+        let rippleOffset: CGFloat = {
+            guard !reduceMotion, let targetIndex, let moduleIndex, dropTargetModule != draggingModule else { return 0 }
+            if moduleIndex < targetIndex { return -4 }
+            if moduleIndex > targetIndex { return 4 }
+            return 0
+        }()
+
         let content = VStack(alignment: .leading, spacing: 8) {
+            if isDropTarget {
+                Capsule()
+                    .fill(appearance.resolvedAccentColor.opacity(0.65))
+                    .frame(height: 2.5)
+                    .padding(.horizontal, PocketStyle.Space.sm)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .center)))
+            }
             if isReorderingModules && homePreferences.moduleReorderEnabled && visibleCount > 1 {
                 moduleReorderControls(for: module)
             }
@@ -171,7 +205,9 @@ struct HomeView: View {
                 teachingWeek(day: day)
             }
         }
-        .opacity(draggingModule == module ? 0.65 : 1.0)
+        .opacity((draggingModule == module && dropTargetModule != nil) ? 0.65 : 1.0)
+        .offset(y: rippleOffset)
+        .animation(PocketMotion.animation(PocketMotion.snappy, reduceMotion: reduceMotion), value: dropTargetModule)
 
         if homePreferences.moduleReorderEnabled && visibleCount > 1 {
             content
@@ -184,7 +220,10 @@ struct HomeView: View {
                         .onAppear { draggingModule = module }
                 }
                 .dropDestination(for: String.self) { items, _ in
-                    defer { draggingModule = nil }
+                    defer {
+                        draggingModule = nil
+                        dropTargetModule = nil
+                    }
                     guard let raw = items.first,
                           let source = HomeModuleID(rawValue: raw),
                           source != module else { return false }
@@ -193,6 +232,14 @@ struct HomeView: View {
                     }
                     PocketHaptics.selection()
                     return true
+                } isTargeted: { targeted in
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        if targeted {
+                            dropTargetModule = module
+                        } else if dropTargetModule == module {
+                            dropTargetModule = nil
+                        }
+                    }
                 }
         } else {
             content
@@ -479,8 +526,22 @@ struct HomeView: View {
         }
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                HStack(spacing: PocketStyle.Space.xs) {
                     Text(CampusClock.longDate(day)).font(.headline).accessibilityAddTraits(.isHeader)
+                    Button("回今天") {
+                        PocketHaptics.selection()
+                        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                            selectedDay = realToday
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(appearance.resolvedAccentColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(appearance.resolvedAccentColor.opacity(0.12), in: Capsule())
+                    .opacity(day != realToday ? 1 : 0)
+                    .disabled(day == realToday)
+                    .accessibilityHidden(day == realToday)
                     Spacer(minLength: 4)
                     CampusIconButton(icon: "plus", label: "新增本机日程") {
                         plannerEditor = PlannerEditorState(day: day)
@@ -488,15 +549,6 @@ struct HomeView: View {
                     CampusIconButton(icon: "calendar", label: "打开课表") { openTimetable(day) }
                 }
                 CampusWeekStrip(days: agenda.days, selection: day, marked: agenda.marked, today: realToday) { selectedDay = $0 }
-                if day != realToday {
-                    Button("回今天") {
-                        PocketHaptics.selection()
-                        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                            selectedDay = realToday
-                        }
-                    }
-                    .font(.subheadline)
-                }
                 HStack {
                     if let week {
                         Label("\(week.isImported ? "手动导入" : "课表缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))", systemImage: "internaldrive")
@@ -519,22 +571,29 @@ struct HomeView: View {
                     }
                 }
                 if useImported && !imported.hasRestored {
-                    BusyPanel(title: "正在读取导入课表")
+                    PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
                 } else if useImported && !imported.hasImportedTimetable {
-                    StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请前往课表重新导入或切换来源。", icon: "calendar", actionLabel: "去课表") { openTimetable(day) }
+                    StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请前往课表重新导入或切换来源。", icon: "calendar", style: .embedded, actionLabel: "去课表") { openTimetable(day) }
                 } else if useImported && week == nil {
-                    StatePanel(title: imported.loadIssue == nil ? "这一天不在已导入的学期内" : "导入课表读取失败", detail: imported.loadIssue ?? "手动导入", icon: "calendar", actionLabel: "查看课表") { openTimetable(day) }
+                    StatePanel(title: imported.loadIssue == nil ? "这一天不在已导入的学期内" : "导入课表读取失败", detail: imported.loadIssue ?? "手动导入", icon: "calendar", style: .embedded, actionLabel: "查看课表") { openTimetable(day) }
                 } else if !useImported && week == nil {
                     homeStatus(day: day)
                 }
                 if !planner.hasRestored {
-                    ProgressView("正在读取本机日程")
+                    PocketDelayedLoader(isLoading: true) { PocketInlineBusy(title: "正在读取本机日程") }
                 } else if let issue = planner.storageIssue {
-                    StatePanel(title: "本机日程", detail: issue, icon: "exclamationmark.circle")
+                    StatePanel(title: "本机日程", detail: issue, icon: "exclamationmark.circle", style: .embedded)
                 }
                 if agenda.rows.isEmpty && planner.canEdit {
-                    Text(week == nil ? "没有本机个人日程。" : "当天没有安排。")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    StatePanel(
+                        title: week == nil ? "暂无本机个人日程" : "当天没有安排",
+                        detail: "",
+                        icon: "calendar",
+                        style: .row,
+                        actionLabel: "新增日程"
+                    ) {
+                        plannerEditor = PlannerEditorState(day: day)
+                    }
                 } else if !agenda.rows.isEmpty {
                     HomeAgendaRowsView(
                         agenda: agenda,
@@ -552,14 +611,14 @@ struct HomeView: View {
 
     @ViewBuilder private func homeStatus(day: String) -> some View {
         if timetable.session == .cleanupRequired {
-            StatePanel(title: "课表缓存清理失败", detail: "请打开设置重试清除校园课表缓存。本机日程仍可查看。", icon: "exclamationmark.circle", actionLabel: "打开设置") { openSettings() }
+            StatePanel(title: "课表缓存清理失败", detail: "请打开设置重试清除校园课表缓存。本机日程仍可查看。", icon: "exclamationmark.circle", style: .embedded, actionLabel: "打开设置") { openSettings() }
         } else if timetable.session.isChanging {
-            BusyPanel(title: "正在切换课表会话")
+            PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
         } else if case .failed(let issue) = timetable.home, timetable.homeDay == day {
             let outside = issue == .cacheMissing && timetable.index.value != nil && timetable.index.value?.activeWeek(on: day) == nil
-            StatePanel(title: outside ? "这一天不在已缓存学期内" : (issue == .cacheMissing ? "这一天的课表尚未同步" : "本机课表读取失败"), detail: issue == .cacheMissing ? "课程缓存不可用，本机日程仍可查看。" : issue.detail, icon: "calendar", actionLabel: "去课表") { openTimetable(day) }
+            StatePanel(title: outside ? "这一天不在已缓存学期内" : (issue == .cacheMissing ? "这一天的课表尚未同步" : "本机课表读取失败"), detail: issue == .cacheMissing ? "课程缓存不可用，本机日程仍可查看。" : issue.detail, icon: "calendar", style: .embedded, actionLabel: "去课表") { openTimetable(day) }
         } else {
-            BusyPanel(title: "正在读取课表")
+            PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
         }
     }
 
@@ -706,6 +765,7 @@ struct PlannerAgendaSheet: View {
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
+        .pocketToastOverlay()
     }
 }
 

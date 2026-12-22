@@ -16,6 +16,7 @@ struct UPCPocketApp: App {
     @State private var appearance: AppearanceModel
     @State private var homePreferences = HomePreferencesModel()
     @State private var diagnostics: DiagnosticSettingsModel
+    @State private var toastCenter = PocketToastCenter()
     @State private var widgetBridge: TimetableWidgetBridge
     @State private var cardWidgetBridge: CardBalanceWidgetBridge
     @State private var powerWidgetBridge: PowerWidgetBridge
@@ -84,6 +85,7 @@ struct UPCPocketApp: App {
             .environment(\.appearance, appearance)
             .environment(\.homePreferences, homePreferences)
             .environment(\.diagnostics, diagnostics)
+            .environment(\.toastCenter, toastCenter)
             .environment(schoolAccount)
             .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
             .preferredColorScheme(appearance.mode.colorScheme)
@@ -217,6 +219,7 @@ struct CampusRootView: View {
         .safeAreaInset(edge: .top) {
             ReminderReopenFeedback(model: planner).padding(.horizontal)
         }
+        .pocketToastOverlay()
         .background {
             RootBackgroundCoordinator(
                 browser: browser,

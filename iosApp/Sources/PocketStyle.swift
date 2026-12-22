@@ -2,6 +2,26 @@ import SwiftUI
 import UIKit
 
 enum PocketStyle {
+    enum Radius {
+        static let card: CGFloat = 24
+        static let medium: CGFloat = 16
+        static let control: CGFloat = 12
+        static let nested: CGFloat = 8
+        static let micro: CGFloat = 4
+    }
+
+    enum Space {
+        static let xxs: CGFloat = 4
+        static let xs: CGFloat = 8
+        static let sm: CGFloat = 12
+        static let md: CGFloat = 16
+        static let lg: CGFloat = 20
+    }
+
+    static func continuous(_ radius: CGFloat) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+    }
+
     private static let lightBackground = UIColor(red: 0.94, green: 0.97, blue: 0.99, alpha: 1)
     private static let darkBackground = UIColor(red: 0.085, green: 0.085, blue: 0.09, alpha: 1)
     private static let darkCard = UIColor(red: 0.14, green: 0.14, blue: 0.145, alpha: 1)
@@ -129,12 +149,16 @@ struct CampusPageTitle: View {
 struct CampusIconButton: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     let icon: String
     let label: String
     var tinted: Color? = nil
     var foreground: Color? = nil
+    var spinning: Bool = false
     let action: () -> Void
+
+    @State private var spinningAnim = false
 
     var body: some View {
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
@@ -146,6 +170,13 @@ struct CampusIconButton: View {
             Image(systemName: icon)
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(resolvedForeground)
+                .rotationEffect(.degrees(spinningAnim ? 360 : 0))
+                .animation(
+                    spinningAnim
+                        ? .linear(duration: 0.9).repeatForever(autoreverses: false)
+                        : .easeOut(duration: 0.2),
+                    value: spinningAnim
+                )
                 .frame(width: 48, height: 48)
                 .modifier(PocketSurface(shape: Circle(), role: .control, tint: tinted, interactive: true, usesGlass: true))
                 .shadow(
@@ -158,6 +189,9 @@ struct CampusIconButton: View {
         }
         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.94))
         .accessibilityLabel(label)
+        .onChange(of: spinning, initial: true) { _, active in
+            spinningAnim = active && !reduceMotion
+        }
     }
 }
 
@@ -187,6 +221,7 @@ struct CampusWeekStrip: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) { dayRow(expands: false) }
                 .scrollIndicators(.hidden)
+                .pocketHorizontalScrollFade()
                 .onChange(of: selection, initial: true) { _, day in
                     if let day {
                         PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
@@ -226,15 +261,15 @@ struct CampusWeekStrip: View {
                     .frame(minWidth: expands ? 32 : 44, maxWidth: expands ? .infinity : nil, minHeight: 52)
                     .background {
                         if selected {
-                            RoundedRectangle(cornerRadius: 14)
+                            PocketStyle.continuous(PocketStyle.Radius.control)
                                 .fill(appearance.resolvedSelectionColor)
                                 .matchedGeometryEffect(id: "weekStripSelection", in: selectionNamespace)
                         } else if isToday {
-                            RoundedRectangle(cornerRadius: 14)
+                            PocketStyle.continuous(PocketStyle.Radius.control)
                                 .strokeBorder(appearance.resolvedAccentColor.opacity(0.45), lineWidth: 1)
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 14))
+                    .contentShape(PocketStyle.continuous(PocketStyle.Radius.control))
                 }
                 .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.95))
                 .accessibilityLabel(CampusClock.longDate(day))
@@ -269,9 +304,60 @@ private struct PocketGlassGroup: ViewModifier {
     }
 }
 
+struct PocketHorizontalScrollFade: ViewModifier {
+    var fadeWidth: CGFloat = 18
+    @State private var canScrollLeading = false
+    @State private var canScrollTrailing = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: EdgeScrollState.self) { geometry in
+                    let minOffset = -geometry.contentInsets.leading
+                    let maxOffset = max(minOffset, geometry.contentSize.width - geometry.containerSize.width + geometry.contentInsets.trailing)
+                    return EdgeScrollState(
+                        leading: geometry.contentOffset.x > minOffset + 4,
+                        trailing: geometry.contentOffset.x < maxOffset - 4
+                    )
+                } action: { _, state in
+                    canScrollLeading = state.leading
+                    canScrollTrailing = state.trailing
+                }
+                .mask {
+                    GeometryReader { proxy in
+                        let width = max(1, proxy.size.width)
+                        let leadingStop = canScrollLeading ? min(0.25, fadeWidth / width) : 0
+                        let trailingStop = canScrollTrailing ? min(0.25, fadeWidth / width) : 0
+                        LinearGradient(
+                            stops: [
+                                .init(color: canScrollLeading ? .clear : .black, location: 0),
+                                .init(color: .black, location: leadingStop),
+                                .init(color: .black, location: 1 - trailingStop),
+                                .init(color: canScrollTrailing ? .clear : .black, location: 1),
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    }
+                }
+        } else {
+            content
+        }
+    }
+
+    private struct EdgeScrollState: Equatable {
+        let leading: Bool
+        let trailing: Bool
+    }
+}
+
 extension View {
     func pocketGlassGroup() -> some View {
         modifier(PocketGlassGroup())
+    }
+
+    func pocketHorizontalScrollFade(fadeWidth: CGFloat = 18) -> some View {
+        modifier(PocketHorizontalScrollFade(fadeWidth: fadeWidth))
     }
 }
 
@@ -401,7 +487,7 @@ struct VerificationOverlay: View {
             PocketStyle.card
             ProgressView(title)
                 .padding(16)
-                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12), role: .card))
+                .modifier(PocketSurface(shape: PocketStyle.continuous(PocketStyle.Radius.control), role: .card))
         }
         .contentShape(Rectangle())
     }
@@ -416,7 +502,7 @@ struct PocketCard<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
 
-    private let shape = RoundedRectangle(cornerRadius: 22)
+    private let shape = PocketStyle.continuous(PocketStyle.Radius.card)
 
     var body: some View {
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) && usesGlass
@@ -514,7 +600,10 @@ struct PocketIconBadge: View {
             .font(.system(size: size * 0.45, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: size * 0.32))
+            .background(
+                tint.opacity(0.13),
+                in: PocketStyle.continuous(size <= 32 ? PocketStyle.Radius.nested : PocketStyle.Radius.control)
+            )
             .accessibilityHidden(true)
     }
 }
@@ -693,26 +782,88 @@ extension View {
 }
 
 struct StatePanel: View {
+    enum Style {
+        case card, embedded, row
+    }
+
     let title: String
     let detail: String
     var icon = "info.circle"
+    var style: Style = .card
     var actionLabel: String?
+    var isPrimaryAction = false
+    var secondaryActionLabel: String?
     var action: (() -> Void)?
+    var secondaryAction: (() -> Void)?
 
     var body: some View {
-        PocketCard {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 10) {
-                    PocketIconBadge(icon: icon)
-                    Text(title)
+        switch style {
+        case .card:
+            PocketCard { panelContent }
+        case .embedded:
+            panelContent
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(PocketStyle.Space.sm)
+                .background(
+                    Color.primary.opacity(0.04),
+                    in: PocketStyle.continuous(PocketStyle.Radius.nested)
+                )
+        case .row:
+            HStack(spacing: PocketStyle.Space.xs) {
+                Image(systemName: icon)
+                    .font(.subheadline)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let actionLabel, let action {
+                    Button(actionLabel, action: action)
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .font(.headline)
+            }
+            .padding(.vertical, PocketStyle.Space.xxs)
+        }
+    }
+
+    private var panelContent: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                if style == .card {
+                    PocketIconBadge(icon: icon)
+                } else {
+                    Image(systemName: icon)
+                        .font(.subheadline.weight(.semibold))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+            }
+            .font(style == .card ? .headline : .subheadline.weight(.semibold))
+            if !detail.isEmpty {
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if let actionLabel, let action {
-                    Button(actionLabel, action: action)
-                        .pocketSecondaryButton()
+            }
+            if actionLabel != nil || secondaryActionLabel != nil {
+                HStack(spacing: PocketStyle.Space.xs) {
+                    if let actionLabel, let action {
+                        if isPrimaryAction {
+                            Button(actionLabel, action: action)
+                                .pocketPrimaryButton()
+                        } else {
+                            Button(actionLabel, action: action)
+                                .pocketSecondaryButton()
+                        }
+                    }
+                    if let secondaryActionLabel, let secondaryAction {
+                        Button(secondaryActionLabel, action: secondaryAction)
+                            .pocketSecondaryButton()
+                    }
                 }
             }
         }
@@ -721,11 +872,16 @@ struct StatePanel: View {
 
 struct BusyPanel: View {
     let title: String
+    var embedded = false
 
     var body: some View {
-        PocketCard {
-            ProgressView {
-                Text(title).font(.subheadline)
+        PocketDelayedLoader(isLoading: true) {
+            if embedded {
+                PocketInlineBusy(title: title)
+            } else {
+                PocketCard {
+                    PocketInlineBusy(title: title)
+                }
             }
         }
     }

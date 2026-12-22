@@ -197,14 +197,18 @@ final class OfflineFlowTests: XCTestCase {
         let entry = app.buttons["校园通讯录"]
         XCTAssertTrue(entry.waitForExistence(timeout: 10))
         entry.tap()
-        let campus = app.buttons["directory.campusFilter"]
+        let campus = app.descendants(matching: .any)["directory.campusFilter"].firstMatch
         XCTAssertTrue(campus.waitForExistence(timeout: 10))
-        campus.tap()
-        app.buttons["东营科教园区"].tap()
+        let dongying = app.buttons["东营科教园区"].firstMatch
+        if !dongying.isHittable { campus.swipeLeft() }
+        XCTAssertTrue(dongying.waitForExistence(timeout: 10))
+        dongying.tap()
         XCTAssertTrue(app.buttons["后勤管理与保障处"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["学院"].exists)
-        campus.tap()
-        app.buttons["古镇口"].tap()
+        let guzhenkou = app.buttons["古镇口"].firstMatch
+        if !guzhenkou.isHittable { campus.swipeRight() }
+        XCTAssertTrue(guzhenkou.waitForExistence(timeout: 10))
+        guzhenkou.tap()
         XCTAssertTrue(app.buttons["学院"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["学生就业指导中心"].exists)
         app.buttons["学院"].tap()

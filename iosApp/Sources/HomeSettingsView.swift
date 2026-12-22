@@ -4,6 +4,7 @@ struct HomeSettingsView: View {
     @Environment(\.homePreferences) private var prefs
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.toastCenter) private var toastCenter
 
     @State private var customMottoDraft = ""
 
@@ -94,7 +95,7 @@ struct HomeSettingsView: View {
                                 .lineLimit(1...2)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 8)
-                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                                .background(Color.primary.opacity(0.05), in: PocketStyle.continuous(PocketStyle.Radius.control))
                                 .onSubmit { saveCustomMotto() }
 
                                 if !customMottoDraft.isEmpty {
@@ -172,10 +173,18 @@ struct HomeSettingsView: View {
                     sectionHeader("首页模块", icon: "square.stack.3d.up", color: accent)
                     Spacer()
                     Button("恢复默认") {
+                        let oldOrder = prefs.moduleOrder
+                        let oldHidden = prefs.hiddenModules
                         PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
                             prefs.resetModuleLayout()
                         }
                         PocketHaptics.success()
+                        toastCenter.showUndo("已恢复首页默认模块", icon: "arrow.counterclockwise") {
+                            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                                prefs.moduleOrder = oldOrder
+                                prefs.hiddenModules = oldHidden
+                            }
+                        }
                     }
                     .font(.subheadline)
                 }
@@ -333,7 +342,7 @@ struct HomeAnniversarySettingsView: View {
                             TextField("如：入学纪念日 / 期末周", text: $title)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 10)
-                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                                .background(Color.primary.opacity(0.05), in: PocketStyle.continuous(PocketStyle.Radius.control))
                         }
 
                         DatePicker(
@@ -355,9 +364,27 @@ struct HomeAnniversarySettingsView: View {
                         Picker("纪念日字号", selection: $textSize) {
                             ForEach(HomeAnniversaryTextSize.allCases) { Text($0.label).tag($0) }
                         }
+                        .pickerStyle(.segmented)
 
-                        Toggle("显示在首页", isOn: $visible)
-                            .tint(appearance.resolvedAccentColor)
+                        Button {
+                            visible.toggle()
+                            PocketHaptics.selection()
+                        } label: {
+                            HStack(spacing: PocketStyle.Space.xs) {
+                                Image(systemName: visible ? "checkmark.square.fill" : "square")
+                                    .font(.title3)
+                                    .foregroundStyle(visible ? appearance.resolvedAccentColor : .secondary)
+                                Text("保存后在首页显示")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 0)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("保存后在首页显示")
+                        .accessibilityAddTraits(visible ? .isSelected : [])
                     }
                 }
 

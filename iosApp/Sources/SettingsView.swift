@@ -61,7 +61,7 @@ struct SettingsView: View {
                         LabeledContent("状态", value: timetable.session.description)
                         if EditionViews.online {
                             Toggle("刷新课表时默认同步整学期", isOn: $syncFullSemester)
-                            Text("默认仅按需同步当前查看的教学周。开启后，在课表页点同步或刷新会逐周同步当前学期全部教学周；仍仅在手动触发时联网，不会后台抓取。")
+                            Text("仅在手动同步时联网；关闭时按需同步当前周。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             if let progress = timetable.semesterSyncProgress {
@@ -99,6 +99,7 @@ struct SettingsView: View {
                         } else {
                             Text("校园课表在线同步已按安全要求闭源。").font(.subheadline).foregroundStyle(.secondary)
                         }
+                        Divider()
                         if timetable.session == .cleanupRequired {
                             Button("重试清除缓存", role: .destructive) { Task { await timetable.signOut() } }
                         } else {
@@ -108,8 +109,8 @@ struct SettingsView: View {
                         if let issue = timetable.notice {
                             Text("\(issue.title)。\(issue.detail)").font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Text("清理会移除已缓存的校园课表。本机导入课表与已保存的学校账号仍可使用。")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                        Text("仅清除校园课表缓存，保留导入课表与已保存账号。")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
 

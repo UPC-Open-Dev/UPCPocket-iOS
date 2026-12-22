@@ -6,6 +6,7 @@ struct CampusTabPager<Screen: View>: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.homePreferences) private var homePreferences
     @Environment(\.diagnostics) private var diagnostics
+    @Environment(\.toastCenter) private var toastCenter
     @Environment(SchoolAccountModel.self) private var schoolAccount
 
     let tabs: CampusRootTabs
@@ -22,6 +23,7 @@ struct CampusTabPager<Screen: View>: View {
             appearance: appearance,
             homePreferences: homePreferences,
             diagnostics: diagnostics,
+            toastCenter: toastCenter,
             schoolAccount: schoolAccount,
             selection: tabs.selection,
             visited: tabs.visited,
@@ -53,6 +55,7 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
     let appearance: AppearanceModel
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
+    let toastCenter: PocketToastCenter
     let schoolAccount: SchoolAccountModel
     let selection: CampusDestination
     let visited: [CampusDestination]
@@ -71,6 +74,7 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
             appearance: appearance,
             homePreferences: homePreferences,
             diagnostics: diagnostics,
+            toastCenter: toastCenter,
             schoolAccount: schoolAccount,
             userInterfaceStyle: userInterfaceStyle,
             onSelect: onSelect,
@@ -108,6 +112,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     private let appearance: AppearanceModel
     private let homePreferences: HomePreferencesModel
     private let diagnostics: DiagnosticSettingsModel
+    private let toastCenter: PocketToastCenter
     private let schoolAccount: SchoolAccountModel
     private let onSelect: (CampusDestination) -> Void
     private let screen: (CampusDestination) -> Screen
@@ -133,6 +138,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         appearance: AppearanceModel,
         homePreferences: HomePreferencesModel,
         diagnostics: DiagnosticSettingsModel,
+        toastCenter: PocketToastCenter,
         schoolAccount: SchoolAccountModel,
         userInterfaceStyle: UIUserInterfaceStyle = .unspecified,
         onSelect: @escaping (CampusDestination) -> Void,
@@ -144,6 +150,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         self.appearance = appearance
         self.homePreferences = homePreferences
         self.diagnostics = diagnostics
+        self.toastCenter = toastCenter
         self.schoolAccount = schoolAccount
         self.onSelect = onSelect
         self.screen = screen
@@ -159,6 +166,29 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
 
     deinit {
         prewarmTask?.cancel()
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard router.atRoot else { return nil }
+        return CampusDestination.allCases.enumerated().map { index, item in
+            let command = UIKeyCommand(
+                title: item.title,
+                action: #selector(handleTabShortcut(_:)),
+                input: "\(index + 1)",
+                modifierFlags: .command
+            )
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+    }
+
+    @objc private func handleTabShortcut(_ sender: UIKeyCommand) {
+        guard router.atRoot,
+              let input = sender.input,
+              let number = Int(input),
+              CampusDestination.allCases.indices.contains(number - 1) else { return }
+        PocketHaptics.selection()
+        onSelect(CampusDestination.allCases[number - 1])
     }
 
     override func viewDidLoad() {
@@ -243,6 +273,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
                 appearance: appearance,
                 homePreferences: homePreferences,
                 diagnostics: diagnostics,
+                toastCenter: toastCenter,
                 schoolAccount: schoolAccount,
                 item: item,
                 screen: screen
@@ -426,6 +457,7 @@ private struct TabPagerPage<Screen: View>: View {
     let appearance: AppearanceModel
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
+    let toastCenter: PocketToastCenter
     let schoolAccount: SchoolAccountModel
     let item: CampusDestination
     @ViewBuilder let screen: (CampusDestination) -> Screen
@@ -436,6 +468,7 @@ private struct TabPagerPage<Screen: View>: View {
                 appearance: appearance,
                 homePreferences: homePreferences,
                 diagnostics: diagnostics,
+                toastCenter: toastCenter,
                 schoolAccount: schoolAccount
             ))
             .modifier(TabPagerVisibility(
@@ -451,6 +484,7 @@ private struct TabPageEnvironment: ViewModifier {
     let appearance: AppearanceModel
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
+    let toastCenter: PocketToastCenter
     let schoolAccount: SchoolAccountModel
 
     func body(content: Content) -> some View {
@@ -460,6 +494,7 @@ private struct TabPageEnvironment: ViewModifier {
             .environment(\.appearance, appearance)
             .environment(\.homePreferences, homePreferences)
             .environment(\.diagnostics, diagnostics)
+            .environment(\.toastCenter, toastCenter)
             .environment(schoolAccount)
     }
 }

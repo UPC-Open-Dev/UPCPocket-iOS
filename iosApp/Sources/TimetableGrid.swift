@@ -68,7 +68,7 @@ struct TimetableDayLabel: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
         }
-        .foregroundStyle(selected ? appearance.accent.color : Color.primary)
+        .foregroundStyle(selected ? appearance.resolvedAccentColor : Color.primary)
         .accessibilityElement(children: .combine)
     }
 }
@@ -114,10 +114,9 @@ struct TimetableGrid: View {
             }
         }
         .frame(width: availableWidth)
-        .background(PocketStyle.card.opacity(appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) ? 0.92 : 1),
-                    in: RoundedRectangle(cornerRadius: 18))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.09)) }
+        .background(Color.clear, in: PocketStyle.continuous(PocketStyle.Radius.nested))
+        .clipShape(PocketStyle.continuous(PocketStyle.Radius.nested))
+        .overlay { PocketStyle.continuous(PocketStyle.Radius.nested).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
     }
 
     private func axis(width: CGFloat) -> some View {
@@ -150,7 +149,7 @@ struct TimetableGrid: View {
             }
         }
         .frame(width: width)
-        .background(appearance.accent.color.opacity(0.06))
+        .background(appearance.resolvedAccentColor.opacity(0.06))
     }
 
     private func dayColumn(
@@ -193,7 +192,7 @@ struct TimetableGrid: View {
     }
 
     private func gridCanvas(columnWidth: CGFloat, gridHeight: CGFloat) -> some View {
-        let accent = appearance.accent.color
+        let accent = appearance.resolvedAccentColor
         let days = week.days
         return Canvas { context, size in
             for (dayIndex, day) in days.enumerated() {
@@ -244,12 +243,12 @@ struct TimetableGrid: View {
             }
             .padding(.horizontal, compact ? 3 : 5)
             .frame(width: max(0, width - (compact ? 2 : 6)), height: height, alignment: .leading)
-            .background(color.opacity(scheme == .dark ? 0.32 : 0.19), in: RoundedRectangle(cornerRadius: 8))
+            .background(color.opacity(scheme == .dark ? 0.32 : 0.19), in: PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested))
             .overlay(alignment: .leading) {
                 Capsule().fill(color).frame(width: 2).padding(.vertical, 5).allowsHitTesting(false)
             }
             .clipped()
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(block.courses.count == 1

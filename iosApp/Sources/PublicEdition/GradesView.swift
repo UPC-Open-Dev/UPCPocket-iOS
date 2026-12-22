@@ -41,14 +41,13 @@ struct GradesView: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                if model.busy { ProgressView("正在同步成绩") }
                 if let issue = model.issue {
                     StatePanel(title: issue.title, detail: gradesIssueDetail(issue), icon: "exclamationmark.circle")
                 }
                 if let cached = derivedCache.latest, cached.query.isSameReport(as: currentQuery) {
                     results(cached, matching: currentQuery)
                 } else if model.restoringCache || model.presentedReport != nil {
-                    BusyPanel(title: "正在读取成绩")
+                    PocketDelayedLoader(isLoading: true) { PocketGradesSkeleton() }
                 } else if model.cacheStatus == .unreadable && !model.busy && model.issue == nil {
                     StatePanel(
                         title: "本机成绩缓存无法读取",
@@ -74,6 +73,14 @@ struct GradesView: View {
             }
         }
         .navigationTitle("成绩与学分")
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if model.busy {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel("正在同步成绩")
+                }
+            }
+        }
         .sheet(item: Binding(get: { model.presentedAttempt }, set: { _ in })) { attempt in
             GradesLoginView(attempt: attempt, model: model)
                 .interactiveDismissDisabled()
@@ -128,7 +135,7 @@ struct GradesView: View {
     @ViewBuilder
     private var cacheHeaderNotice: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("可查看此设备已有的加密成绩快照。切换或删除学校账号会清除快照。")
+            Text("仅使用本机加密快照，切换或删除账号时自动清除。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             if account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
@@ -180,7 +187,9 @@ struct GradesView: View {
                     termButton(item.title, key: item.id)
                 }
             }
+            .pocketGlassGroup()
         }
+        .pocketHorizontalScrollFade()
         Picker("成绩视图", selection: Binding(get: { showDetails }, set: { details in
             guard showDetails != details else { return }
             showDetails = details
@@ -226,7 +235,15 @@ struct GradesView: View {
         }
         if showDetails {
             if let current, current.hasSuccessfulScope && current.gradeRows.isEmpty {
-                Text("当前范围没有课程记录").foregroundStyle(.secondary)
+                let hasFilter = !nature.isEmpty || !bandKey.isEmpty || includedOnly
+                StatePanel(
+                    title: "当前筛选下没有课程",
+                    detail: hasFilter ? "可重置筛选条件查看全部课程。" : "该学期暂无课程成绩记录。",
+                    icon: "line.3.horizontal.decrease.circle",
+                    actionLabel: hasFilter ? "重置筛选" : nil
+                ) {
+                    resetCourseFilters()
+                }
             }
             // Preserve the lazy list's footprint while filtering. Only the matching
             // query can supply text or accessibility content for these stateless rows.
@@ -278,12 +295,7 @@ struct GradesView: View {
     }
 
     private func termButton(_ title: String, key: String) -> some View {
-        let selected = termKey == key
-        return Button(title) { selectTerm(key) }
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
-            .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
-            .accessibilityAddTraits(selected ? .isSelected : [])
+        PocketChip(title: title, selected: termKey == key) { selectTerm(key) }
     }
     private func metricCard(_ value: String, title: String, detail: String) -> some View {
         PocketCard(fillHeight: true, contentAlignment: .topLeading) {
@@ -291,6 +303,7 @@ struct GradesView: View {
                 Text(value)
                     .font(.title2.bold())
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Text(title).font(.subheadline.weight(.semibold))

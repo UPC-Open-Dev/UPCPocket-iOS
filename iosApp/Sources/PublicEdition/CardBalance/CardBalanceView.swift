@@ -40,7 +40,7 @@ struct CardBalanceView: View {
     }
 
     private var heroCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 22)
+        let shape = PocketStyle.continuous(PocketStyle.Radius.card)
         return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 PocketIconBadge(icon: "creditcard.fill", tint: appearance.resolvedAccentColor)
@@ -107,7 +107,6 @@ struct CardBalanceView: View {
                 .clipShape(shape)
             }
         }
-        .overlay { shape.strokeBorder(Color.primary.opacity(0.08)) }
         .shadow(color: .black.opacity(scheme == .dark ? 0.14 : 0.06), radius: 12, x: 0, y: 4)
     }
 
@@ -124,16 +123,16 @@ struct CardBalanceView: View {
                     let totalWidth = max(1, proxy.size.width)
                     let mainWidth = totalWidth * snap.mainRatio
                     HStack(spacing: 2) {
-                        RoundedRectangle(cornerRadius: 4)
+                        PocketStyle.continuous(PocketStyle.Radius.micro)
                             .fill(Color.blue)
                             .frame(width: max(0, mainWidth))
-                        RoundedRectangle(cornerRadius: 4)
+                        PocketStyle.continuous(PocketStyle.Radius.micro)
                             .fill(Color.teal.opacity(0.65))
                     }
                     .animation(PocketMotion.animation(PocketMotion.snappy, reduceMotion: reduceMotion), value: snap.mainRatio)
                 }
                 .frame(height: 8)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(PocketStyle.continuous(PocketStyle.Radius.micro))
 
                 HStack {
                     Label("主余额 ¥\(snap.balanceText)", systemImage: "circle.fill")
@@ -150,7 +149,7 @@ struct CardBalanceView: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-            Text("尚未查询余额，点击下方按钮获取实时快照。")
+            Text(EditionViews.online ? "尚未查询余额，刷新后即可记录变化曲线。" : "本机尚无校园卡余额快照。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -240,9 +239,15 @@ struct CardBalanceView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("当前时间范围内暂无本机快照。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    StatePanel(
+                        title: "当前时间范围内暂无快照",
+                        detail: "",
+                        icon: "chart.xyaxis.line",
+                        style: .row,
+                        actionLabel: range != .all ? "查看全部" : nil
+                    ) {
+                        range = .all
+                    }
                 }
             }
         }
@@ -258,6 +263,7 @@ struct CardBalanceView: View {
             Text(value)
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }

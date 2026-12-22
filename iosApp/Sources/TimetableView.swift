@@ -145,7 +145,11 @@ struct TimetableView: View {
             Spacer(minLength: 0)
             CampusIconButton(icon: "info.circle", label: "课表说明") { showInfo = true }
             CampusIconButton(icon: "person.crop.circle", label: "学校账号", action: openAccount)
-            CampusIconButton(icon: "arrow.clockwise", label: useImported ? "重读导入课表" : (EditionViews.online ? "刷新课表" : "重读本机缓存")) {
+            CampusIconButton(
+                icon: "arrow.clockwise",
+                label: useImported ? "重读导入课表" : (EditionViews.online ? "刷新课表" : "重读本机缓存"),
+                spinning: useImported ? reloadingImported : (model.isSyncing || model.isSyncingSemester)
+            ) {
                 if useImported {
                     guard !reloadingImported else { return }
                     reloadingImported = true
@@ -187,7 +191,7 @@ struct TimetableView: View {
                 if planner.hasRestored {
                     agendaItems(day: day)
                 } else {
-                    ProgressView("正在读取个人日程")
+                    PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton(rows: 1) }
                 }
             }
         }
@@ -201,7 +205,15 @@ struct TimetableView: View {
         let items = planner.items(on: day)
         if items.isEmpty {
             if planner.storageIssue == nil {
-                Text("这一天没有个人日程。").foregroundStyle(.secondary)
+                StatePanel(
+                    title: "这一天没有个人日程",
+                    detail: "",
+                    icon: "calendar",
+                    style: .row,
+                    actionLabel: planner.canEdit ? "新增" : nil
+                ) {
+                    editor = PlannerEditorState(day: day)
+                }
             }
         } else {
             ForEach(items) { item in
@@ -269,7 +281,7 @@ struct TimetableView: View {
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+            .background(Color.primary.opacity(0.06), in: PocketStyle.continuous(PocketStyle.Radius.control))
         }
         .accessibilityLabel("学期")
         .accessibilityValue(term.label)
@@ -300,7 +312,7 @@ struct TimetableView: View {
                 }
                 .padding(.horizontal, 6)
                 .frame(minHeight: 48)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 13))
+                .background(Color.primary.opacity(0.06), in: PocketStyle.continuous(PocketStyle.Radius.control))
             }
             .accessibilityLabel("教学周")
             .accessibilityValue("第 \(selected.number) 周")
@@ -345,31 +357,43 @@ struct TimetableView: View {
         } else {
             switch shownWeek {
             case .idle, .loading:
-                BusyPanel(
-                    title: model.isSyncingSemester
-                        ? "正在同步整学期课表"
-                        : (model.isSyncing ? "正在同步所选周" : (model.session == .verifying ? "正在验证学校账号" : "正在读取课表"))
-                )
+                PocketDelayedLoader(isLoading: true) {
+                    PocketTimetableGridSkeleton()
+                }
             case .failed(let issue):
                 issuePanel(issue)
             case .ready(let week):
                 let choice = layoutChoice(width: width)
+                let markedDays = Set(week.days.filter { !week.courses(on: $0).isEmpty })
                 PocketCard {
                   VStack(alignment: .leading, spacing: 12) {
-                    cacheCaption(week)
-                    Picker("课表视图", selection: choice) {
-                        Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
-                        Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: PocketStyle.Space.sm) {
+                            cacheCaption(week)
+                            Picker("课表视图", selection: choice) {
+                                Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
+                                Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                            }
+                            .pickerStyle(.segmented)
+                            .fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: PocketStyle.Space.xs) {
+                            cacheCaption(week)
+                            Picker("课表视图", selection: choice) {
+                                Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
+                                Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                            }
+                            .pickerStyle(.segmented)
+                        }
                     }
-                    .pickerStyle(.segmented)
                     if !week.hasCourses {
-                        dayPicker(week.days, selectedDay: selectedDay)
-                        StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark")
+                        dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
+                        StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark", style: .embedded)
                     } else if choice.wrappedValue == .grid {
                         TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
                                       time: model.time(for:), selectDay: { selectDay($0) }, showDetails: { courseDetail = $0 })
                     } else {
-                        dayPicker(week.days, selectedDay: selectedDay)
+                        dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
                         dayList(week, selectedDay: selectedDay)
                     }
                   }
@@ -493,32 +517,8 @@ struct TimetableView: View {
         focusedDay = day
     }
 
-    private func dayPicker(_ days: [String], selectedDay: String?) -> some View {
-        ScrollViewReader { scroll in
-            ScrollView(.horizontal) {
-                HStack(spacing: 5) {
-                    ForEach(days, id: \.self) { day in
-                        let selected = day == selectedDay
-                        Button {
-                            selectDay(day)
-                        } label: {
-                            TimetableDayLabel(day: day, selected: selected)
-                                .padding(.horizontal, 4)
-                                .frame(minWidth: 43, minHeight: 49)
-                                .background(selected ? appearance.accent.color.opacity(0.17) : PocketStyle.card,
-                                            in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .id(day)
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .onChange(of: selectedDay, initial: true) { _, day in
-                if let day { scroll.scrollTo(day) }
-            }
-        }
+    private func dayPicker(_ days: [String], selectedDay: String?, marked: Set<String>, today: String) -> some View {
+        CampusWeekStrip(days: days, selection: selectedDay, marked: marked, today: today) { selectDay($0) }
     }
 
     @ViewBuilder
@@ -526,15 +526,24 @@ struct TimetableView: View {
         if let day = selectedDay {
             let courses = week.courses(on: day)
             if courses.isEmpty {
-                StatePanel(title: "这一天无课", detail: "\(CampusClock.weekday(day)) \(CampusClock.shortDate(day))", icon: "calendar")
-            }
-            ForEach(courses) { course in
-                Button {
-                    courseDetail = TimetableGridBlock(firstPeriod: course.firstPeriod, lastPeriod: course.lastPeriod, courses: [course])
-                } label: {
-                    PocketCard(usesGlass: false) { CourseRow(course: course, time: model.time(for: course)) }
+                StatePanel(title: "这一天无课", detail: "\(CampusClock.weekday(day)) \(CampusClock.shortDate(day))", icon: "calendar", style: .embedded)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(courses.enumerated()), id: \.element.id) { index, course in
+                        if index > 0 {
+                            Divider()
+                                .padding(.leading, 14)
+                        }
+                        Button {
+                            courseDetail = TimetableGridBlock(firstPeriod: course.firstPeriod, lastPeriod: course.lastPeriod, courses: [course])
+                        } label: {
+                            CourseRow(course: course, time: model.time(for: course))
+                                .padding(.vertical, PocketStyle.Space.sm)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -596,31 +605,65 @@ private struct CourseDetailCard: View {
     var onOpenMap: ((String) -> Void)? = nil
 
     var body: some View {
+        let tint = CoursePalette.color(for: course, palette: appearance.palette)
         PocketCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    PocketIconBadge(icon: "book", tint: CoursePalette.color(for: course, palette: appearance.palette))
-                    Text(course.name).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: PocketStyle.Space.md) {
+                HStack(alignment: .center, spacing: PocketStyle.Space.sm) {
+                    PocketIconBadge(icon: "book", tint: tint)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(course.name)
+                            .font(.title3.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        if !course.weeks.isEmpty {
+                            Text(course.weeks)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 Divider()
-                LabeledContent("日期", value: "\(course.day) \(CampusClock.weekday(course.day))")
-                LabeledContent("节次", value: course.periods)
-                LabeledContent("时间", value: time?.label ?? "时间待确认")
-                LabeledContent("地点", value: course.location ?? "校方未提供")
-                if let location = course.location?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !location.isEmpty,
-                   let onOpenMap {
-                    Button {
-                        dismiss()
-                        onOpenMap(location)
-                    } label: {
-                        Label("在校园地图查看", systemImage: "map")
-                    }
-                    .pocketSecondaryButton()
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), alignment: .leading),
+                        GridItem(.flexible(), alignment: .leading),
+                    ],
+                    alignment: .leading,
+                    spacing: PocketStyle.Space.sm
+                ) {
+                    detailFact("日期", value: "\(course.day) \(CampusClock.weekday(course.day))")
+                    detailFact("节次", value: course.periods)
+                    detailFact("时间", value: time?.label ?? "时间待确认")
+                    detailFact("教师", value: course.teacher ?? "校方未提供")
                 }
-                LabeledContent("教师", value: course.teacher ?? "校方未提供")
-                if !course.weeks.isEmpty { LabeledContent("教学周", value: course.weeks) }
+                Divider()
+                VStack(alignment: .leading, spacing: PocketStyle.Space.xs) {
+                    detailFact("地点", value: course.location ?? "校方未提供")
+                    if let location = course.location?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !location.isEmpty,
+                       let onOpenMap {
+                        Button {
+                            dismiss()
+                            onOpenMap(location)
+                        } label: {
+                            Label("在校园地图查看", systemImage: "map")
+                        }
+                        .pocketSecondaryButton()
+                    }
+                }
             }
         }
+    }
+
+    private func detailFact(_ label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }

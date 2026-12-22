@@ -76,6 +76,7 @@ actor CampusDirectoryStore {
 }
 
 struct DirectoryView: View {
+    @Environment(\.toastCenter) private var toastCenter
     private enum Section: String, CaseIterable { case offices = "办公单位", faculty = "教师名录" }
     private enum CampusFilter: String, CaseIterable, Identifiable {
         case all = "全部", tangdaowan = "唐岛湾", guzhenkou = "古镇口", dongying = "东营科教园区"
@@ -121,31 +122,56 @@ struct DirectoryView: View {
     @ViewBuilder private func officeDirectory(for query: OfficeDirectoryQuery) -> some View {
         TextField("搜索单位、事项、地址或电话", text: $keyword)
             .textFieldStyle(.roundedBorder)
-        Picker("校区", selection: $campus) {
-            ForEach(CampusFilter.allCases) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.menu)
-        .accessibilityIdentifier("directory.campusFilter")
-        if let results = officeResults, results.query == query {
-            if results.isEmpty {
-                StatePanel(title: "没有匹配的办公电话", detail: "试试其他关键词或校区。", icon: "magnifyingglass")
-            } else if !query.keyword.isEmpty {
-                ForEach(results.matches) { office in
-                    NavigationLink { PageScroll { officeCard(office.detail) }.navigationTitle(office.name) } label: {
-                        directoryRow(office.title)
-                    }.buttonStyle(.plain)
+        ScrollView(.horizontal) {
+            HStack(spacing: PocketStyle.Space.xs) {
+                ForEach(CampusFilter.allCases) { item in
+                    PocketChip(title: item.rawValue, selected: campus == item) {
+                        campus = item
+                    }
                 }
-            } else {
-                if !results.colleges.isEmpty {
-                    NavigationLink { unitList(results.colleges) } label: { directoryRow("学院") }
-                        .buttonStyle(.plain)
-                }
-                ForEach(results.otherUnits) { unit in unitLink(unit) }
             }
+            .pocketGlassGroup()
+        }
+        .scrollIndicators(.hidden)
+        .pocketHorizontalScrollFade()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("directory.campusFilter")
+
+        if let results = officeResults {
+            let isStale = results.query != query
+            Group {
+                if results.isEmpty {
+                    let hasKeyword = !query.keyword.isEmpty
+                    StatePanel(
+                        title: hasKeyword ? "没有匹配「\(query.keyword)」的办公电话" : "该校区暂无公开办公电话",
+                        detail: "可以清除搜索关键词或切换到全部校区重试。",
+                        icon: "magnifyingglass",
+                        actionLabel: hasKeyword ? "清除搜索" : (campus != .all ? "全部校区" : nil),
+                        secondaryActionLabel: (hasKeyword && campus != .all) ? "全部校区" : nil,
+                        action: {
+                            if hasKeyword { keyword = "" } else { campus = .all }
+                        },
+                        secondaryAction: (hasKeyword && campus != .all) ? { campus = .all } : nil
+                    )
+                } else if !results.query.keyword.isEmpty {
+                    ForEach(results.matches) { office in
+                        NavigationLink { PageScroll { officeCard(office.detail) }.navigationTitle(office.name) } label: {
+                            directoryRow(office.title)
+                        }.buttonStyle(.plain)
+                    }
+                } else {
+                    if !results.colleges.isEmpty {
+                        NavigationLink { unitList(results.colleges) } label: { directoryRow("学院") }
+                            .buttonStyle(.plain)
+                    }
+                    ForEach(results.otherUnits) { unit in unitLink(unit) }
+                }
+            }
+            .opacity(isStale ? 0.65 : 1.0)
         } else if loadFailed {
             StatePanel(title: "通讯录无法读取", detail: "随应用提供的离线数据不可用，请更新或重新安装应用。", icon: "exclamationmark.circle")
         } else {
-            BusyPanel(title: officeResults == nil ? "正在读取通讯录" : "正在搜索通讯录")
+            PocketDelayedLoader(isLoading: true) { PocketListSkeleton(rows: 6) }
         }
     }
 
@@ -184,70 +210,82 @@ struct DirectoryView: View {
 
     private func officeCard(_ office: DirectoryOffice) -> some View {
         PocketCard(usesGlass: false) {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(office.unit).font(.headline)
-                    if office.campus == "all" {
-                        Text("两校区通用")
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+            VStack(alignment: .leading, spacing: PocketStyle.Space.md) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(office.unit).font(.headline)
+                        if office.campus == "all" {
+                            Text("两校区通用")
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                        }
+                        if !office.category.isEmpty {
+                            Text(office.category)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    if !office.category.isEmpty {
-                        Text(office.category)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    if office.name != office.unit { Text(office.name).font(.subheadline) }
                 }
-                if office.name != office.unit { Text(office.name).font(.subheadline) }
-                if !office.duties.isEmpty {
-                    Text(office.duties)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                if !office.consultations.isEmpty {
-                    Text(office.consultations.joined(separator: "、"))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if !office.region.isEmpty { Text(office.region).font(.footnote).foregroundStyle(.secondary) }
-                if !office.address.isEmpty { Label(office.address, systemImage: "mappin") }
-                if !office.email.isEmpty { Label(office.email, systemImage: "envelope") }
-                if let target = office.mapTarget, let openMapTarget {
-                    Button {
-                        let choice: CampusChoice = target.campus == "gzk" ? .guzhenkou : .tangdaowan
-                        openMapTarget(choice, target.placeId, target.name)
-                    } label: {
-                        Label("在校园地图查看（\(target.name)）", systemImage: "map")
-                    }
-                    .pocketSecondaryButton()
-                }
-                if office.phones.isEmpty {
-                    Text("暂未公开办公电话，请参考地址、职责或官网来源")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(office.phones.enumerated()), id: \.offset) { _, phone in
-                        VStack(alignment: .leading, spacing: 6) {
-                            VStack(alignment: .leading) {
-                                Text(phone.number).monospacedDigit()
-                                if !phone.label.isEmpty { Text(phone.label).font(.caption).foregroundStyle(.secondary) }
+
+                if !office.duties.isEmpty || !office.consultations.isEmpty || !office.region.isEmpty || !office.address.isEmpty || !office.email.isEmpty || (office.mapTarget != nil && openMapTarget != nil) {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !office.duties.isEmpty {
+                            Text(office.duties)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        if !office.consultations.isEmpty {
+                            Text(office.consultations.joined(separator: "、"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if !office.region.isEmpty { Text(office.region).font(.footnote).foregroundStyle(.secondary) }
+                        if !office.address.isEmpty { Label(office.address, systemImage: "mappin").font(.subheadline) }
+                        if !office.email.isEmpty { Label(office.email, systemImage: "envelope").font(.subheadline) }
+                        if let target = office.mapTarget, let openMapTarget {
+                            Button {
+                                let choice: CampusChoice = target.campus == "gzk" ? .guzhenkou : .tangdaowan
+                                openMapTarget(choice, target.placeId, target.name)
+                            } label: {
+                                Label("在校园地图查看（\(target.name)）", systemImage: "map")
                             }
-                            ViewThatFits(in: .horizontal) {
-                                phoneActions(phone, vertical: false)
-                                phoneActions(phone, vertical: true)
-                            }
+                            .pocketSecondaryButton()
                         }
                     }
                 }
-                if !office.checkedOn.isEmpty {
-                    Text("资料核对：\(office.checkedOn)").font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(Array(office.sources.enumerated()), id: \.offset) { index, source in
-                    if let url = URL(string: source) {
-                        Link("官网来源 \(index + 1)", destination: url).font(.footnote)
+
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    if office.phones.isEmpty {
+                        Text("暂未公开办公电话，请参考地址、职责或官网来源")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(Array(office.phones.enumerated()), id: \.offset) { _, phone in
+                            VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading) {
+                                    Text(phone.number).monospacedDigit()
+                                    if !phone.label.isEmpty { Text(phone.label).font(.caption).foregroundStyle(.secondary) }
+                                }
+                                ViewThatFits(in: .horizontal) {
+                                    phoneActions(phone, vertical: false)
+                                    phoneActions(phone, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                    if !office.checkedOn.isEmpty {
+                        Text("资料核对：\(office.checkedOn)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(office.sources.enumerated()), id: \.offset) { index, source in
+                        if let url = URL(string: source) {
+                            Link("官网来源 \(index + 1)", destination: url).font(.footnote)
+                        }
                     }
                 }
             }
@@ -262,7 +300,11 @@ struct DirectoryView: View {
                     .fixedSize(horizontal: !vertical, vertical: false)
                     .accessibilityLabel("拨打\(phone.number)")
             }
-            Button { UIPasteboard.general.string = phone.number } label: {
+            Button {
+                UIPasteboard.general.string = phone.number
+                PocketHaptics.success()
+                toastCenter.showStatus("已复制电话 \(phone.number)", icon: "doc.on.doc")
+            } label: {
                 Label("复制", systemImage: "doc.on.doc")
             }
             .fixedSize(horizontal: !vertical, vertical: false)

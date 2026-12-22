@@ -186,16 +186,15 @@ struct ChaoxingSeatView: View {
                         ForEach(Array(model.dates.enumerated()), id: \.element) { index, date in
                             let prefix = index == 0 ? "今天" : "明天"
                             let selected = model.selectedDate == date
-                            Button("\(prefix) \(ChaoxingSeatTimes.shortDate(date))") {
+                            PocketChip(title: "\(prefix) \(ChaoxingSeatTimes.shortDate(date))", selected: selected) {
                                 model.selectDate(date)
                             }
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .pocketPrimaryButton(tint: selected ? nil : Color.secondary.opacity(0.45))
                             .disabled(model.roomsBusy)
                         }
                     }
+                    .pocketGlassGroup()
                 }
+                .pocketHorizontalScrollFade()
             }
         }
     }
@@ -476,7 +475,7 @@ private struct ChaoxingRoomDetailView: View {
                     LabeledContent("开始", value: model.selectedStart.map(ChaoxingSeatTimes.formatMinute) ?? "--")
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .background(Color.secondary.opacity(0.12), in: PocketStyle.continuous(PocketStyle.Radius.control))
                 }
                 .disabled(starts.isEmpty || model.reserving)
 
@@ -490,7 +489,7 @@ private struct ChaoxingRoomDetailView: View {
                     LabeledContent("结束", value: model.selectedEnd.map(ChaoxingSeatTimes.formatMinute) ?? "--")
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .background(Color.secondary.opacity(0.12), in: PocketStyle.continuous(PocketStyle.Radius.control))
                 }
                 .disabled(ends.isEmpty || model.reserving)
             }
@@ -667,7 +666,7 @@ private struct ChaoxingRoomDetailView: View {
 
     private func legendDot(_ color: Color, label: String) -> some View {
         HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 3).fill(color.opacity(0.85)).frame(width: 10, height: 10)
+            PocketStyle.continuous(PocketStyle.Radius.micro).fill(color.opacity(0.85)).frame(width: 10, height: 10)
             Text(label).foregroundStyle(.secondary)
         }
     }
