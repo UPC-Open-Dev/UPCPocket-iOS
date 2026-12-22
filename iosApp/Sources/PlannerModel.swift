@@ -334,12 +334,39 @@ struct ReminderReopenFailure: Identifiable {
         persist(changedItems: true)
         return storageIssue == nil ? allItems[index] : nil
     }
+    struct DeletedPlannerItem {
+        let item: PlannerItem
+        let manualIndex: Int?
+    }
+
     func deleteItem(_ id: UUID) {
         guard canEdit else { return }
         invalidateReminderResult(id)
         allItems.removeAll { $0.id == id }
         removeManualItem(id)
         persist(changedItems: true)
+    }
+
+    @discardableResult
+    func deleteItemWithUndo(_ id: UUID) -> DeletedPlannerItem? {
+        guard canEdit, let item = allItems.first(where: { $0.id == id }) else { return nil }
+        let manualIndex = manualOrder?.firstIndex(of: id)
+        deleteItem(id)
+        return DeletedPlannerItem(item: item, manualIndex: manualIndex)
+    }
+
+    @discardableResult
+    func restoreDeletedItem(_ deleted: DeletedPlannerItem) -> Bool {
+        guard canEdit, !allItems.contains(where: { $0.id == deleted.item.id }) else { return false }
+        allItems.append(deleted.item)
+        if var order = manualOrder {
+            let insertAt = min(max(0, deleted.manualIndex ?? order.count), order.count)
+            order.removeAll { $0 == deleted.item.id }
+            order.insert(deleted.item.id, at: min(insertAt, order.count))
+            manualOrder = order
+        }
+        persist(changedItems: true)
+        return storageIssue == nil
     }
     private func invalidateReminderResult(_ id: UUID) {
         reminderAttempts[id] = nil
@@ -425,6 +452,15 @@ struct ReminderReopenFailure: Identifiable {
         tags[index].archived = true
         if selectedTagID == id { selectedTagID = nil }
         persist()
+    }
+
+    @discardableResult
+    func unarchiveTag(_ id: UUID, restoreSelection: Bool = false) -> Bool {
+        guard canEdit, let index = tags.firstIndex(where: { $0.id == id }) else { return false }
+        tags[index].archived = false
+        if restoreSelection { selectedTagID = id }
+        persist()
+        return storageIssue == nil
     }
 
     func selectTag(_ id: UUID?) {

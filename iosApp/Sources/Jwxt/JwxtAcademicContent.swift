@@ -99,6 +99,7 @@ struct SectionButtons<Item: RawRepresentable & Identifiable & Equatable>: View w
                 }
             }
         }
+        .pocketHorizontalScrollFade()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }

@@ -267,4 +267,57 @@ final class PlannerTodoTests: XCTestCase {
         XCTAssertTrue(full.toAdd.isEmpty)
     }
 
+    func testDeleteWithUndoRestoresItemAndManualOrder() throws {
+        let defaults = store(), model = LocalPlanner(defaults: defaults, now: t)
+        let a = try XCTUnwrap(model.saveItem(title: "第一", scheduledAt: nil, now: t))
+        let b = try XCTUnwrap(model.saveItem(title: "第二", scheduledAt: nil, now: t.addingTimeInterval(1)))
+        let c = try XCTUnwrap(model.saveItem(title: "第三", scheduledAt: nil, now: t.addingTimeInterval(2)))
+        XCTAssertTrue(model.setTodoSortMode(.manual))
+        let initialOrder = model.todoItems(completed: false).map(\.id)
+        XCTAssertEqual(Set(initialOrder), Set([a, b, c]))
+        let middle = initialOrder[1]
+
+        let deleted = try XCTUnwrap(model.deleteItemWithUndo(middle))
+        XCTAssertEqual(model.todoItems(completed: false).map(\.id), [initialOrder[0], initialOrder[2]])
+
+        XCTAssertTrue(model.restoreDeletedItem(deleted))
+        XCTAssertEqual(model.todoItems(completed: false).map(\.id), initialOrder)
+        let restored = LocalPlanner(defaults: defaults, now: t)
+        XCTAssertEqual(restored.todoItems(completed: false).map(\.id), initialOrder)
+    }
+
+    func testUnarchiveTagRestoresSelection() throws {
+        let defaults = store(), model = LocalPlanner(defaults: defaults, now: t)
+        XCTAssertTrue(model.createTag("高数"))
+        let tagID = try XCTUnwrap(model.selectedTagID)
+
+        model.archiveTag(tagID)
+        XCTAssertFalse(model.activeTags.contains { $0.id == tagID })
+        XCTAssertNil(model.selectedTagID)
+
+        XCTAssertTrue(model.unarchiveTag(tagID, restoreSelection: true))
+        XCTAssertTrue(model.activeTags.contains { $0.id == tagID })
+        XCTAssertEqual(model.selectedTagID, tagID)
+    }
+
+    func testToastCenterStatusUndoAndDismiss() {
+        let center = PocketToastCenter()
+        center.showStatus("已复制电话")
+        XCTAssertEqual(center.current?.message, "已复制电话")
+        XCTAssertNil(center.current?.actionTitle)
+
+        var undone = 0
+        center.showUndo("已删除事项") { undone += 1 }
+        XCTAssertEqual(center.current?.actionTitle, "撤销")
+        center.triggerAction()
+        XCTAssertEqual(undone, 1)
+        XCTAssertEqual(center.current?.message, "已撤销")
+
+        center.triggerAction()
+        XCTAssertEqual(undone, 1)
+
+        center.dismiss()
+        XCTAssertNil(center.current)
+    }
+
 }

@@ -40,6 +40,7 @@ struct PowerReadingCard: View {
             }
             Text(reading.map { "\($0.kwh) 度" } ?? "未查询")
                 .font(.headline.monospacedDigit())
+                .contentTransition(.numericText())
             if let reading {
                 Text("\(TangdaowanMeter.displayBuilding(reading.building)) · \(reading.room)")
                     .font(.caption)
@@ -57,10 +58,10 @@ struct PowerReadingCard: View {
         .padding(10)
         .background(
             selected ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.09),
-            in: RoundedRectangle(cornerRadius: 12)
+            in: PocketStyle.continuous(PocketStyle.Radius.control)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            PocketStyle.continuous(PocketStyle.Radius.control)
                 .stroke(
                     selected ? Color.accentColor.opacity(0.55) : Color.secondary.opacity(0.22),
                     lineWidth: selected ? 1.5 : 1
@@ -85,6 +86,7 @@ struct TangdaowanPowerView: View {
     @State private var draft = Draft()
     @State private var savedDrafts: [TangdaowanMeter: Draft] = [:]
     @State private var showingBuildingPicker = false
+    @State private var buildingSearch = ""
     @State private var showingRoomPrompt = false
     @State private var roomPromptDraft = ""
     @State private var autoPairedNotice: String?
@@ -369,8 +371,16 @@ struct TangdaowanPowerView: View {
                     .disabled(model.busy || model.queryBusy)
                     .accessibilityIdentifier("power.editRoom")
 
-                    Button(model.queryBusy ? "正在查询…" : "查询\(meter.title)") {
+                    Button {
                         Task { await model.query(building: cleanBuilding, room: cleanRoom) }
+                    } label: {
+                        Text("查询\(meter.title)")
+                            .opacity(model.queryBusy ? 0 : 1)
+                            .overlay {
+                                if model.queryBusy {
+                                    ProgressView().controlSize(.small).tint(.white)
+                                }
+                            }
                     }
                     .pocketPrimaryButton()
                     .disabled(model.busy || model.queryBusy || !selectedBuildingAvailable || cleanRoom.isEmpty)
@@ -464,6 +474,7 @@ struct TangdaowanPowerView: View {
                     .foregroundStyle(.secondary)
                 Text("\(snapshot.kwh) 度")
                     .font(.title.weight(.semibold).monospacedDigit())
+                    .contentTransition(.numericText())
                 if let deltaSummary {
                     Text(deltaSummary)
                         .font(.subheadline)
@@ -515,16 +526,19 @@ struct TangdaowanPowerView: View {
     }
 
     private var buildingPickerSheet: some View {
-        NavigationStack {
+        let keyword = buildingSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayedBuildings = keyword.isEmpty
+            ? filteredBuildings
+            : filteredBuildings.filter { $0.localizedCaseInsensitiveContains(keyword) }
+        return NavigationStack {
             Group {
                 if model.buildingsBusy {
-                    VStack(spacing: 12) {
-                        ProgressView()
-                        Text("正在加载楼号…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    PocketDelayedLoader(isLoading: true) {
+                        ScrollView {
+                            PocketListSkeleton(rows: 8)
+                                .padding()
+                        }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let problem = model.buildingsIssue {
                     VStack(spacing: 12) {
                         Text(problem)
@@ -550,18 +564,23 @@ struct TangdaowanPowerView: View {
                     }
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if displayedBuildings.isEmpty {
+                    ContentUnavailableView.search(text: keyword)
                 } else {
-                    List(filteredBuildings, id: \.self) { option in
+                    List(displayedBuildings, id: \.self) { option in
                         Button {
                             selectBuilding(option)
                             showingBuildingPicker = false
                         } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: cleanBuilding == option ? "largecircle.fill.circle" : "circle")
-                                    .foregroundStyle(cleanBuilding == option ? Color.accentColor : .secondary)
                                 Text(option)
                                     .foregroundStyle(.primary)
                                 Spacer()
+                                if cleanBuilding == option {
+                                    Image(systemName: "checkmark")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
                             }
                             .contentShape(Rectangle())
                         }
@@ -569,6 +588,7 @@ struct TangdaowanPowerView: View {
                     }
                 }
             }
+            .searchable(text: $buildingSearch, prompt: "搜索楼号")
             .navigationTitle("选择\(meter.title)楼号")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -585,6 +605,7 @@ struct TangdaowanPowerView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .onDisappear { buildingSearch = "" }
     }
 
     @ViewBuilder
@@ -693,7 +714,7 @@ struct TangdaowanPowerView: View {
                                     .padding(.vertical, 6)
                                     .background(
                                         isRowSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 8)
+                                        in: PocketStyle.continuous(PocketStyle.Radius.nested)
                                     )
                                     .contentShape(Rectangle())
                                 }

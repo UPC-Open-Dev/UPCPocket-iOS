@@ -138,14 +138,14 @@ struct AcademicCalendarView: View {
             ?? markers.first { $0.suspendClasses } ?? markers.first
         let tint = marker.map(eventTint) ?? appearance.resolvedAccentColor
         let chosen = day == selected
-        let shape = RoundedRectangle(cornerRadius: 7)
+        let shape = PocketStyle.continuous(PocketStyle.Radius.nested)
         return Button {
             selected = day
         } label: {
             Color.clear.aspectRatio(1, contentMode: .fit)
                 .overlay {
                     Text("\(calendar.component(.day, from: day))")
-                        .font(.subheadline.weight(chosen ? .bold : .medium).monospacedDigit())
+                        .font(.subheadline.weight(.medium).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                         .foregroundStyle(.primary)
@@ -197,7 +197,7 @@ struct AcademicCalendarView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
-                        .background(eventTint(event).opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                        .background(eventTint(event).opacity(0.10), in: PocketStyle.continuous(PocketStyle.Radius.nested))
                     }
                     .buttonStyle(.plain)
                 }

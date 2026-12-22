@@ -97,7 +97,7 @@ struct FacultyDirectorySection: View {
             } else if loadFailed {
                 StatePanel(title: "教师名录无法读取", detail: "随应用提供的离线资料不可用。", icon: "exclamationmark.circle")
             } else {
-                BusyPanel(title: "正在读取教师名录")
+                PocketDelayedLoader(isLoading: true) { PocketListSkeleton(rows: 5) }
             }
         }
         .task(id: query) {
@@ -133,28 +133,38 @@ struct FacultyDirectorySection: View {
     }
 
     @ViewBuilder private func matches(_ results: FacultyDirectoryResults, for query: FacultyDirectoryQuery) -> some View {
-        if results.query != query {
-            BusyPanel(title: "正在搜索教师")
-        } else if results.matches.isEmpty {
-            StatePanel(title: "未找到教师", detail: "试试其他关键词或学院。", icon: "magnifyingglass")
+        let isStale = results.query != query
+        if results.matches.isEmpty && !isStale {
+            StatePanel(
+                title: "未找到匹配的教师",
+                detail: "试试其他姓名、拼音或清除当前筛选。",
+                icon: "magnifyingglass",
+                actionLabel: (!keyword.isEmpty || !collegeID.isEmpty) ? "清除筛选" : nil
+            ) {
+                keyword = ""
+                collegeID = ""
+            }
         } else {
-            ForEach(results.matches) { match in
-                PocketCard(usesGlass: false) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(match.name).font(.headline)
-                        Text(match.affiliation)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        if let url = match.officialProfileURL {
-                            Link(destination: url) {
-                                Label("教师官网主页", systemImage: "arrow.up.right.square")
+            VStack(spacing: PocketStyle.Space.sm) {
+                ForEach(results.matches) { match in
+                    PocketCard(usesGlass: false) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(match.name).font(.headline)
+                            Text(match.affiliation)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if let url = match.officialProfileURL {
+                                Link(destination: url) {
+                                    Label("教师官网主页", systemImage: "arrow.up.right.square")
+                                }
+                                .font(.subheadline)
+                                .accessibilityLabel("\(match.name)的官网主页")
                             }
-                            .font(.subheadline)
-                            .accessibilityLabel("\(match.name)的官网主页")
                         }
                     }
                 }
             }
+            .opacity(isStale ? 0.65 : 1.0)
         }
     }
 }

@@ -114,20 +114,35 @@ struct SchoolAccountView: View {
                                 .submitLabel(.done).onSubmit { submit() }
                             if fieldError == .confirmation { fieldErrorText(confirmationError) }
                         }.id(secureFieldsID).disabled(isBusy)
-                        Button("保存", action: submit).pocketPrimaryButton()
+                        HStack(spacing: 12) {
+                            Button(action: submit) {
+                                Text("保存")
+                                    .opacity(isBusy ? 0 : 1)
+                                    .overlay {
+                                        if isBusy {
+                                            ProgressView().controlSize(.small).tint(.white)
+                                        }
+                                    }
+                            }
+                            .pocketPrimaryButton()
                             .disabled(!canChangeAccount || account.status == .loading || account.status == .unavailable || account.status == .corrupted)
-                        if account.hasSavedAccount {
-                            Button("删除账号", role: .destructive) {
-                                focusedField = nil
-                                confirmationRevision = account.revision
-                                confirmDelete = true
-                            }.disabled(!canChangeAccount)
+                            if account.hasSavedAccount {
+                                Button("删除账号", role: .destructive) {
+                                    focusedField = nil
+                                    confirmationRevision = account.revision
+                                    confirmDelete = true
+                                }.disabled(!canChangeAccount)
+                            }
                         }
-                        if isBusy { ProgressView("正在清除课表缓存") }
-                        if let message {
-                            Label(message, systemImage: messageIsError ? "exclamationmark.circle" : "checkmark.circle")
-                                .font(.subheadline).foregroundStyle(messageIsError ? Color.red : Color.secondary)
+                        Group {
+                            if let message {
+                                Label(message, systemImage: messageIsError ? "exclamationmark.circle" : "checkmark.circle")
+                                    .font(.subheadline).foregroundStyle(messageIsError ? Color.red : Color.secondary)
+                            } else {
+                                Color.clear
+                            }
                         }
+                        .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
                     }
                 }
             }

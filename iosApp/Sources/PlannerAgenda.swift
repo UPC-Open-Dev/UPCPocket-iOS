@@ -2,6 +2,7 @@ import Observation
 import SwiftUI
 
 struct PlannerAgenda: View {
+    @Environment(\.toastCenter) private var toastCenter
     let model: LocalPlanner
     let day: String
     private let openTodos: (() -> Void)?
@@ -55,7 +56,7 @@ struct PlannerAgenda: View {
                                 marked: Set(weekDays.filter { !model.items(on: $0).isEmpty })) { selectedDay = $0 }
             }
             if !model.hasRestored {
-                ProgressView("正在读取本机日程")
+                PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
             } else if showTodos {
                 todoList
             } else {
@@ -64,8 +65,15 @@ struct PlannerAgenda: View {
                 }
                 Text("日程").font(.subheadline.weight(.semibold))
                 if scheduled.isEmpty {
-                    Text("这天没有日程。")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    StatePanel(
+                        title: "这天没有日程",
+                        detail: "",
+                        icon: "calendar",
+                        style: .row,
+                        actionLabel: model.canEdit ? "新增" : nil
+                    ) {
+                        editor = PlannerEditorState(day: selectedDay, newTodo: false)
+                    }
                 }
                 if !scheduled.isEmpty {
                     ForEach(scheduled) { row($0) }
@@ -113,7 +121,7 @@ struct PlannerAgenda: View {
                 ForEach([PlannerTodoSortMode.date, .importance, .manual], id: \.self) { mode in
                     Text(mode.title).tag(mode)
                 }
-            }.pickerStyle(.menu)
+            }.pickerStyle(.segmented)
             if let issue = model.storageIssue ?? listIssue { Text(issue).foregroundStyle(.red) }
             if pending.isEmpty && completed.isEmpty {
                 Text("暂无待办，点添加创建。").font(.subheadline).foregroundStyle(.secondary)
@@ -204,8 +212,13 @@ struct PlannerAgenda: View {
             Button("编辑") { editor = PlannerEditorState(item: item, day: selectedDay) }
                 .accessibilityLabel("编辑\(item.title)")
             Button(role: .destructive) {
-                model.deleteItem(item.id)
+                guard let deleted = model.deleteItemWithUndo(item.id) else { return }
                 Task { if await model.flushPendingWrites() { TaskReminders.refresh(items: model.allItems) } }
+                toastCenter.showUndo("已删除「\(deleted.item.title)」") {
+                    if model.restoreDeletedItem(deleted) {
+                        Task { if await model.flushPendingWrites() { TaskReminders.refresh(items: model.allItems) } }
+                    }
+                }
             } label: { Image(systemName: "trash") }
                 .accessibilityLabel("删除\(item.title)")
         }
@@ -297,6 +310,7 @@ struct PlannerEditor: View {
                             Text(value.title).tag(value)
                         }
                     }
+                    .pickerStyle(.segmented)
                     Toggle("一次性提醒", isOn: $state.reminds)
                     if state.reminds { DatePicker("提醒时间", selection: $state.reminderDate, displayedComponents: [.date, .hourAndMinute]) }
                 }.disabled(state.saving || (state.awaitingRetry && !model.canEdit))
@@ -483,7 +497,7 @@ struct ReminderReopenFeedback: View {
                 }
             }
             .padding(12)
-            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
+            .modifier(PocketSurface(shape: PocketStyle.continuous(PocketStyle.Radius.control)))
         } else if model.hasSavedAgenda, let failure = model.reminderFailures.first {
             VStack(alignment: .leading, spacing: 8) {
                 Text("上次未能安排「\(failure.title)」的提醒。请检查通知权限、提醒时间及已安排提醒的数量。")
@@ -502,7 +516,7 @@ struct ReminderReopenFeedback: View {
                 }
             }
             .padding(12)
-            .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 12)))
+            .modifier(PocketSurface(shape: PocketStyle.continuous(PocketStyle.Radius.control)))
             .accessibilityElement(children: .contain)
         }
     }

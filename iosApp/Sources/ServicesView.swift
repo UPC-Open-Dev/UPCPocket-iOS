@@ -240,18 +240,20 @@ struct ServicesView: View {
                 .submitLabel(.search)
                 .onSubmit { searchFocused = false }
                 .accessibilityLabel("搜索服务")
-            if !filter.query.isEmpty {
-                Button {
-                    filter.query = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("清除搜索")
-                .padding(.trailing, -8)
+            Button {
+                filter.query = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .frame(width: 44, height: 44)
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("清除搜索")
+            .padding(.trailing, -8)
+            .opacity(filter.query.isEmpty ? 0 : 1)
+            .disabled(filter.query.isEmpty)
+            .allowsHitTesting(!filter.query.isEmpty)
+            .accessibilityHidden(filter.query.isEmpty)
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
@@ -259,61 +261,14 @@ struct ServicesView: View {
     }
 
     private func filterButton(_ item: ServiceCategory) -> some View {
-        let selected = filter.category == item
-        let accent = appearance.resolvedAccentColor
-        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
-        let shape = RoundedRectangle(cornerRadius: 14)
-        let chipTint: Color? = if transparent {
-            selected ? accent.opacity(scheme == .dark ? 0.34 : 0.24) : nil
-        } else {
-            selected ? accent.opacity(scheme == .dark ? 0.24 : 0.16) : PocketStyle.card
-        }
-        return Button {
-            PocketHaptics.selection()
-            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                filter.category = item
-            }
+        PocketChip(
+            title: item.rawValue,
+            selected: filter.category == item,
+            horizontalPadding: 14
+        ) {
+            filter.category = item
             searchFocused = false
-        } label: {
-            Text(item.rawValue)
-                .font(.subheadline.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .foregroundStyle(selected ? accent : Color.primary)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 42)
-                .modifier(PocketSurface(
-                    shape: shape,
-                    role: .control,
-                    tint: chipTint,
-                    interactive: true,
-                    usesGlass: true,
-                    showsBorder: false
-                ))
-                .overlay {
-                    if transparent {
-                        shape.strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    selected ? accent.opacity(0.75) : Color.white.opacity(scheme == .dark ? 0.36 : 0.84),
-                                    Color.white.opacity(scheme == .dark ? 0.08 : 0.16),
-                                    (selected ? accent : Color.primary).opacity(selected ? 0.40 : 0.10),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: selected ? 1.0 : 0.85
-                        )
-                    } else {
-                        shape.strokeBorder(
-                            selected ? accent.opacity(0.60) : Color.primary.opacity(0.10),
-                            lineWidth: selected ? 1.0 : 0.75
-                        )
-                    }
-                }
         }
-        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96))
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func serviceGroup(_ group: ServiceCategory, items: [CampusService]) -> some View {
@@ -366,19 +321,14 @@ private struct CampusServiceRow: View {
         let pinned = directory.isPinned(service)
         let accent = appearance.resolvedAccentColor
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
-        let shape = RoundedRectangle(cornerRadius: 22)
+        let shape = PocketStyle.continuous(PocketStyle.Radius.card)
         HStack(spacing: 6) {
             Button {
                 PocketHaptics.impactLight()
                 open()
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: service.icon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .frame(width: 40, height: 40)
-                        .background(accent.opacity(0.12), in: Circle())
-                        .accessibilityHidden(true)
+                    PocketIconBadge(icon: service.icon, tint: accent, size: 40)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(service.title).font(.headline).foregroundStyle(.primary)
                         Text(service.subtitle).font(.subheadline).foregroundStyle(.secondary)

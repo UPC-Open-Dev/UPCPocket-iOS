@@ -31,6 +31,7 @@ struct FocusTabTimer<Panel: View>: View {
 struct FocusView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.toastCenter) private var toastCenter
     let model: LocalPlanner
     let clock: CampusDisplayClock
     @AppStorage("focus.nextPhase") private var phase: FocusPhase = .work
@@ -144,6 +145,10 @@ struct FocusView: View {
             }
         }
         .sheet(isPresented: $showTagsFromPage) { tagManager(isPresented: $showTagsFromPage) }
+        .onChange(of: model.completedPhase) { _, completed in
+            guard let completed, model.timer == nil else { return }
+            toastCenter.showStatus(completed == .work ? "专注完成，已保存记录" : "休息结束")
+        }
         .environment(\.calendar, CampusClock.calendar)
         .environment(\.timeZone, CampusClock.timeZone)
     }
@@ -235,7 +240,13 @@ struct FocusView: View {
                             Text(tag.name)
                             Spacer()
                             Button("改名") { editingTag = tag }.buttonStyle(.borderless)
-                            Button("归档", role: .destructive) { model.archiveTag(tag.id) }.buttonStyle(.borderless)
+                            Button("归档", role: .destructive) {
+                                let wasSelected = model.selectedTagID == tag.id
+                                model.archiveTag(tag.id)
+                                toastCenter.showUndo("已归档标签「\(tag.name)」", icon: "archivebox") {
+                                    _ = model.unarchiveTag(tag.id, restoreSelection: wasSelected)
+                                }
+                            }.buttonStyle(.borderless)
                         }
                     }
                 }
@@ -243,6 +254,7 @@ struct FocusView: View {
             .navigationTitle("管理标签")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { isPresented.wrappedValue = false } } }
             .sheet(item: $editingTag) { tag in FocusTagRenameView(model: model, tag: tag) }
+            .pocketToastOverlay()
         }
     }
     private func dial(label: String, seconds: Int, total: Int, color: Color, tag: String) -> some View {

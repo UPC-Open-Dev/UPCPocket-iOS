@@ -4,12 +4,12 @@ struct AboutSettingsView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.diagnostics) private var diagnostics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.toastCenter) private var toastCenter
 
     @State private var previewReport: DiagnosticPreviewItem?
     @State private var exportedFile: DiagnosticExportItem?
     @State private var diagnosticBusy = false
     @State private var diagnosticNotice: String?
-    @State private var copiedCommunityGroup = false
     private let communityGroupNumber = "1128474392"
 
     private var appVersionText: String {
@@ -231,10 +231,10 @@ struct AboutSettingsView: View {
                 sectionHeader("社区交流", icon: "bubble.left.and.bubble.right", color: .teal)
                 Text("在 QQ 搜索群号 \(communityGroupNumber) 加入 UPC Pocket 交流群。")
                     .font(.subheadline).foregroundStyle(.secondary)
-                Button(copiedCommunityGroup ? "已复制群号" : "复制群号") {
+                Button("复制群号") {
                     UIPasteboard.general.string = communityGroupNumber
-                    copiedCommunityGroup = true
                     PocketHaptics.success()
+                    toastCenter.showStatus("已复制交流群号", icon: "doc.on.doc")
                 }
                 .pocketSecondaryButton()
                 Link(destination: URL(string: "https://github.com/UPC-Open-Dev/UPCPocket-iOS/issues")!) {
@@ -354,7 +354,7 @@ private struct DiagnosticReportPreviewSheet: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Color.primary.opacity(0.05), in: PocketStyle.continuous(PocketStyle.Radius.control))
                 }
                 .padding()
             }

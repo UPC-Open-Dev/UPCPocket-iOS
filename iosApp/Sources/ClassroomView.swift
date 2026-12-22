@@ -78,7 +78,9 @@ struct ClassroomView: View {
                     }
                     .fixedSize(horizontal: true, vertical: false)
                     .pocketGlassGroup()
-                }.scrollIndicators(.hidden)
+                }
+                .scrollIndicators(.hidden)
+                .pocketHorizontalScrollFade()
                 ClassroomPeriodGrid(selected: model.filters.periods, toggle: model.togglePeriod, commit: model.setInlinePeriods)
             }
         }
@@ -122,6 +124,7 @@ struct ClassroomView: View {
             .pocketGlassGroup()
         }
         .scrollIndicators(.hidden)
+        .pocketHorizontalScrollFade()
         .accessibilityIdentifier("classroom.buildings")
     }
 
@@ -140,9 +143,9 @@ struct ClassroomView: View {
         } else if let issue = model.lastError {
             StatePanel(title: issue.title, detail: issue.detail, icon: "exclamationmark.circle")
         } else if model.isLoading {
-            Text("读取教室中…").font(.footnote).foregroundStyle(.secondary)
+            PocketDelayedLoader(isLoading: true) { PocketListSkeleton(rows: 4) }
         } else if model.filters.periods.isEmpty {
-            Text("当前筛选下暂无教室目录").font(.footnote).foregroundStyle(.secondary)
+            StatePanel(title: "当前筛选下暂无教室目录", detail: "切换校区或楼栋后再试。", icon: "building.2")
         }
     }
 
@@ -150,8 +153,18 @@ struct ClassroomView: View {
     private func roomGroups(_ rooms: [AvailableClassroom], directory: Bool) -> some View {
         let groups = ClassroomPresentation.displayGroups(for: rooms, onlyAvailable: !directory && onlyAvailable)
         if groups.isEmpty {
-            Text(rooms.isEmpty ? "暂无教室" : "所选节次没有空闲教室")
-                .font(.footnote).foregroundStyle(.secondary)
+            if rooms.isEmpty {
+                StatePanel(title: "暂无教室", detail: "当前筛选条件未返回教室信息。", icon: "building.2")
+            } else {
+                StatePanel(
+                    title: "所选节次没有空闲教室",
+                    detail: "可以显示全部教室查看占用情况。",
+                    icon: "door.left.hand.closed",
+                    actionLabel: onlyAvailable ? "显示全部教室" : nil
+                ) {
+                    onlyAvailable = false
+                }
+            }
         }
         ForEach(groups) { group in
             VStack(alignment: .leading, spacing: 6) {
@@ -171,7 +184,7 @@ struct ClassroomView: View {
                             .padding(7)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .background((!directory && room.available ? Color.green : Color.secondary).opacity(0.11),
-                                        in: RoundedRectangle(cornerRadius: 9))
+                                        in: PocketStyle.continuous(PocketStyle.Radius.nested))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

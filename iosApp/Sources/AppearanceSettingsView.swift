@@ -131,7 +131,7 @@ struct AppearanceSettingsView: View {
     private var previewCard: some View {
         let accent = appearance.resolvedAccentColor
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
-        let tintShape = RoundedRectangle(cornerRadius: 22)
+        let tintShape = PocketStyle.continuous(PocketStyle.Radius.card)
         return ZStack(alignment: .bottomLeading) {
             LinearGradient(
                 colors: [
@@ -182,7 +182,7 @@ struct AppearanceSettingsView: View {
                         .allowsHitTesting(false)
                 }
                 .padding(12)
-                .modifier(PocketSurface(shape: RoundedRectangle(cornerRadius: 16), role: .card, fallback: .card, usesGlass: true))
+                .modifier(PocketSurface(shape: PocketStyle.continuous(PocketStyle.Radius.control), role: .card, fallback: .card, usesGlass: true))
 
                 HStack(spacing: 8) {
                     Button("主按钮") {}
@@ -192,7 +192,7 @@ struct AppearanceSettingsView: View {
                 }
                 .allowsHitTesting(false)
             }
-            .padding(14)
+            .padding(12)
         }
         .frame(minHeight: 168)
         .clipShape(tintShape)
@@ -304,10 +304,10 @@ struct AppearanceSettingsView: View {
                             .padding(.vertical, 8)
                             .background(
                                 selected ? previewColor.opacity(0.12) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 12)
+                                in: PocketStyle.continuous(PocketStyle.Radius.control)
                             )
                             .overlay {
-                                RoundedRectangle(cornerRadius: 12)
+                                PocketStyle.continuous(PocketStyle.Radius.control)
                                     .strokeBorder(selected ? previewColor.opacity(0.50) : Color.primary.opacity(0.06))
                             }
                         }
@@ -330,7 +330,7 @@ struct AppearanceSettingsView: View {
                                 .font(.body.monospaced())
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 8)
-                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                                .background(Color.primary.opacity(0.05), in: PocketStyle.continuous(PocketStyle.Radius.control))
                                 .onSubmit(applyHexInput)
                             Button("应用", action: applyHexInput)
                                 .pocketPrimaryButton()
@@ -477,7 +477,7 @@ struct AppearanceSettingsView: View {
             }
 
             if let image {
-                let shape = RoundedRectangle(cornerRadius: 14)
+                let shape = PocketStyle.continuous(PocketStyle.Radius.control)
                 ZStack(alignment: .bottomLeading) {
                     PocketStyle.card
                     GeometryReader { proxy in
