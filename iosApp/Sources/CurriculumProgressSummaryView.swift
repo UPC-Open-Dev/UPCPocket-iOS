@@ -2,6 +2,10 @@ import SwiftUI
 import UPCPocketKit
 
 struct CurriculumProgressSummaryView: View {
+    @Environment(SchoolAccountModel.self) private var account
+    @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let targetStore: CurriculumTargetStore
     let gradesModel: GradesModel
     let preloadedCatalog: CurriculumCatalog?
@@ -19,6 +23,7 @@ struct CurriculumProgressSummaryView: View {
     @State private var detailFailed = false
     @State private var resolvedTargetKey: String?
     @State private var showReviewList = false
+    @State private var showManualList = false
     @State private var progressMemo = ProgressMemo()
 
     private var activeCatalog: CurriculumCatalog? { preloadedCatalog ?? loadedCatalog }
@@ -224,12 +229,27 @@ struct CurriculumProgressSummaryView: View {
             }
             if !progress.review.isEmpty {
                 DisclosureGroup("未归类 / 待核对（\(progress.review.count) 门）", isExpanded: $showReviewList) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(progress.review) { grade in
-                            let creditsText = grade.credits.map { " · \(CurriculumCreditFormat.format($0)) 学分" } ?? ""
-                            Text("\(grade.name)\(creditsText)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            reviewCourseRow(grade, categories: progress.categories, target: target)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                .font(.footnote.weight(.medium))
+            }
+            if !progress.manualAssignments.isEmpty {
+                DisclosureGroup("已手动归类（\(progress.manualAssignments.count) 门）", isExpanded: $showManualList) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(progress.manualAssignments) { item in
+                            manualAssignmentRow(item, categories: progress.categories, target: target)
+                        }
+                        if progress.manualAssignments.count > 1 {
+                            Button("全部恢复未归类", role: .destructive) {
+                                clearAllManualCategories()
+                            }
+                            .pocketSecondaryButton(tint: .red)
+                            .disabled(account.isChanging)
                         }
                     }
                     .padding(.top, 4)
@@ -319,13 +339,209 @@ struct CurriculumProgressSummaryView: View {
         }
     }
 
+    @ViewBuilder
+    private func reviewCourseRow(
+        _ grade: CurriculumGrade,
+        categories: [CurriculumCreditProgressLine],
+        target: CurriculumTarget
+    ) -> some View {
+        let hasValidCredits = grade.credits.map { $0 > .zero } ?? false
+        let canClassify = hasValidCredits && !categories.isEmpty
+        let metadata: String = {
+            var parts: [String] = []
+            if let credits = grade.credits {
+                parts.append("\(CurriculumCreditFormat.format(credits)) 学分")
+            }
+            if let nature = grade.nature?.trimmingCharacters(in: .whitespacesAndNewlines), !nature.isEmpty {
+                parts.append(nature)
+            }
+            return parts.joined(separator: " · ")
+        }()
+        let courseKey = curriculumManualCourseKey(for: grade)
+        let info = VStack(alignment: .leading, spacing: 2) {
+            Text(grade.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+            if !metadata.isEmpty {
+                Text(metadata)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if !canClassify && !hasValidCredits {
+                Text("缺少有效学分，暂无法归类")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+        }
+        let menu = Group {
+            if canClassify {
+                Menu {
+                    ForEach(categories) { line in
+                        Button(line.name) {
+                            assignManualCategory(
+                                line.key,
+                                categoryName: line.name,
+                                courseKey: courseKey,
+                                courseName: grade.name,
+                                targetSnapshot: target
+                            )
+                        }
+                    }
+                } label: {
+                    Label("归类", systemImage: "tag")
+                }
+                .pocketSecondaryButton()
+                .disabled(account.isChanging)
+                .accessibilityLabel("为\(grade.name)选择归类")
+            }
+        }
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                info
+                menu
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                info
+                Spacer(minLength: 4)
+                menu
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func manualAssignmentRow(
+        _ item: CurriculumManualAssignment,
+        categories: [CurriculumCreditProgressLine],
+        target: CurriculumTarget
+    ) -> some View {
+        let info = VStack(alignment: .leading, spacing: 2) {
+            Text(item.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+            Text("\(CurriculumCreditFormat.format(item.credits)) 学分 · 已计入\(item.categoryName)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        let menu = Menu {
+            ForEach(categories) { line in
+                Button {
+                    assignManualCategory(
+                        line.key,
+                        categoryName: line.name,
+                        courseKey: item.courseKey,
+                        courseName: item.name,
+                        targetSnapshot: target
+                    )
+                } label: {
+                    if line.key == item.categoryKey {
+                        Label(line.name, systemImage: "checkmark")
+                    } else {
+                        Text(line.name)
+                    }
+                }
+            }
+            Divider()
+            Button("恢复未归类", role: .destructive) {
+                assignManualCategory(
+                    nil,
+                    categoryName: nil,
+                    courseKey: item.courseKey,
+                    courseName: item.name,
+                    targetSnapshot: target
+                )
+            }
+        } label: {
+            Label("更改", systemImage: "arrow.left.arrow.right")
+        }
+        .pocketSecondaryButton()
+        .disabled(account.isChanging)
+        .accessibilityLabel("更改\(item.name)归类")
+
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                info
+                menu
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                info
+                Spacer(minLength: 4)
+                menu
+            }
+        }
+    }
+
+    private func assignManualCategory(
+        _ categoryKey: String?,
+        categoryName: String?,
+        courseKey: String,
+        courseName: String,
+        targetSnapshot: CurriculumTarget
+    ) {
+        let previousCategory = targetStore.target?.manualCategories[courseKey]
+        var saveFailed = false
+        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+            do {
+                try targetStore.setManualCategory(categoryKey, for: courseKey)
+            } catch {
+                saveFailed = true
+            }
+        }
+        guard !saveFailed else {
+            // storageIssue is updated by CurriculumTargetStore and displayed above.
+            return
+        }
+        PocketHaptics.selection()
+        let message: String = if let categoryName {
+            "已将「\(courseName)」归入\(categoryName)"
+        } else {
+            "已将「\(courseName)」恢复为未归类"
+        }
+        toastCenter.showUndo(message, icon: "tag") {
+            guard let current = targetStore.target,
+                  current.cohort == targetSnapshot.cohort,
+                  current.collegeId == targetSnapshot.collegeId,
+                  current.majorId == targetSnapshot.majorId,
+                  current.accountVersion == targetSnapshot.accountVersion else {
+                return
+            }
+            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                try? targetStore.setManualCategory(previousCategory, for: courseKey)
+            }
+        }
+    }
+
+    private func clearAllManualCategories() {
+        var saveFailed = false
+        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+            do {
+                try targetStore.clearManualCategories()
+            } catch {
+                saveFailed = true
+            }
+        }
+        guard !saveFailed else {
+            // storageIssue is updated by CurriculumTargetStore and displayed above.
+            return
+        }
+        PocketHaptics.selection()
+        toastCenter.showStatus("已恢复全部手动归类", icon: "arrow.uturn.backward.circle.fill")
+    }
+
     private func resolveProgress(
         entry: CurriculumCatalog.Entry,
         detail: CurriculumCatalog.Detail,
         target: CurriculumTarget,
         report: GradesReport
     ) -> (incomplete: Bool, progress: CurriculumCreditProgress) {
-        let key = "\(target.cohort)|\(target.collegeId)|\(target.majorId)|\(target.directionCode ?? "")|\(detail.majorId)|\(names != nil)|\(electives != nil)|\(ObjectIdentifier(report).debugDescription)|\(gradesModel.hasRetainedTerms)"
+        let manualKey = target.manualCategories
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: ",")
+        let key = "\(target.cohort)|\(target.collegeId)|\(target.majorId)|\(target.directionCode ?? "")|\(detail.majorId)|\(names != nil)|\(electives != nil)|\(ObjectIdentifier(report).debugDescription)|\(gradesModel.hasRetainedTerms)|\(manualKey)"
         if let cached = progressMemo.value, progressMemo.key == key {
             return cached
         }
@@ -337,7 +553,8 @@ struct CurriculumProgressSummaryView: View {
             catalog: names,
             generalElectives: electives,
             directionCode: target.directionCode,
-            grades: extracted.courses
+            grades: extracted.courses,
+            manualCategories: target.manualCategories
         )
         let computed = (incomplete: incomplete, progress: progress)
         progressMemo.key = key

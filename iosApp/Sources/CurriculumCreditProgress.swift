@@ -33,16 +33,59 @@ struct CurriculumGrade: Identifiable, Equatable {
 }
 
 struct CurriculumCreditProgressLine: Identifiable, Equatable {
-    var id: String { name }
+    var id: String { key.isEmpty ? name : key }
+    let key: String
     let name: String
     let earned: Decimal
     let required: Decimal?
     let remaining: Decimal?
+
+    init(
+        key: String = "",
+        name: String,
+        earned: Decimal,
+        required: Decimal?,
+        remaining: Decimal?
+    ) {
+        self.key = key
+        self.name = name
+        self.earned = earned
+        self.required = required
+        self.remaining = remaining
+    }
+}
+
+struct CurriculumManualAssignment: Identifiable, Equatable {
+    var id: String { courseKey }
+    let courseKey: String
+    let name: String
+    let credits: Decimal
+    let categoryKey: String
+    let categoryName: String
 }
 
 struct CurriculumCreditProgress: Equatable {
     let categories: [CurriculumCreditProgressLine]
     let review: [CurriculumGrade]
+    let manualAssignments: [CurriculumManualAssignment]
+
+    init(
+        categories: [CurriculumCreditProgressLine],
+        review: [CurriculumGrade],
+        manualAssignments: [CurriculumManualAssignment] = []
+    ) {
+        self.categories = categories
+        self.review = review
+        self.manualAssignments = manualAssignments
+    }
+}
+
+func curriculumManualCourseKey(for grade: CurriculumGrade) -> String {
+    let code = ProgressMatcher.key(grade.code)
+    if !code.isEmpty { return "c:\(code)" }
+    let name = ProgressMatcher.key(grade.name)
+    if !name.isEmpty { return "n:\(name)" }
+    return "id:\(grade.id)"
 }
 
 enum CurriculumCreditFormat {
@@ -204,9 +247,23 @@ func calculateCurriculumProgress(
     catalog: CurriculumCatalog.CourseNames?,
     generalElectives: CurriculumCatalog.Electives?,
     directionCode: String?,
-    grades: [CurriculumGrade]
+    grades: [CurriculumGrade],
+    manualCategories: [String: String] = [:]
 ) -> CurriculumCreditProgress {
     let modules = major.additiveModules.filter { ProgressMatcher.moduleKey($0.name) != nil }
+    var groupedModules: [(key: String, group: [CurriculumCatalog.CreditModule])] = []
+    var indexByKey: [String: Int] = [:]
+    for module in modules {
+        guard let key = ProgressMatcher.moduleKey(module.name) else { continue }
+        if let idx = indexByKey[key] {
+            groupedModules[idx].group.append(module)
+        } else {
+            indexByKey[key] = groupedModules.count
+            groupedModules.append((key, [module]))
+        }
+    }
+    let moduleNameByKey = Dictionary(uniqueKeysWithValues: groupedModules.map { ($0.key, $0.group.first!.name) })
+    let validModuleKeys = Set(groupedModules.map(\.key))
     let combined = modules.contains {
         let key = ProgressMatcher.moduleKey($0.name)
         return key == "under_required" || key == "under_elective"
@@ -320,17 +377,41 @@ func calculateCurriculumProgress(
 
     var review: [CurriculumGrade] = []
     var assignments: [String: [(String, CurriculumGrade)]] = [:]
+    var manualBuckets: [String: (category: String, grades: [CurriculumGrade])] = [:]
+    var manualOrder: [String] = []
+
+    func routeUnmatched(_ grade: CurriculumGrade) {
+        guard let credits = grade.credits, credits > .zero else {
+            review.append(grade)
+            return
+        }
+        let courseKey = curriculumManualCourseKey(for: grade)
+        if let manualCategory = manualCategories[courseKey], validModuleKeys.contains(manualCategory) {
+            if manualBuckets[courseKey] == nil {
+                manualOrder.append(courseKey)
+                manualBuckets[courseKey] = (category: manualCategory, grades: [grade])
+            } else {
+                manualBuckets[courseKey]!.grades.append(grade)
+            }
+        } else {
+            review.append(grade)
+        }
+    }
 
     for grade in grades {
         if grade.outcome == .notPassed { continue }
-        guard grade.outcome != .review, let credits = grade.credits, credits > .zero else {
+        guard let credits = grade.credits, credits > .zero else {
             review.append(grade)
+            continue
+        }
+        guard grade.outcome != .review else {
+            routeUnmatched(grade)
             continue
         }
         let code = ProgressMatcher.key(grade.code)
         let name = ProgressMatcher.key(grade.name)
         if code.isEmpty && name.isEmpty {
-            review.append(grade)
+            routeUnmatched(grade)
             continue
         }
         let natureKey = ProgressMatcher.key(grade.nature)
@@ -375,8 +456,8 @@ func calculateCurriculumProgress(
             category = nil
         }
 
-        guard let category, modules.contains(where: { ProgressMatcher.moduleKey($0.name) == category }) else {
-            review.append(grade)
+        guard let category, validModuleKeys.contains(category) else {
+            routeUnmatched(grade)
             continue
         }
         let identity = ids.count == 1 ? ids.first! : (!code.isEmpty ? "c:\(code)" : "n:\(name)")
@@ -387,23 +468,32 @@ func calculateCurriculumProgress(
     for attempts in assignments.values {
         let categories = Set(attempts.map(\.0))
         guard categories.count == 1, let category = categories.first else {
-            review.append(contentsOf: attempts.map(\.1))
+            for attempt in attempts {
+                routeUnmatched(attempt.1)
+            }
             continue
         }
         guard let maxCredit = attempts.compactMap(\.1.credits).max() else { continue }
         earned[category, default: .zero] += maxCredit
     }
 
-    var groupedModules: [(key: String, group: [CurriculumCatalog.CreditModule])] = []
-    var indexByKey: [String: Int] = [:]
-    for module in modules {
-        guard let key = ProgressMatcher.moduleKey(module.name) else { continue }
-        if let idx = indexByKey[key] {
-            groupedModules[idx].group.append(module)
-        } else {
-            indexByKey[key] = groupedModules.count
-            groupedModules.append((key, [module]))
+    var manualAssignments: [CurriculumManualAssignment] = []
+    for courseKey in manualOrder {
+        guard let bucket = manualBuckets[courseKey],
+              let first = bucket.grades.first,
+              let maxCredit = bucket.grades.compactMap(\.credits).max() else {
+            continue
         }
+        earned[bucket.category, default: .zero] += maxCredit
+        manualAssignments.append(
+            CurriculumManualAssignment(
+                courseKey: courseKey,
+                name: first.name,
+                credits: maxCredit,
+                categoryKey: bucket.category,
+                categoryName: moduleNameByKey[bucket.category] ?? bucket.category
+            )
+        )
     }
 
     let lines: [CurriculumCreditProgressLine] = groupedModules.map { item in
@@ -438,6 +528,7 @@ func calculateCurriculumProgress(
         let completed = earned[key] ?? .zero
         let remaining = required.map { max(.zero, $0 - completed) }
         return CurriculumCreditProgressLine(
+            key: key,
             name: group.first!.name,
             earned: completed,
             required: required,
@@ -445,5 +536,5 @@ func calculateCurriculumProgress(
         )
     }
 
-    return CurriculumCreditProgress(categories: lines, review: review)
+    return CurriculumCreditProgress(categories: lines, review: review, manualAssignments: manualAssignments)
 }
