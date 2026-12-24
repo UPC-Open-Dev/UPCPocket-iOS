@@ -362,6 +362,32 @@ final class CampusModelsTests: XCTestCase {
         XCTAssertEqual(editor.day, selected.day)
     }
 
+    func testPlannerEditorStateTracksHasTitleAcrossEdits() {
+        let editor = PlannerEditorState(day: "2025-09-02")
+        XCTAssertFalse(editor.hasTitle)
+
+        editor.title = "   \n"
+        XCTAssertFalse(editor.hasTitle)
+
+        editor.title = "a"
+        XCTAssertTrue(editor.hasTitle)
+
+        editor.title = "测"
+        XCTAssertTrue(editor.hasTitle)
+
+        editor.title = "测试日程"
+        XCTAssertTrue(editor.hasTitle)
+
+        editor.title = ""
+        XCTAssertFalse(editor.hasTitle)
+
+        let existing = PlannerItem(title: "日程", scheduledAt: instant("2025-09-02T02:00:00Z"))
+        let existingEditor = PlannerEditorState(item: existing, day: "2025-09-02")
+        XCTAssertTrue(existingEditor.hasTitle)
+        existingEditor.title = "  "
+        XCTAssertFalse(existingEditor.hasTitle)
+    }
+
     func testExplicitLoginCancelAndLoginThenSyncAndSignOut() async {
         let service = FakeTimetable(index: index, today: week(), selected: week())
         let model = TimetableModel(service: service, defaults: defaults(), now: { self.instant("2025-09-01T01:00:00Z") })
