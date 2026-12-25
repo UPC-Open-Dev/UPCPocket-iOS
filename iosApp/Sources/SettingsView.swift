@@ -10,6 +10,9 @@ struct SettingsView: View {
     let setPreferredCampus: (CampusChoice) -> Void
     let openAccount: () -> Void
     let syncWidgetSnapshots: () async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult]
+    var onOpenUserGuide: () -> Void = {}
+    var onOpenWhatsNew: () -> Void = {}
+    var onOpenOnboarding: () -> Void = {}
     @State private var confirmSignOut = false
     @AppStorage("timetable.syncFullSemester") private var syncFullSemester = false
 
@@ -140,7 +143,13 @@ struct SettingsView: View {
 
                         Divider()
 
-                        NavigationLink { AboutSettingsView() } label: {
+                        NavigationLink {
+                            AboutSettingsView(
+                                onOpenUserGuide: onOpenUserGuide,
+                                onOpenWhatsNew: onOpenWhatsNew,
+                                onOpenOnboarding: onOpenOnboarding
+                            )
+                        } label: {
                             settingsRow("关于 UPC Pocket", subtitle: appVersionSummary, icon: "info.circle", color: .teal)
                         }
                         .buttonStyle(.plain)
