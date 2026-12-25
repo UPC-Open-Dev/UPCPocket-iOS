@@ -3,10 +3,23 @@ import CoreGraphics
 import UPCPocketKit
 
 enum FloorPlanBuilding: String, CaseIterable, Identifiable, Sendable {
-    case a, b
+    case a, b, c2
 
     var id: String { rawValue }
-    var title: String { "\(rawValue.uppercased()) 栋" }
+    var title: String {
+        switch self {
+        case .a: return "卓越A"
+        case .b: return "卓越B"
+        case .c2: return "惟实楼（C2/2号实验楼）"
+        }
+    }
+    var mapLabel: String {
+        switch self {
+        case .a: return "卓越A"
+        case .b: return "卓越B"
+        case .c2: return "惟实楼"
+        }
+    }
 }
 
 struct FloorPlanPoint: Decodable, Sendable {
@@ -37,8 +50,19 @@ struct FloorPlanSheet: Decodable, Identifiable, Sendable {
     let areas: [FloorPlanArea]
     let rooms: [FloorPlanRoom]
     let contours: [[FloorPlanPoint]]?
+    let contourMode: String?
 
-    var building: FloorPlanBuilding { id.hasPrefix("a-") ? .a : .b }
+    static let contourModeStroke = "stroke"
+
+    var building: FloorPlanBuilding {
+        if id.hasPrefix("a-") { return .a }
+        if id.hasPrefix("c2-") { return .c2 }
+        return .b
+    }
+    var usesStrokedContours: Bool {
+        contourMode?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == Self.contourModeStroke
+            && !(contours?.isEmpty ?? true)
+    }
     var displayLevel: String { buildingLevel ?? "图注\(level)" }
     var size: CGSize { CGSize(width: width, height: height) }
 }

@@ -24,6 +24,7 @@ struct CampusService: Identifiable {
     let category: ServiceCategory
     var isOfficial = false
     var canPin = true
+    var keywords = ""
 }
 
 struct ServiceSection: Identifiable {
@@ -97,7 +98,7 @@ final class ServiceDirectory {
     }
 
     private func matches(_ service: CampusService, term: String) -> Bool {
-        [service.title, service.subtitle, service.category.rawValue].contains {
+        [service.title, service.subtitle, service.category.rawValue, service.keywords].contains {
             $0.localizedCaseInsensitiveContains(term)
         }
     }
@@ -115,7 +116,16 @@ final class ServiceDirectory {
                       icon: "book", tint: .blue, route: .library, category: .study),
         CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
         CampusService(id: "grades", title: "成绩与学分", subtitle: (EditionViews.online ? "成绩查询 · 教务同步、学分与绩点" : "本机成绩、学分与绩点"), icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
-        CampusService(id: "floorplan", title: "卓越楼平面图", subtitle: (EditionViews.online ? "古镇口 · 离线楼层图与房号搜索" : "古镇口 · 平面图数据已闭源"), icon: "map", tint: .indigo, route: .floorPlan, category: .study),
+        CampusService(
+            id: "floorplan",
+            title: "古镇口教学楼平面图",
+            subtitle: (EditionViews.online ? "古镇口 · 离线楼层图与房号搜索" : "古镇口 · 平面图数据已闭源"),
+            icon: "map",
+            tint: .indigo,
+            route: .floorPlan,
+            category: .study,
+            keywords: "古镇口教学楼 卓越教学楼 卓越楼 卓越A 卓越B 惟实楼 C2 2号实验楼 实验楼 古镇口 平面图 楼层 房号 教室 A233 B328 154A"
+        ),
         CampusService(id: "academic", title: "教务系统", subtitle: (EditionViews.online ? "考试、成绩、培养方案与教务查询" : "考试与教务在线查询已闭源"), icon: "calendar", tint: .blue, route: .jwxtExams, category: .study),
         CampusService(id: "campusmap", title: "校园地图", subtitle: (EditionViews.online ? "两校区 · 离线步行与骑行路线" : "两校区 · 地图数据已闭源"), icon: "map", tint: .indigo, route: .campusMap, category: .campus),
         CampusService(id: "directory", title: "校园通讯录", subtitle: "公开办公电话与教师名录", icon: "phone.badge.waveform", tint: .teal, route: .directory, category: .campus),
