@@ -9,16 +9,27 @@ struct ActivityField: Identifiable, Equatable {
 
     static func visible(_ values: [String: String], detail: Bool) -> [ActivityField] {
         let labels = detail
-            ? ["活动时间", "活动地点", "报名时间", "学时", "学分", "活动分类", "活动标签", "组织形式", "培养目标", "能力指标", "归属组织", "活动院系", "活动年级"]
-            : ["活动时间", "地点", "报名时间", "报名截止时间", "学时", "学分", "分类"]
+            ? ["活动时间", "起止时间", "活动起止时间", "结束时间", "活动结束时间", "活动状态", "状态", "进行状态", "活动进度", "活动地点", "地点", "报名时间", "报名截止时间", "学时", "学分", "活动分类", "活动标签", "分类", "组织形式", "培养目标", "能力指标", "归属组织", "活动院系", "活动年级"]
+            : ["活动时间", "起止时间", "活动起止时间", "结束时间", "活动结束时间", "活动状态", "状态", "进行状态", "活动进度", "活动地点", "地点", "报名时间", "报名截止时间", "学时", "学分", "活动分类", "活动标签", "分类", "归属组织", "活动院系"]
         return labels.compactMap { label in
             guard let value = values[label]?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
             return ActivityField(label: label, value: value)
         }
     }
 }
-struct ActivityRow: Identifiable, Equatable { let id: String; let title: String; var fields: [ActivityField] = [] }
-struct ActivityPage { let rows: [ActivityRow]; let next: Int? }
+struct ActivityRow: Identifiable, Equatable {
+    let id: String
+    let title: String
+    var fields: [ActivityField] = []
+    var kind: ShiguangItemKind = .activity
+    var rawFields: [String: String] = [:]
+}
+struct ActivityPage {
+    let rows: [ActivityRow]
+    let next: Int?
+    var page: Int = 1
+    var totalPages: Int? = nil
+}
 struct ActivityDetail { let title: String; let text: String; var fields: [ActivityField] = [] }
 struct ActivityAttempt {
     let authenticate: @MainActor (SchoolAccountCredential, SchoolAccountAuthorizationToken) async -> Result<ActivityPage, PocketIssue>
@@ -45,9 +56,21 @@ struct ActivityAttempt {
                 let rows = value.items.map { item in
                     let key = "\(item.kind.name):\(item.id)"
                     refs[key] = item
-                    return ActivityRow(id: key, title: item.title, fields: ActivityField.visible(item.fields, detail: false))
+                    let kind: ShiguangItemKind = item.kind == .socialPractice ? .socialPractice : .activity
+                    return ActivityRow(
+                        id: key,
+                        title: item.title,
+                        fields: ActivityField.visible(item.fields, detail: false),
+                        kind: kind,
+                        rawFields: item.fields
+                    )
                 }
-                return ActivityPage(rows: rows, next: value.nextPage.map { Int($0.intValue) })
+                return ActivityPage(
+                    rows: rows,
+                    next: value.nextPage.map { Int($0.intValue) },
+                    page: Int(value.page),
+                    totalPages: value.totalPages.map { Int($0.intValue) }
+                )
             }
             return .success(ActivityAttempt(authenticate: { credential, token in
                 guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
@@ -95,8 +118,13 @@ struct ActivityWebAttempt: Identifiable, Equatable { let id: UUID; let generatio
     private(set) var web: ActivityWebAttempt?
     private(set) var items: [ActivityRow]?
     private(set) var detail: ActivityDetail?
+    private(set) var selectedRow: ActivityRow?
     private(set) var next: Int?
+    private(set) var currentPage = 1
+    private(set) var totalPages: Int?
     private(set) var busy = false
+    private(set) var detailBusy = false
+    private(set) var detailIssue: PocketIssue?
     private(set) var issue: PocketIssue?
     private(set) var selectedKeyword = ""
     var keyword = ""
@@ -170,18 +198,24 @@ struct ActivityWebAttempt: Identifiable, Equatable { let id: UUID; let generatio
     }
     func open(_ row: ActivityRow) async {
         guard !busy, visibleItems?.contains(row) == true, let t = token, t.isValid(), let attempt = active else { return }
-        let current = generation, read = UUID(); readID = read; busy = true; detail = nil; issue = nil
+        let current = generation, read = UUID(); readID = read; busy = true; detailBusy = true; selectedRow = row; detail = nil; detailIssue = nil; issue = nil
         let result = await attempt.detail(row.id)
         guard generation == current, readID == read, t.isValid() else { return }
-        busy = false
+        busy = false; detailBusy = false
         switch result {
         case .success(let value): detail = value
         case .failure(let error):
-            issue = error
-            if error == .authRequired || error == .superseded { items = nil; detail = nil; next = nil; close() }
+            issue = error; detailIssue = error
+            if error == .authRequired || error == .superseded { items = nil; detail = nil; selectedRow = nil; next = nil; close() }
         }
     }
-    private func show(_ page: ActivityPage) { items = page.rows; next = page.next; detail = nil; issue = nil }
-    func clear() { generation = UUID(); readID = UUID(); close(); token = nil; web = nil; items = nil; detail = nil; next = nil; selectedKeyword = ""; keyword = ""; busy = false; issue = nil }
+    func closeDetail() {
+        selectedRow = nil
+        detail = nil
+        detailBusy = false
+        detailIssue = nil
+    }
+    private func show(_ page: ActivityPage) { items = page.rows; next = page.next; currentPage = page.page; totalPages = page.totalPages; detail = nil; selectedRow = nil; detailBusy = false; detailIssue = nil; issue = nil }
+    func clear() { generation = UUID(); readID = UUID(); close(); token = nil; web = nil; items = nil; detail = nil; selectedRow = nil; next = nil; currentPage = 1; totalPages = nil; selectedKeyword = ""; keyword = ""; busy = false; detailBusy = false; detailIssue = nil; issue = nil }
     private func close() { if let attempt = active { active = nil; attempt.cancel(); Task { await attempt.end() } } }
 }
