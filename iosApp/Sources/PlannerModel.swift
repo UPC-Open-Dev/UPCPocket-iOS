@@ -339,6 +339,11 @@ struct ReminderReopenFailure: Identifiable {
         let manualIndex: Int?
     }
 
+    struct DeletedFocusRecord: Equatable, Sendable {
+        let record: FocusRecord
+        let index: Int
+    }
+
     func deleteItem(_ id: UUID) {
         guard canEdit else { return }
         invalidateReminderResult(id)
@@ -474,6 +479,23 @@ struct ReminderReopenFailure: Identifiable {
         guard canEdit, (1...9999).contains(minutes), (0...2).contains(daysBack),
               let date = CampusClock.calendar.date(byAdding: .day, value: -daysBack, to: now) else { return false }
         records.append(FocusRecord(finishedAt: date, minutes: minutes, tagName: selectedTagName))
+        persist()
+        return storageIssue == nil
+    }
+
+    @discardableResult
+    func deleteFocusRecord(_ id: UUID) -> DeletedFocusRecord? {
+        guard canEdit, let index = records.firstIndex(where: { $0.id == id }) else { return nil }
+        let record = records.remove(at: index)
+        persist()
+        return DeletedFocusRecord(record: record, index: index)
+    }
+
+    @discardableResult
+    func restoreFocusRecord(_ deleted: DeletedFocusRecord) -> Bool {
+        guard canEdit, !records.contains(where: { $0.id == deleted.record.id }) else { return false }
+        let insertAt = min(max(0, deleted.index), records.count)
+        records.insert(deleted.record, at: insertAt)
         persist()
         return storageIssue == nil
     }

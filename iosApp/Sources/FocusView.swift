@@ -102,7 +102,9 @@ struct FocusView: View {
                 List {
                     Section("专注统计") {
                         Text("今日 \(model.focusedMinutes(on: today)) 分钟 · 累计 \(model.records.reduce(0) { $0 + $1.minutes }) 分钟")
+                            .monospacedDigit()
                         Text("完成 \(model.records.count) 次专注")
+                            .monospacedDigit()
                         Button("补录") { showManual = true }.disabled(!model.canEdit)
                     }
                     Section("专注记录") {
@@ -113,15 +115,37 @@ struct FocusView: View {
                         }.map(\.element)) { record in
                             HStack {
                                 Text("\(CampusClock.day(record.finishedAt)) \(CampusClock.clockLabel(record.finishedAt))")
+                                    .monospacedDigit()
                                 Spacer()
                                 Text(record.tagName ?? "未分类").foregroundStyle(.secondary)
                                 Text("\(record.minutes) 分钟")
-                            }.font(.subheadline)
+                                    .monospacedDigit()
+                            }
+                            .font(.subheadline)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                if model.canEdit {
+                                    Button(role: .destructive) {
+                                        deleteFocusRecord(record)
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
+                                }
+                            }
+                            .contextMenu {
+                                if model.canEdit {
+                                    Button(role: .destructive) {
+                                        deleteFocusRecord(record)
+                                    } label: {
+                                        Label("删除记录", systemImage: "trash")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
                 .navigationTitle("专注统计")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showStats = false } } }
+                .pocketToastOverlay()
             }
             .sheet(isPresented: $showManual) {
                 NavigationStack {
@@ -223,6 +247,14 @@ struct FocusView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func deleteFocusRecord(_ record: FocusRecord) {
+        guard let deleted = model.deleteFocusRecord(record.id) else { return }
+        PocketHaptics.warning()
+        toastCenter.showUndo("已删除专注记录", icon: "trash") {
+            _ = model.restoreFocusRecord(deleted)
         }
     }
 

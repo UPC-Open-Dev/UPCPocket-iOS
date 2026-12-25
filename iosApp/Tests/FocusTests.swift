@@ -241,6 +241,44 @@ final class FocusTests: XCTestCase {
         model.reconcile(now: now.addingTimeInterval(70))
         XCTAssertEqual(model.records.count, 1)
     }
+
+    func testDeleteAndRestoreFocusRecordPersistsAndAvoidsDuplicates() throws {
+        let store = defaults()
+        let model = LocalPlanner(defaults: store, now: start)
+        XCTAssertTrue(model.createTag("高数"))
+        XCTAssertTrue(model.addManualFocus(minutes: 25, daysBack: 0, now: start))
+        XCTAssertTrue(model.createTag("英语"))
+        XCTAssertTrue(model.addManualFocus(minutes: 40, daysBack: 0, now: start.addingTimeInterval(60)))
+
+        let day = CampusClock.day(start)
+        XCTAssertEqual(model.records.count, 2)
+        XCTAssertEqual(model.focusedMinutes(on: day), 65)
+
+        let first = model.records[0]
+        XCTAssertNil(model.deleteFocusRecord(UUID()))
+
+        let deleted = try XCTUnwrap(model.deleteFocusRecord(first.id))
+        XCTAssertEqual(deleted.record, first)
+        XCTAssertEqual(deleted.index, 0)
+        XCTAssertEqual(model.records.count, 1)
+        XCTAssertEqual(model.focusedMinutes(on: day), 40)
+
+        let reloadedAfterDelete = LocalPlanner(defaults: store, now: start)
+        XCTAssertEqual(reloadedAfterDelete.records.count, 1)
+        XCTAssertFalse(reloadedAfterDelete.records.contains { $0.id == first.id })
+
+        XCTAssertTrue(model.restoreFocusRecord(deleted))
+        XCTAssertEqual(model.records.count, 2)
+        XCTAssertEqual(model.records[0], first)
+        XCTAssertEqual(model.focusedMinutes(on: day), 65)
+
+        XCTAssertFalse(model.restoreFocusRecord(deleted))
+        XCTAssertEqual(model.records.count, 2)
+
+        let reloadedAfterRestore = LocalPlanner(defaults: store, now: start)
+        XCTAssertEqual(reloadedAfterRestore.records.count, 2)
+        XCTAssertEqual(reloadedAfterRestore.records[0], first)
+    }
 }
 
 @MainActor

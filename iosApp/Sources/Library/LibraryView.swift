@@ -3,11 +3,16 @@ import UIKit
 
 struct LibraryView: View {
     @Environment(SchoolAccountModel.self) private var account
+    @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.appearance) private var appearance
     let model: LibraryModel
     let openOfficial: () -> Void
     @State private var mode: Mode = .book
     @State private var seatMode: SeatMode = .number
     @State private var search = ""
+    @State private var onlyAvailable = false
+    @State private var showHiddenSheet = false
+    @State private var hiddenSeats = LibraryHiddenSeatsStore.shared
     @State private var confirmation: Confirmation?
 
     private struct Confirmation {
@@ -21,8 +26,8 @@ struct LibraryView: View {
     }
 
     private enum SeatMode: String, CaseIterable {
-        case number = "按座号"
-        case layout = "按布局"
+        case number = "座位列表"
+        case layout = "布局图"
     }
 
     var body: some View {
@@ -59,6 +64,15 @@ struct LibraryView: View {
         .onChange(of: account.revision) { _, _ in model.clear() }
         .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
         .onDisappear { model.clear(); resetSelection() }
+        .sheet(isPresented: $showHiddenSheet) {
+            LibraryHiddenSeatsSheet(
+                store: hiddenSeats,
+                system: LibraryHiddenSeat.systemLibseat,
+                buildingID: model.building?.id ?? "",
+                roomID: model.room?.id ?? "",
+                roomTitle: model.room?.name ?? "当前房间"
+            )
+        }
         .alert(confirmationTitle, isPresented: Binding(
             get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
         ), presenting: confirmation) { confirmation in
@@ -114,6 +128,8 @@ struct LibraryView: View {
     private func resetSelection() {
         confirmation = nil
         search = ""
+        onlyAvailable = false
+        showHiddenSheet = false
         mode = .book
         seatMode = .number
     }
@@ -203,31 +219,87 @@ struct LibraryView: View {
         }
         .disabled(model.isWriting)
         if let layout = model.layout {
+            let buildingID = model.building?.id ?? ""
+            let roomID = model.room?.id ?? ""
+            let hiddenEntries = hiddenSeats.entries(
+                system: LibraryHiddenSeat.systemLibseat,
+                buildingID: buildingID,
+                roomID: roomID
+            )
+            let hiddenIDs = Set(hiddenEntries.map(\.seatID))
+            let visibleSeats = layout.seats.filter { !hiddenIDs.contains($0.id) }
+            let availableCount = visibleSeats.filter(\.selectable).count
+            let occupiedCount = visibleSeats.filter { ["BOOKED", "IN_USE"].contains($0.status) }.count
+            let awayCount = visibleSeats.filter { $0.status == "AWAY" }.count
+            let selectedCount = (model.seat.map { !hiddenIDs.contains($0.id) } ?? false) ? 1 : 0
             Section("选座") {
                 Picker("选座方式", selection: $seatMode) {
                     ForEach(SeatMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                statusSummaryStrip(
+                    available: availableCount,
+                    occupied: occupiedCount,
+                    away: awayCount,
+                    selected: selectedCount,
+                    hidden: hiddenEntries.count
+                )
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        PocketChip(title: "仅看可选", selected: onlyAvailable, horizontalPadding: 12) {
+                            onlyAvailable.toggle()
+                        }
+                        if !hiddenEntries.isEmpty {
+                            PocketChip(title: "已隐藏 (\(hiddenEntries.count))", selected: false, horizontalPadding: 12) {
+                                showHiddenSheet = true
+                            }
+                        }
+                    }
+                }
+                if let issue = hiddenSeats.storageIssue {
+                    Text(issue).font(.caption).foregroundStyle(.orange)
+                }
                 if seatMode == .number {
                     TextField("搜索座位号", text: $search)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    let matches = matchingSeats(layout.seats)
-                    if matches.isEmpty { Text("没有匹配的座位。").foregroundStyle(.secondary) }
-                    ForEach(matches) { seat in
-                        Button { select(seat) } label: {
-                            LabeledContent(seat.name, value: seat.id == model.seat?.id ? "已选" : seat.statusLabel)
+                    let matches = matchingSeats(visibleSeats)
+                    if matches.isEmpty {
+                        if onlyAvailable && !visibleSeats.isEmpty && search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("当前暂无可选座位").font(.subheadline).foregroundStyle(.secondary)
+                                Button("查看全部座位") { onlyAvailable = false }
+                                    .font(.subheadline.weight(.medium))
+                            }
+                            .padding(.vertical, 6)
+                        } else {
+                            Text("没有匹配的座位。").foregroundStyle(.secondary)
                         }
-                        .accessibilityLabel(seat.name)
-                        .accessibilityValue(seat.id == model.seat?.id ? "已选" : seat.statusLabel)
-                        .accessibilityAddTraits(seat.id == model.seat?.id ? .isSelected : [])
-                        .disabled(!seat.selectable)
+                    } else {
+                        Text("长按座位可隐藏，可在「已隐藏」中恢复")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        let minWidth = LibrarySeatPresentation.minimumCellWidth(for: matches.map(\.name))
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: minWidth), spacing: 6)], spacing: 6) {
+                            ForEach(matches) { seat in
+                                seatGridTile(seat, buildingID: buildingID, roomID: roomID)
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
                 } else {
-                    LibrarySeatMap(layout: layout, selected: model.seat, select: select)
-                        .frame(height: max(0, viewportHeight - (isIPad ? 64 : 24)))
-                        .id(model.room?.id)
-                        .id("librarySeatMapRow")
+                    LibrarySeatMap(
+                        layout: layout,
+                        selected: model.seat,
+                        hiddenIDs: hiddenIDs,
+                        select: select,
+                        onHideSeat: { seat in
+                            hideSeat(seat, buildingID: buildingID, roomID: roomID)
+                        }
+                    )
+                    .frame(height: max(0, viewportHeight - (isIPad ? 64 : 24)))
+                    .id(model.room?.id)
+                    .id("librarySeatMapRow")
                 }
             }
             .disabled(model.isWriting)
@@ -354,8 +426,121 @@ struct LibraryView: View {
 
     private func matchingSeats(_ seats: [LibrarySeat]) -> [LibrarySeat] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return seats.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let filtered = seats.filter { seat in
+            (!onlyAvailable || seat.selectable) &&
+            (query.isEmpty || seat.name.localizedStandardContains(query))
+        }
+        return LibrarySeatPresentation.sortSeats(filtered, name: \.name, stableID: \.id)
+    }
+
+    private func hideSeat(_ seat: LibrarySeat, buildingID: String, roomID: String) {
+        let entry = LibraryHiddenSeat(
+            system: LibraryHiddenSeat.systemLibseat,
+            buildingID: buildingID,
+            roomID: roomID,
+            seatID: seat.id,
+            nameSnapshot: seat.name
+        )
+        if hiddenSeats.hide(entry) {
+            PocketHaptics.selection()
+            toastCenter.showUndo("已隐藏座位 \(seat.name)", icon: "eye.slash") {
+                _ = hiddenSeats.restore(
+                    system: LibraryHiddenSeat.systemLibseat,
+                    buildingID: buildingID,
+                    roomID: roomID,
+                    seatID: seat.id
+                )
+            }
+        }
+    }
+
+    private func statusSummaryStrip(available: Int, occupied: Int, away: Int, selected: Int, hidden: Int) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
+                legendChip(color: appearance.resolvedAccentColor, text: "可选 \(available)")
+                legendChip(color: .red, text: "已约 \(occupied)")
+                legendChip(color: .orange, text: "暂离 \(away)")
+                if selected > 0 {
+                    legendChip(color: appearance.resolvedAccentColor, solid: true, text: "已选 \(selected)")
+                }
+                if hidden > 0 {
+                    legendChip(color: .secondary, text: "已隐藏 \(hidden)")
+                }
+            }
+            .font(.caption.monospacedDigit())
+        }
+    }
+
+    private func legendChip(color: Color, solid: Bool = false, text: String) -> some View {
+        HStack(spacing: 4) {
+            PocketStyle.continuous(PocketStyle.Radius.micro)
+                .fill(solid ? color : color.opacity(0.45))
+                .frame(width: 9, height: 9)
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+
+    private func seatGridTile(_ seat: LibrarySeat, buildingID: String, roomID: String) -> some View {
+        let isSelected = seat.id == model.seat?.id
+        let accent = appearance.resolvedAccentColor
+        let fill: Color = {
+            if isSelected { return accent }
+            if seat.selectable { return accent.opacity(0.14) }
+            if seat.status == "AWAY" { return Color.orange.opacity(0.16) }
+            if ["BOOKED", "IN_USE"].contains(seat.status) { return Color.red.opacity(0.14) }
+            return Color.secondary.opacity(0.16)
+        }()
+        let foreground: Color = {
+            if isSelected { return .white }
+            if seat.selectable { return accent }
+            if seat.status == "AWAY" { return .orange }
+            if ["BOOKED", "IN_USE"].contains(seat.status) { return .red }
+            return .secondary
+        }()
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return Button {
+            select(seat)
+        } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 2) {
+                    if isSelected {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    Text(seat.name)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                Text(isSelected ? "已选" : seat.statusLabel)
+                    .font(.system(size: 10, weight: .medium))
+                    .opacity(isSelected ? 0.92 : 0.8)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(fill, in: shape)
+            .overlay {
+                if isSelected {
+                    shape.strokeBorder(accent, lineWidth: 1.5)
+                }
+            }
+            .foregroundStyle(foreground)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .disabled(!seat.selectable)
+        .contextMenu {
+            Button {
+                hideSeat(seat, buildingID: buildingID, roomID: roomID)
+            } label: {
+                Label("隐藏此座位", systemImage: "eye.slash")
+            }
+        }
+        .accessibilityLabel(seat.name)
+        .accessibilityValue(isSelected ? "已选" : seat.statusLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func retrySelection() async {
@@ -385,7 +570,9 @@ private struct LibrarySeatMap: View {
     @Environment(\.appearance) private var appearance
     let layout: LibraryLayout
     let selected: LibrarySeat?
+    let hiddenIDs: Set<String>
     let select: (LibrarySeat) -> Void
+    let onHideSeat: (LibrarySeat) -> Void
     private let labelLength: Int
 
     @State private var zoom: CGFloat?
@@ -394,10 +581,18 @@ private struct LibrarySeatMap: View {
     @GestureState private var drag: CGSize = .zero
     @ScaledMetric(relativeTo: .caption) private var preferredLabelSize = 12.0
 
-    init(layout: LibraryLayout, selected: LibrarySeat?, select: @escaping (LibrarySeat) -> Void) {
+    init(
+        layout: LibraryLayout,
+        selected: LibrarySeat?,
+        hiddenIDs: Set<String> = [],
+        select: @escaping (LibrarySeat) -> Void,
+        onHideSeat: @escaping (LibrarySeat) -> Void = { _ in }
+    ) {
         self.layout = layout
         self.selected = selected
+        self.hiddenIDs = hiddenIDs
         self.select = select
+        self.onHideSeat = onHideSeat
         labelLength = layout.seats.reduce(1) { max($0, $1.name.count) }
     }
 
@@ -433,7 +628,7 @@ private struct LibrarySeatMap: View {
                                anchor: pinch?.startAnchor ?? .center, drag: drag)
         let cell = geometry.fitCell * scale
         return ZStack {
-            ForEach(layout.seats) { seat in
+            ForEach(layout.seats.filter { !hiddenIDs.contains($0.id) }) { seat in
                 let point = geometry.position(of: seat, zoom: scale, offset: mapOffset)
                 seatButton(seat, cell: cell)
                     .position(point)
@@ -470,8 +665,13 @@ private struct LibrarySeatMap: View {
         let inset = min(4, cell * 0.12)
         let side = max(0, cell - inset)
         let labelSize = min(preferredLabelSize, side / CGFloat(max(2, seat.name.count)) / 0.68)
-        let color: Color = isSelected ? appearance.resolvedAccentColor
-            : seat.selectable ? appearance.resolvedAccentColor.opacity(0.28) : Color.secondary.opacity(0.24)
+        let color: Color = {
+            if isSelected { return appearance.resolvedAccentColor }
+            if seat.selectable { return appearance.resolvedAccentColor.opacity(0.28) }
+            if seat.status == "AWAY" { return Color.orange.opacity(0.35) }
+            if ["BOOKED", "IN_USE"].contains(seat.status) { return Color.red.opacity(0.28) }
+            return Color.secondary.opacity(0.20)
+        }()
         return Button { select(seat) } label: {
             PocketStyle.continuous(min(6, max(4, side * 0.18)))
                 .fill(color)
@@ -489,6 +689,13 @@ private struct LibrarySeatMap: View {
         }
         .buttonStyle(.plain)
         .disabled(!seat.selectable)
+        .contextMenu {
+            Button {
+                onHideSeat(seat)
+            } label: {
+                Label("隐藏此座位", systemImage: "eye.slash")
+            }
+        }
         .accessibilityLabel("\(seat.name)，\(seat.statusLabel)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

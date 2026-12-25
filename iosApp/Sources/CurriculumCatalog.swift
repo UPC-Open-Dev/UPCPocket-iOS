@@ -13,11 +13,20 @@ struct CurriculumCatalog {
 
     struct Source: Decodable {
         let sourceId: String
-        let officialUrl: String
+        let officialUrl: String?
         let pageCount: Int
+        let sourceEdition: String?
+
+        init(sourceId: String, officialUrl: String?, pageCount: Int, sourceEdition: String? = nil) {
+            self.sourceId = sourceId
+            self.officialUrl = officialUrl
+            self.pageCount = pageCount
+            self.sourceEdition = sourceEdition
+        }
 
         func pageURL(_ page: Int) -> URL? {
-            guard let url = CurriculumCatalog.officialURL(officialUrl),
+            guard let officialUrl,
+                  let url = CurriculumCatalog.officialURL(officialUrl),
                   var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
             parts.fragment = "page=\(min(max(page, 1), max(pageCount, 1)))"
             return parts.url
