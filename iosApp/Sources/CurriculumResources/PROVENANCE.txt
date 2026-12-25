@@ -1,8 +1,9 @@
 UPCPocket Android curriculum snapshot
 Direct source: dlam12138/UPCPocket commit 7b8fe97e2d5dc02043f2a975a3ed64564b7795c4
-https://github.com/dlam12138/UPCPocket/tree/7b8fe97e2d5dc02043f2a975a3ed64564b7795c4/feature/curriculum/src/main/assets/curriculum
+(2025 cohort index, 2025/mse.json and details/2025/mse.json updated from commit 80b41dc for Electronic Information Materials)
+https://github.com/dlam12138/UPCPocket/tree/80b41dc/feature/curriculum/src/main/assets/curriculum
 
-The 118 bundled JSON files match that commit, with 316 major entries across
+The 118 bundled JSON files match that snapshot, with 317 major entries across
 the 2023–2026 cohorts. The 2023 source index records both official versions and
 maps the course and elective data to the 754-page university publication.
 
