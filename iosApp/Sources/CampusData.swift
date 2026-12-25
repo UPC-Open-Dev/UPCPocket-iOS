@@ -148,6 +148,25 @@ enum CampusClock {
         fields(for: day)?.weekday ?? ""
     }
 
+    static func isoWeekday(for day: String) -> Int? {
+        guard let date = date(day) else { return nil }
+        let weekday = calendar.component(.weekday, from: date)
+        return weekday == 1 ? 7 : weekday - 1
+    }
+
+    static func isoWeekdayLabel(_ iso: Int) -> String {
+        switch iso {
+        case 1: "周一"
+        case 2: "周二"
+        case 3: "周三"
+        case 4: "周四"
+        case 5: "周五"
+        case 6: "周六"
+        case 7: "周日"
+        default: "未知"
+        }
+    }
+
     static func shortDate(_ day: String) -> String {
         String(day.dropFirst(5)).replacingOccurrences(of: "-", with: "/")
     }
@@ -245,10 +264,14 @@ struct CourseMeeting: Identifiable, Equatable, Sendable {
     let teacher: String?
     let weeks: String
     var importedTime: BellTime? = nil
+    var customCourseID: String? = nil
+    var customNote: String? = nil
+
+    var isCustom: Bool { customCourseID != nil }
 
     func visiblePeriods(isImported: Bool) -> ClosedRange<Int>? {
         guard firstPeriod <= lastPeriod else { return nil }
-        if !isImported && (!WeekLayout.periods.contains(firstPeriod) || !WeekLayout.periods.contains(lastPeriod)) {
+        if !isImported && !isCustom && (!WeekLayout.periods.contains(firstPeriod) || !WeekLayout.periods.contains(lastPeriod)) {
             return nil
         }
         let first = max(firstPeriod, WeekLayout.periods.lowerBound)

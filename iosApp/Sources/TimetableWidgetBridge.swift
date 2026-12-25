@@ -9,6 +9,7 @@ final class TimetableWidgetBridge {
         let timetableSession: SchoolSession
         let timetableCacheRevision: Int
         let importedRevision: Int
+        let customCoursesRevision: Int
         let plannerRevision: Int
         let showImported: Bool
         let palette: AppearancePalette
@@ -40,7 +41,8 @@ final class TimetableWidgetBridge {
         showImported: Bool,
         palette: AppearancePalette,
         now: Date = .now,
-        force: Bool = false
+        force: Bool = false,
+        customCourses: CustomTimetableCourseStore? = nil
     ) async -> WidgetSnapshotWriteResult {
         guard planner.hasSavedAgenda, !clearingAccount, !showImported || imported.hasRestored else { return .deferred }
         // Skip transient startup states before restore() settles cache index.
@@ -72,6 +74,7 @@ final class TimetableWidgetBridge {
             timetableSession: timetable.session,
             timetableCacheRevision: timetable.cacheRevision,
             importedRevision: imported.revision,
+            customCoursesRevision: customCourses?.revision ?? 0,
             plannerRevision: planner.itemsRevision,
             showImported: showImported,
             palette: palette
@@ -84,9 +87,19 @@ final class TimetableWidgetBridge {
             planner: planner,
             showImported: showImported,
             palette: palette,
-            now: now
+            now: now,
+            customCourses: customCourses
         )
-        guard isCurrent(snapshot, account: account, timetable: timetable, imported: imported, planner: planner, showImported: showImported, palette: palette) else {
+        guard isCurrent(
+            snapshot,
+            account: account,
+            timetable: timetable,
+            imported: imported,
+            planner: planner,
+            showImported: showImported,
+            palette: palette,
+            customCourses: customCourses
+        ) else {
             return .deferred
         }
         return await publish(payload, force: force)
@@ -130,26 +143,53 @@ final class TimetableWidgetBridge {
         planner: LocalPlanner,
         showImported: Bool,
         palette: AppearancePalette,
-        now: Date = .now
+        now: Date = .now,
+        customCourses: CustomTimetableCourseStore? = nil
     ) async -> TimetableWidgetPayload {
         let generatedAt = Int64(now.timeIntervalSince1970 * 1000)
         let today = WidgetCampusClock.day(now)
         let windowDays = WidgetCampusClock.timetableWindow(containing: today)
         let source: TimetableWidgetSource = showImported ? .imported : .campus
         let agendaByDay = Self.agendaByDay(planner: planner, days: windowDays)
+        let mergedTerms = BuiltInTimetableTerms.mergeTerms(
+            official: (showImported ? imported.index?.terms : timetable.index.value?.terms) ?? []
+        )
+        let allCustom = customCourses?.courses ?? []
 
-        func payload(status: TimetableWidgetStatus, days: [TimetableWidgetDay]) -> TimetableWidgetPayload {
-            TimetableWidgetPayload(
+        func mergeCustom(into day: TimetableWidgetDay, allowOverride: Bool) -> TimetableWidgetDay {
+            let customForDay = projectCustomCoursesForDate(allCustom, day: day.day, terms: mergedTerms)
+            guard allowOverride, !customForDay.isEmpty else { return day }
+            let mappedCustom = customForDay.map { Self.mapCourse($0, time: timetable.time(for: $0)) }
+            let combined = (day.courses + mappedCustom).sorted {
+                ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id)
+            }
+            let weekNumber = day.weekNumber ?? BuiltInTimetableTerms.resolveTermWeek(on: day.day, in: mergedTerms)?.week
+            return TimetableWidgetDay(
+                day: day.day,
+                weekNumber: weekNumber,
+                state: .courses,
+                fetchedAtEpochMillis: day.fetchedAtEpochMillis,
+                courses: combined,
+                agenda: day.agenda
+            )
+        }
+
+        func payload(status: TimetableWidgetStatus, days: [TimetableWidgetDay], mergeCustomCourses: Bool = true) -> TimetableWidgetPayload {
+            let finalDays = days.map { rawDay in
+                var day = mergeCustom(into: rawDay, allowOverride: mergeCustomCourses)
+                day.agenda = agendaByDay[day.day] ?? []
+                return day
+            }
+            let effectiveStatus: TimetableWidgetStatus = (mergeCustomCourses && finalDays.contains { $0.state == .courses })
+                ? .ready
+                : status
+            return TimetableWidgetPayload(
                 schemaVersion: TimetableWidgetPayload.currentSchemaVersion,
                 source: source,
-                status: status,
+                status: effectiveStatus,
                 generatedAtEpochMillis: generatedAt,
                 paletteRawValue: palette.rawValue,
-                days: days.map { day in
-                    var day = day
-                    day.agenda = agendaByDay[day.day] ?? []
-                    return day
-                }
+                days: finalDays
             )
         }
 
@@ -181,7 +221,7 @@ final class TimetableWidgetBridge {
         }
 
         if account.isChanging || timetable.session == .clearing || timetable.session == .cleanupRequired {
-            return payload(status: .cleanupRequired, days: emptyDays())
+            return payload(status: .cleanupRequired, days: emptyDays(), mergeCustomCourses: false)
         }
 
         guard let schoolIndex = timetable.index.value else {
@@ -276,7 +316,8 @@ final class TimetableWidgetBridge {
         imported: ImportedTimetableStore,
         planner: LocalPlanner,
         showImported: Bool,
-        palette: AppearancePalette
+        palette: AppearancePalette,
+        customCourses: CustomTimetableCourseStore?
     ) -> Bool {
         !Task.isCancelled &&
             syncGeneration == snapshot.generation &&
@@ -285,6 +326,7 @@ final class TimetableWidgetBridge {
             timetable.session == snapshot.timetableSession &&
             timetable.cacheRevision == snapshot.timetableCacheRevision &&
             imported.revision == snapshot.importedRevision &&
+            (customCourses?.revision ?? 0) == snapshot.customCoursesRevision &&
             planner.itemsRevision == snapshot.plannerRevision &&
             showImported == snapshot.showImported &&
             palette == snapshot.palette &&

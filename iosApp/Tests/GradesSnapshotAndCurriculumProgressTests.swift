@@ -427,6 +427,236 @@ final class GradesSnapshotAndCurriculumProgressTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: targetURL.path))
     }
 
+    func testCurriculumProgressManualClassificationUpdatesCreditsAndDeduplicatesRetakes() {
+        let major = makeMajor(
+            majorName: "本研一体",
+            additiveModules: [
+                makeModule("本科阶段必修课程", minCredits: "137.5"),
+                makeModule("本科阶段选修课程", minCredits: "23"),
+            ]
+        )
+        let detail = CurriculumCatalog.Detail(majorId: "m", courseGroups: [])
+        let management = CurriculumGrade(name: "管理学基础", credits: Decimal(string: "2"), nature: "任选", outcome: .passed)
+        let managementKey = curriculumManualCourseKey(for: management)
+        XCTAssertEqual(managementKey, curriculumManualCourseKey(for: CurriculumGrade(name: "管理学 基础", credits: Decimal(string: "2"), outcome: .passed)))
+        XCTAssertEqual(
+            curriculumManualCourseKey(for: CurriculumGrade(name: "数学（1）", credits: Decimal(string: "4"), outcome: .passed)),
+            curriculumManualCourseKey(for: CurriculumGrade(name: "数学(1)", credits: Decimal(string: "4"), outcome: .passed))
+        )
+
+        let baseline = calculateCurriculumProgress(
+            major: major, detail: detail, catalog: nil, generalElectives: nil, directionCode: nil, grades: [management]
+        )
+        XCTAssertEqual(baseline.categories[0].key, "under_required")
+        XCTAssertEqual(baseline.categories[1].key, "under_elective")
+        XCTAssertEqual(baseline.categories[1].earned, .zero)
+        XCTAssertEqual(baseline.categories[1].remaining, Decimal(string: "23"))
+        XCTAssertEqual(baseline.review, [management])
+        XCTAssertTrue(baseline.manualAssignments.isEmpty)
+
+        // Assign to elective
+        let assigned = calculateCurriculumProgress(
+            major: major, detail: detail, catalog: nil, generalElectives: nil, directionCode: nil,
+            grades: [management],
+            manualCategories: [managementKey: "under_elective"]
+        )
+        XCTAssertEqual(assigned.categories[1].earned, Decimal(string: "2"))
+        XCTAssertEqual(assigned.categories[1].remaining, Decimal(string: "21"))
+        XCTAssertTrue(assigned.review.isEmpty)
+        XCTAssertEqual(assigned.manualAssignments, [
+            CurriculumManualAssignment(
+                courseKey: managementKey,
+                name: "管理学基础",
+                credits: Decimal(string: "2")!,
+                categoryKey: "under_elective",
+                categoryName: "本科阶段选修课程"
+            )
+        ])
+
+        // Reassign to required
+        let reassigned = calculateCurriculumProgress(
+            major: major, detail: detail, catalog: nil, generalElectives: nil, directionCode: nil,
+            grades: [management],
+            manualCategories: [managementKey: "under_required"]
+        )
+        XCTAssertEqual(reassigned.categories[0].earned, Decimal(string: "2"))
+        XCTAssertEqual(reassigned.categories[0].remaining, Decimal(string: "135.5"))
+        XCTAssertEqual(reassigned.categories[1].earned, .zero)
+        XCTAssertEqual(reassigned.categories[1].remaining, Decimal(string: "23"))
+        XCTAssertEqual(reassigned.manualAssignments.first?.categoryKey, "under_required")
+
+        // Retake deduplication for .review rows
+        let retake1 = CurriculumGrade(id: "r1", name: "高等数学", credits: Decimal(string: "5"), outcome: .review)
+        let retake2 = CurriculumGrade(id: "r2", name: "高等数学", credits: Decimal(string: "5"), outcome: .review)
+        let retakeKey = curriculumManualCourseKey(for: retake1)
+        let withRetakes = calculateCurriculumProgress(
+            major: major, detail: detail, catalog: nil, generalElectives: nil, directionCode: nil,
+            grades: [retake1, retake2],
+            manualCategories: [retakeKey: "under_required"]
+        )
+        XCTAssertEqual(withRetakes.categories[0].earned, Decimal(string: "5"))
+        XCTAssertTrue(withRetakes.review.isEmpty)
+        XCTAssertEqual(withRetakes.manualAssignments.count, 1)
+        XCTAssertEqual(withRetakes.manualAssignments.first?.credits, Decimal(string: "5"))
+
+        // Zero / nil credits stay in review even with manual entry
+        let zeroCredit = CurriculumGrade(id: "z", name: "零学分课", credits: .zero, outcome: .passed)
+        let nilCredit = CurriculumGrade(id: "n", name: "无学分课", credits: nil, outcome: .review)
+        let invalidResult = calculateCurriculumProgress(
+            major: major, detail: detail, catalog: nil, generalElectives: nil, directionCode: nil,
+            grades: [zeroCredit, nilCredit],
+            manualCategories: [
+                curriculumManualCourseKey(for: zeroCredit): "under_elective",
+                curriculumManualCourseKey(for: nilCredit): "under_elective",
+            ]
+        )
+        XCTAssertEqual(invalidResult.review, [zeroCredit, nilCredit])
+        XCTAssertTrue(invalidResult.manualAssignments.isEmpty)
+
+        // Invalid/stale category key falls back to review
+        let stale = calculateCurriculumProgress(
+            major: major, detail: detail, catalog: nil, generalElectives: nil, directionCode: nil,
+            grades: [management],
+            manualCategories: [managementKey: "nonexistent_module"]
+        )
+        XCTAssertEqual(stale.review, [management])
+        XCTAssertTrue(stale.manualAssignments.isEmpty)
+    }
+
+    func testCurriculumTargetStorePersistsManualCategoriesAcrossReloadAndAccountCleanup() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("target-manual-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let targetURL = dir.appendingPathComponent("target-v1.json")
+
+        let vault = TestGradesAccountVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u1", password: "p1"), version: "ver-1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+
+        // Backward compatibility: legacy JSON without manualCategories decodes as [:]
+        let legacyJSON = #"{"cohort":"2024","collegeId":"cce","majorId":"m1","directionCode":null,"accountVersion":"ver-1"}"#
+        try Data(legacyJSON.utf8).write(to: targetURL)
+        let legacyStore = CurriculumTargetStore(fileURL: targetURL)
+        legacyStore.restore(account: account)
+        XCTAssertEqual(legacyStore.target?.manualCategories, [:])
+
+        // Save manual category and reload from disk
+        try legacyStore.setManualCategory("under_elective", for: "n:管理学基础")
+        let reloaded = CurriculumTargetStore(fileURL: targetURL)
+        reloaded.restore(account: account)
+        XCTAssertEqual(reloaded.target?.manualCategories, ["n:管理学基础": "under_elective"])
+
+        // Re-saving same major with a new direction preserves manualCategories
+        try reloaded.save(cohort: "2024", collegeId: "cce", majorId: "m1", directionCode: "dir-A", account: account)
+        XCTAssertEqual(reloaded.target?.directionCode, "dir-A")
+        XCTAssertEqual(reloaded.target?.manualCategories, ["n:管理学基础": "under_elective"])
+
+        // Updating and clearing single key + clearManualCategories persist
+        try reloaded.setManualCategory("under_required", for: "n:管理学基础")
+        try reloaded.setManualCategory("under_elective", for: "n:另一门课")
+        let afterUpdate = CurriculumTargetStore(fileURL: targetURL)
+        afterUpdate.restore(account: account)
+        XCTAssertEqual(afterUpdate.target?.manualCategories, ["n:管理学基础": "under_required", "n:另一门课": "under_elective"])
+
+        try afterUpdate.setManualCategory(nil, for: "n:管理学基础")
+        XCTAssertEqual(afterUpdate.target?.manualCategories, ["n:另一门课": "under_elective"])
+
+        try afterUpdate.clearManualCategories()
+        let afterClear = CurriculumTargetStore(fileURL: targetURL)
+        afterClear.restore(account: account)
+        XCTAssertEqual(afterClear.target?.manualCategories, [:])
+
+        // Saving a different major clears manualCategories
+        try afterClear.setManualCategory("under_elective", for: "n:管理学基础")
+        try afterClear.save(cohort: "2024", collegeId: "cce", majorId: "m2", directionCode: nil, account: account)
+        XCTAssertEqual(afterClear.target?.manualCategories, [:])
+
+        // Read-only / failing storage path throws .storage, sets storageIssue, keeps in-memory state intact
+        let failingStore = CurriculumTargetStore(fileURL: targetURL)
+        failingStore.restore(account: account)
+        try failingStore.setManualCategory("under_elective", for: "n:管理学基础")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        XCTAssertThrowsError(try failingStore.setManualCategory("under_required", for: "n:另一门课")) { error in
+            guard case CurriculumTargetError.storage = error else {
+                return XCTFail("Expected CurriculumTargetError.storage, got \(error)")
+            }
+        }
+        XCTAssertEqual(failingStore.target?.manualCategories, ["n:管理学基础": "under_elective"])
+        XCTAssertNotNil(failingStore.storageIssue)
+
+        // Restore write permission for account cleanup
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u2", password: "p2"), version: "ver-2")
+        account.restore()
+        failingStore.restore(account: account)
+        XCTAssertNil(failingStore.target)
+
+        try failingStore.clearForAccountChange()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: targetURL.path))
+    }
+
+    func testBundledCombinedMajorManualClassificationEndToEnd() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bundled-manual-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let targetURL = dir.appendingPathComponent("target-v1.json")
+
+        let vault = TestGradesAccountVault()
+        vault.record = SchoolAccountRecord(credential: SchoolAccountCredential(username: "u1", password: "p1"), version: "ver-1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+
+        let catalog = try CurriculumCatalog.load()
+        let entry = try XCTUnwrap(catalog.search("化学化工类本研一体班", cohort: "2024").first { $0.major.majorName == "化学化工类本研一体班" })
+        let (detail, names) = try XCTUnwrap(catalog.detail(for: entry.major))
+        let electives = try? catalog.electives(for: entry.cohort)
+
+        let targetStore = CurriculumTargetStore(fileURL: targetURL)
+        try targetStore.save(cohort: entry.cohort, collegeId: entry.college.id, majorId: entry.major.majorId, directionCode: nil, account: account)
+
+        let t1 = GradesTerm(year: "2024-2025", term: "1")
+        let report = GradesReport(
+            index: GradesIndex(terms: [t1], currentTerm: t1),
+            terms: [
+                GradesTermResult(
+                    term: t1,
+                    state: .loaded,
+                    rows: [
+                        GradesCourse(term: t1, ordinal: 0, name: "管理学基础", scoreText: "88", creditsText: "2", nature: "任选", examType: nil, band: .score8089, pendingReason: nil),
+                    ],
+                    error: nil,
+                    fetchedAtEpochMillis: KotlinLong(longLong: 1000)
+                ),
+            ]
+        )
+        let extracted = curriculumGrades(from: report)
+        let before = calculateCurriculumProgress(
+            major: entry.major, detail: detail, catalog: names, generalElectives: electives, directionCode: nil,
+            grades: extracted.courses, manualCategories: targetStore.target?.manualCategories ?? [:]
+        )
+        XCTAssertEqual(before.review.map(\.name), ["管理学基础"])
+        let electiveBefore = try XCTUnwrap(before.categories.first { $0.key == "under_elective" })
+
+        let courseKey = curriculumManualCourseKey(for: try XCTUnwrap(before.review.first))
+        try targetStore.setManualCategory("under_elective", for: courseKey)
+
+        let reloaded = CurriculumTargetStore(fileURL: targetURL)
+        reloaded.restore(account: account)
+        let after = calculateCurriculumProgress(
+            major: entry.major, detail: detail, catalog: names, generalElectives: electives, directionCode: nil,
+            grades: extracted.courses, manualCategories: reloaded.target?.manualCategories ?? [:]
+        )
+        XCTAssertTrue(after.review.isEmpty)
+        let electiveAfter = try XCTUnwrap(after.categories.first { $0.key == "under_elective" })
+        XCTAssertEqual(electiveAfter.earned, electiveBefore.earned + Decimal(string: "2")!)
+        if let beforeRem = electiveBefore.remaining, let afterRem = electiveAfter.remaining {
+            XCTAssertEqual(afterRem, beforeRem - Decimal(string: "2")!)
+        }
+        XCTAssertEqual(after.manualAssignments.map(\.name), ["管理学基础"])
+        XCTAssertEqual(after.manualAssignments.first?.categoryKey, "under_elective")
+    }
+
     private func makeModule(_ name: String, minCredits: String? = nil) -> CurriculumCatalog.CreditModule {
         CurriculumCatalog.CreditModule(name: name, minCredits: minCredits, recommendedCredits: nil, note: nil)
     }

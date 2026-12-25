@@ -6,6 +6,10 @@ struct AboutSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.toastCenter) private var toastCenter
 
+    var onOpenUserGuide: () -> Void = {}
+    var onOpenWhatsNew: () -> Void = {}
+    var onOpenOnboarding: () -> Void = {}
+
     @State private var previewReport: DiagnosticPreviewItem?
     @State private var exportedFile: DiagnosticExportItem?
     @State private var diagnosticBusy = false
@@ -71,8 +75,16 @@ struct AboutSettingsView: View {
 
     private var usageGuideCard: some View {
         PocketCard {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
+                VStack(spacing: 10) {
+                    guideNavRow("使用说明书", subtitle: "离线可搜索操作说明与功能直达", icon: "book.pages", color: appearance.resolvedAccentColor, action: onOpenUserGuide)
+                    Divider()
+                    guideNavRow("本版更新亮点", subtitle: "查看 v\(GuideEdition.currentRelease.versionLabel) 主要变化", icon: "sparkles", color: .indigo, action: onOpenWhatsNew)
+                    Divider()
+                    guideNavRow("重新查看新手引导", subtitle: "重温常用校区与外观风格设置", icon: "graduationcap.fill", color: .teal, action: onOpenOnboarding)
+                }
+                Divider()
                 bullet(EditionViews.online ? "学校账号：在设置保存学号与密码；首次或改密、换号后请重新同步课表。" : "学校账号可在设置中管理，用于读取已有的本机账号快照。公开版已抽离 CAS 校园认证。")
                 bullet("在课表页导入 V3 文件或粘贴文本，选学期和周次后可查看课程详情。已有校园课表缓存也可离线查看。")
                 bullet("桌面与锁屏小组件可从系统组件库添加。打开「设置 → 桌面与锁屏小组件」可查看添加步骤和快照状态。")
@@ -83,9 +95,25 @@ struct AboutSettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                bullet(EditionViews.online ? "校园卡余额、宿舍电量、空闲教室与图书馆预约可按需同步。" : "校园接口、校园地图和卓越楼平面图入口显示闭源说明。")
+                bullet(EditionViews.online ? "校园卡余额、宿舍电量、空闲教室与图书馆预约可按需同步。" : "校园接口、校园地图和古镇口教学楼平面图入口显示闭源说明。")
             }
         }
+    }
+
+    private func guideNavRow(_ title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                PocketIconBadge(icon: icon, tint: color, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var capabilitiesCard: some View {
@@ -219,7 +247,7 @@ struct AboutSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("数据来源与使用边界", icon: "exclamationmark.triangle", color: .orange)
                 bullet(EditionViews.online ? "校方服务受网络与认证策略影响，请以校方页面为准。" : "自 2026 年 12 月 8 日起，校内网络接口与 CAS 认证已按安全要求闭源抽离。公开版保留接口骨架。")
-                bullet(EditionViews.online ? "校园地图与楼层图仅供参考，请留意现场标识。" : "校园地图和卓越楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
+                bullet(EditionViews.online ? "校园地图与楼层图仅供参考，请留意现场标识。" : "校园地图和古镇口教学楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
                 bullet("培养方案进度仅根据随包公开培养方案 JSON 与本机成绩快照本地估算，不作为官方毕业资格审核依据。")
             }
         }
@@ -251,7 +279,7 @@ struct AboutSettingsView: View {
                 Text("Copyright © UPCPocket 开发团队")
                     .font(.subheadline.weight(.medium))
                 bullet("分发衍生作品时须保留版权与署名及原项目链接，并按 AGPL-3.0 提供完整对应源码。修改版支持远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。")
-                bullet("部分校内接口、CAS 认证、校园地图与卓越楼平面图数据已按安全要求闭源抽离。")
+                bullet("部分校内接口、CAS 认证、校园地图与古镇口教学楼平面图数据已按安全要求闭源抽离。")
                 Text("公开源码和 UPCPocketCore 0.4.1 采用 AGPL-3.0-only 许可。随包保留 Core 的上游 MIT 署名与许可。感谢 ZZUPocket、UPC Pocket Android 及参与试用、反馈和调试的同学。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

@@ -11,6 +11,7 @@ final class HomeAgendaCache {
         let todayWeek: UUID?
         let importedRevision: Int?
         let itemsRevision: Int
+        let customRevision: Int
     }
 
     fileprivate var previousToday: String?
@@ -62,6 +63,7 @@ struct HomeView: View {
     var openHomeSettings: () -> Void = {}
     var openLocationOnMap: ((String) -> Void)? = nil
     var onReorderModeChange: (Bool) -> Void = { _ in }
+    var customCourses: CustomTimetableCourseStore = .inMemory()
 
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
@@ -152,7 +154,12 @@ struct HomeView: View {
                         courseDetail = nil
                         handler(location)
                     }
-                }
+                },
+                onManageCustomInTimetable: course.isCustom ? {
+                    let targetDay = course.day
+                    courseDetail = nil
+                    openTimetable(targetDay)
+                } : nil
             )
         }
         .onChange(of: timetable.session) { _, session in
@@ -495,19 +502,29 @@ struct HomeView: View {
     private func today(day: String, realToday: String) -> some View {
         let week = useImported ? imported.week(on: day) : (!timetable.session.isChanging && timetable.session != .cleanupRequired && timetable.homeDay == day ? timetable.home.value : nil)
         let todayWeek = !timetable.session.isChanging && timetable.session != .cleanupRequired ? timetable.today.value : nil
+        let mergedTerms = BuiltInTimetableTerms.mergeTerms(
+            official: (useImported ? imported.index?.terms : timetable.index.value?.terms) ?? []
+        )
         let key = HomeAgendaCache.Key(
             day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
-            importedRevision: useImported ? imported.revision : nil, itemsRevision: planner.itemsRevision
+            importedRevision: useImported ? imported.revision : nil,
+            itemsRevision: planner.itemsRevision,
+            customRevision: customCourses.revision
         )
+        let customOnDay = projectCustomCoursesForDate(customCourses.courses, day: day, terms: mergedTerms)
         let agenda: HomeAgendaPresentation
         if let cached = agendaCache.entry, cached.key == key {
             agenda = cached.presentation
         } else {
-            let courses = week?.courses(on: day) ?? []
+            let baseCourses = week?.courses(on: day) ?? []
+            let courses = (baseCourses + customOnDay).sorted {
+                ($0.firstPeriod, $0.lastPeriod, $0.id) < ($1.firstPeriod, $1.lastPeriod, $1.id)
+            }
             let days = HomeDateWindow.days(containing: realToday)
             let marked = Set(days.filter { date in
                 let dateWeek = useImported ? imported.week(on: date) : (week?.days.contains(date) == true ? week : todayWeek)
-                return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true)
+                let dateCustom = projectCustomCoursesForDate(customCourses.courses, day: date, terms: mergedTerms)
+                return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true) || !dateCustom.isEmpty
             })
             let timedCourses = courses.compactMap { course -> (String, Int)? in
                 guard let time = timetable.time(for: course), let start = time.startMinute else { return nil }
@@ -550,6 +567,9 @@ struct HomeView: View {
                     if let week {
                         Label("\(week.isImported ? "手动导入" : "课表缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))", systemImage: "internaldrive")
                             .font(.caption).foregroundStyle(.secondary)
+                    } else if !customOnDay.isEmpty {
+                        Label("仅显示本机自建课程", systemImage: "internaldrive")
+                            .font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(useImported ? "手动导入" : "课表缓存").font(.caption).foregroundStyle(.secondary)
                     }
@@ -569,11 +589,11 @@ struct HomeView: View {
                 }
                 if useImported && !imported.hasRestored {
                     PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
-                } else if useImported && !imported.hasImportedTimetable {
+                } else if useImported && !imported.hasImportedTimetable && customOnDay.isEmpty {
                     StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请前往课表重新导入或切换来源。", icon: "calendar", style: .embedded, actionLabel: "去课表") { openTimetable(day) }
-                } else if useImported && week == nil {
+                } else if useImported && week == nil && customOnDay.isEmpty {
                     StatePanel(title: imported.loadIssue == nil ? "这一天不在已导入的学期内" : "导入课表读取失败", detail: imported.loadIssue ?? "手动导入", icon: "calendar", style: .embedded, actionLabel: "查看课表") { openTimetable(day) }
-                } else if !useImported && week == nil {
+                } else if !useImported && week == nil && customOnDay.isEmpty {
                     homeStatus(day: day)
                 }
                 if !planner.hasRestored {

@@ -10,6 +10,7 @@ struct UPCPocketApp: App {
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner(focusNotifications: .live, backgroundFileStorage: true)
     @State private var imported: ImportedTimetableStore
+    @State private var customCourses = CustomTimetableCourseStore()
     @State private var power: PowerModel
     @State private var cardBalance: CardBalanceModel
     @State private var featureStore: CampusFeatureStore
@@ -77,6 +78,7 @@ struct UPCPocketApp: App {
                 cardBalance: cardBalance,
                 featureStore: featureStore,
                 imported: imported,
+                customCourses: customCourses,
                 widgetBridge: widgetBridge,
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
@@ -93,7 +95,7 @@ struct UPCPocketApp: App {
     }
 }
 
-enum CampusDestination: String, CaseIterable, Identifiable {
+enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
     case home, timetable, services, focus
 
     var id: Self { self }
@@ -135,11 +137,16 @@ enum CampusDestination: String, CaseIterable, Identifiable {
 }
 
 enum CampusPage: Hashable {
-    case settings, homeSettings, schoolAccount, classrooms, directory, floorPlan, curriculum, academicCalendar
+    case settings, homeSettings, appearance, widgets, about, userGuide, schoolAccount, classrooms, directory, floorPlan, curriculum, academicCalendar
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
     case cardBalance
+}
+
+private enum ActiveGuidePresentation: String, Identifiable {
+    case onboarding, onboardingReplay, whatsNew
+    var id: String { rawValue }
 }
 
 enum WidgetTodoModal: Identifiable {
@@ -170,6 +177,7 @@ struct CampusRootView: View {
     let cardBalance: CardBalanceModel
     let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
+    let customCourses: CustomTimetableCourseStore
     let widgetBridge: TimetableWidgetBridge
     let cardWidgetBridge: CardBalanceWidgetBridge
     let powerWidgetBridge: PowerWidgetBridge
@@ -185,7 +193,44 @@ struct CampusRootView: View {
     @State private var clock = CampusDisplayClock()
     @State private var browser = OfficialBrowserPresenter()
     @State private var linkState = CampusLinkCoordinator()
+    @State private var guideStore = GuidePreferencesStore()
+    @State private var activeGuide: ActiveGuidePresentation?
+    @State private var autoGuideEvaluated = false
     @AppStorage("timetable.showImported") private var showImported = false
+
+    private var hasPendingDeepLink: Bool {
+        if case .none = linkState.pendingLink { return false }
+        return true
+    }
+
+    private var autoGuideEvaluationKey: String {
+        "\(schoolAccount.status)|\(tabs.selection.rawValue)|\(router.atRoot)|\(widgetTodoModal.modal != nil)|\(timetable.login != nil)|\(hasPendingDeepLink)|\(activeGuide != nil)|\(autoGuideEvaluated)"
+    }
+
+    private var onboardingBinding: Binding<ActiveGuidePresentation?> {
+        Binding(
+            get: {
+                guard let activeGuide, activeGuide == .onboarding || activeGuide == .onboardingReplay else { return nil }
+                return activeGuide
+            },
+            set: { next in
+                if next == nil, activeGuide == .onboarding || activeGuide == .onboardingReplay {
+                    dismissActiveGuide(markSeen: activeGuide == .onboarding)
+                }
+            }
+        )
+    }
+
+    private var whatsNewBinding: Binding<Bool> {
+        Binding(
+            get: { activeGuide == .whatsNew },
+            set: { isPresented in
+                if !isPresented && activeGuide == .whatsNew {
+                    dismissActiveGuide(markSeen: true)
+                }
+            }
+        )
+    }
 
     private var powerWidgetCampus: CampusChoice {
         EditionViews.online ? featureStore.preferences.preferredCampus : .tangdaowan
@@ -204,6 +249,7 @@ struct CampusRootView: View {
                 cardBalance: cardBalance,
                 featureStore: featureStore,
                 imported: imported,
+                customCourses: customCourses,
                 clock: clock,
                 homeAgendaCache: homeAgendaCache,
                 servicesFilter: servicesFilter,
@@ -212,7 +258,12 @@ struct CampusRootView: View {
                 showTimetable: showTimetable(on:),
                 openService: openService,
                 openOfficial: { browser.open($0) },
-                syncWidgetSnapshots: syncWidgetSnapshots
+                syncWidgetSnapshots: syncWidgetSnapshots,
+                onOpenUserGuide: { router.push(.userGuide) },
+                onOpenWhatsNew: { activeGuide = .whatsNew },
+                onOpenOnboarding: { activeGuide = .onboardingReplay },
+                canHandleGuideTarget: canHandleGuideTarget,
+                handleGuideTarget: { target in handleGuideTarget(target, dismissGuideFirst: false) }
             )
             CampusDockOverlay(tabs: tabs, router: router, chrome: chrome, select: select)
         }
@@ -230,6 +281,7 @@ struct CampusRootView: View {
                 cardBalance: cardBalance,
                 featureStore: featureStore,
                 imported: imported,
+                customCourses: customCourses,
                 widgetBridge: widgetBridge,
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
@@ -258,6 +310,154 @@ struct CampusRootView: View {
         ))
         .modifier(WidgetTodoModalPresenter(planner: planner, modalState: widgetTodoModal))
         .modifier(RootLoginPresenter(timetable: timetable))
+        .task(id: autoGuideEvaluationKey) {
+            evaluateAutoGuide()
+        }
+        .fullScreenCover(item: onboardingBinding) { presentation in
+            OnboardingOverlay(
+                preferredCampus: featureStore.preferences.preferredCampus,
+                surface: appearance.surface,
+                mode: appearance.mode,
+                onPreferredCampusChange: featureStore.setPreferredCampus,
+                onSurfaceChange: { appearance.surface = $0 },
+                onModeChange: { appearance.mode = $0 },
+                onComplete: { openAccount in
+                    dismissActiveGuide(markSeen: presentation == .onboarding)
+                    if openAccount {
+                        router.push(.schoolAccount)
+                    }
+                },
+                onOpenUserGuide: {
+                    dismissActiveGuide(markSeen: presentation == .onboarding)
+                    router.push(.userGuide)
+                },
+                isReplay: presentation == .onboardingReplay
+            )
+            .environment(\.appearance, appearance)
+            .preferredColorScheme(appearance.mode.colorScheme)
+        }
+        .sheet(isPresented: whatsNewBinding) {
+            WhatsNewSheet(
+                release: GuideEdition.currentRelease,
+                canNavigate: canHandleGuideTarget,
+                onAction: { target in handleGuideTarget(target, dismissGuideFirst: true) },
+                onOpenUserGuide: {
+                    dismissActiveGuide(markSeen: true)
+                    router.push(.userGuide)
+                },
+                onDismiss: { dismissActiveGuide(markSeen: true) }
+            )
+            .environment(\.appearance, appearance)
+            .preferredColorScheme(appearance.mode.colorScheme)
+        }
+    }
+
+    private func evaluateAutoGuide() {
+        guard !autoGuideEvaluated, schoolAccount.status != .loading else { return }
+        let release = GuideEdition.currentRelease
+        let prompt = GuidePolicy.resolveAutoPrompt(
+            stored: guideStore.storedState,
+            accountHasSavedCredentials: schoolAccount.hasSavedAccount,
+            currentReleaseId: release.releaseId,
+            hasWhatsNewItems: !release.highlights.isEmpty,
+            homePageSettled: tabs.selection == .home && router.atRoot,
+            pendingDeepLink: hasPendingDeepLink,
+            blockingOverlayVisible: widgetTodoModal.modal != nil || timetable.login != nil || activeGuide != nil,
+            alreadyEvaluatedThisSession: autoGuideEvaluated,
+            suppressedByEnvironment: GuidePreferencesStore.isAutoPromptSuppressedByEnvironment
+        )
+        switch prompt {
+        case .onboarding:
+            autoGuideEvaluated = true
+            activeGuide = .onboarding
+        case .whatsNew:
+            autoGuideEvaluated = true
+            activeGuide = .whatsNew
+        case .none:
+            if tabs.selection == .home && router.atRoot
+                && !GuidePreferencesStore.isAutoPromptSuppressedByEnvironment
+                && GuidePolicy.shouldSilentlySyncGuideState(
+                    stored: guideStore.storedState,
+                    accountHasSavedCredentials: schoolAccount.hasSavedAccount,
+                    currentReleaseId: release.releaseId,
+                    hasWhatsNewItems: !release.highlights.isEmpty
+                )
+            {
+                autoGuideEvaluated = true
+                guideStore.markReleaseSeen(releaseId: release.releaseId)
+            }
+        }
+    }
+
+    private func dismissActiveGuide(markSeen: Bool) {
+        let current = activeGuide
+        activeGuide = nil
+        guard markSeen else { return }
+        let releaseId = GuideEdition.currentRelease.releaseId
+        switch current {
+        case .onboarding:
+            guideStore.completeOnboarding(releaseId: releaseId)
+        case .whatsNew:
+            guideStore.markReleaseSeen(releaseId: releaseId)
+        case .onboardingReplay, nil:
+            break
+        }
+    }
+
+    private func canHandleGuideTarget(_ target: GuideTarget) -> Bool {
+        true
+    }
+
+    private func handleGuideTarget(_ target: GuideTarget, dismissGuideFirst: Bool) {
+        if dismissGuideFirst && activeGuide != nil {
+            dismissActiveGuide(markSeen: true)
+        }
+        switch target {
+        case .tab(let destination):
+            select(destination)
+        case .settings:
+            router.push(.settings)
+        case .homeSettings:
+            router.push(.homeSettings)
+        case .appearance:
+            router.push(.appearance)
+        case .widgets:
+            router.push(.widgets)
+        case .about:
+            router.push(.about)
+        case .userGuide:
+            router.push(.userGuide)
+        case .schoolAccount:
+            router.push(.schoolAccount)
+        case .curriculum:
+            router.push(.curriculum)
+        case .academicCalendar:
+            router.push(.academicCalendar)
+        case .floorPlan:
+            router.push(.floorPlan)
+        case .campusMap:
+            router.push(.campusMap(nil))
+        case .classrooms:
+            router.push(.classrooms)
+        case .library:
+            router.push(.library)
+        case .directory:
+            router.push(.directory)
+        case .grades:
+            router.push(.grades)
+        case .eStation:
+            router.push(.eStation)
+        case .jwxtExams:
+            router.push(.jwxtExams)
+        case .shiguang:
+            router.push(.shiguang)
+        case .cardBalance:
+            router.push(.cardBalance)
+        case .powerTangdaowan:
+            router.push(.power(.tangdaowan))
+        case .learningPlatforms:
+            router.push(.learningPlatforms)
+        }
     }
 
     private func select(_ item: CampusDestination) {
@@ -289,7 +489,8 @@ struct CampusRootView: View {
             showImported: showImported,
             palette: appearance.palette,
             now: now,
-            force: force
+            force: force,
+            customCourses: customCourses
         )
     }
 
@@ -493,6 +694,7 @@ private struct CampusNavigationHost: View {
     let cardBalance: CardBalanceModel
     let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
+    let customCourses: CustomTimetableCourseStore
     let clock: CampusDisplayClock
     let homeAgendaCache: HomeAgendaCache
     let servicesFilter: ServicesFilterState
@@ -502,6 +704,11 @@ private struct CampusNavigationHost: View {
     let openService: (CampusService) -> Void
     let openOfficial: (URL) -> Void
     let syncWidgetSnapshots: () async -> [WidgetSnapshotSource: WidgetSnapshotWriteResult]
+    let onOpenUserGuide: () -> Void
+    let onOpenWhatsNew: () -> Void
+    let onOpenOnboarding: () -> Void
+    let canHandleGuideTarget: (GuideTarget) -> Bool
+    let handleGuideTarget: (GuideTarget) -> Void
 
     var body: some View {
         NavigationStack(path: $router.path) {
@@ -541,7 +748,8 @@ private struct CampusNavigationHost: View {
                 openOfficial: openOfficial,
                 openHomeSettings: { router.push(.homeSettings) },
                 openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
-                onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") }
+                onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") },
+                customCourses: customCourses
             )
         case .timetable:
             TimetableView(
@@ -551,7 +759,8 @@ private struct CampusNavigationHost: View {
                 imported: imported,
                 openAccount: { router.push(.schoolAccount) },
                 focusState: timetableFocus,
-                openLocationOnMap: { router.push(.campusMap(.timetableText($0))) }
+                openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                customCourses: customCourses
             )
         case .services:
             ServicesView(
@@ -574,10 +783,31 @@ private struct CampusNavigationHost: View {
                 preferences: featureStore.preferences,
                 setPreferredCampus: featureStore.setPreferredCampus,
                 openAccount: { router.push(.schoolAccount) },
-                syncWidgetSnapshots: syncWidgetSnapshots
+                syncWidgetSnapshots: syncWidgetSnapshots,
+                onOpenUserGuide: onOpenUserGuide,
+                onOpenWhatsNew: onOpenWhatsNew,
+                onOpenOnboarding: onOpenOnboarding
             )
         case .homeSettings:
             HomeSettingsView()
+        case .appearance:
+            AppearanceSettingsView()
+        case .widgets:
+            WidgetSettingsView(syncSnapshots: syncWidgetSnapshots)
+        case .about:
+            AboutSettingsView(
+                onOpenUserGuide: onOpenUserGuide,
+                onOpenWhatsNew: onOpenWhatsNew,
+                onOpenOnboarding: onOpenOnboarding
+            )
+        case .userGuide:
+            UserGuideScreen(
+                categories: GuideEdition.manualCategories,
+                canNavigate: canHandleGuideTarget,
+                onAction: handleGuideTarget,
+                onOpenWhatsNew: onOpenWhatsNew,
+                onOpenOnboarding: onOpenOnboarding
+            )
         case .schoolAccount:
             SchoolAccountView(timetable: timetable)
         case .grades:
@@ -736,6 +966,7 @@ private struct RootBackgroundCoordinator: View {
     let cardBalance: CardBalanceModel
     let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
+    let customCourses: CustomTimetableCourseStore
     let widgetBridge: TimetableWidgetBridge
     let cardWidgetBridge: CardBalanceWidgetBridge
     let powerWidgetBridge: PowerWidgetBridge
@@ -752,7 +983,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var widgetSyncTrigger: String {
-        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.hasRestored)|\(imported.revision)|\(planner.savedItemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.hasRestored)|\(imported.revision)|\(customCourses.hasRestored)|\(customCourses.revision)|\(planner.savedItemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
     private var cardWidgetSyncTrigger: String {
@@ -803,6 +1034,7 @@ private struct RootBackgroundCoordinator: View {
                 await appearance.restoreCustomBackgrounds()
             }
             .task { await imported.restoreAsync(initialWeek: initialImportedWeek) }
+            .task { await customCourses.restoreAsync() }
             .task(id: firstFramePresented, priority: .utility) {
                 guard firstFramePresented else { return }
                 restoreAccountDetails()
