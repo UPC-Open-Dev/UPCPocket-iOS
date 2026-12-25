@@ -117,6 +117,25 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertTrue(LibraryBranch.allCases.allSatisfy { $0.reservationURL == nil })
     }
 
+    func testLostFoundEntryIsPinnableSearchableAndUsesNativeRoute() throws {
+        let suite = "ServiceDirectoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = ServiceDirectory(defaults: defaults)
+
+        XCTAssertFalse(directory.pinned.contains { $0.id == "lostfound" })
+        for query in ["失物招领", "寻物", "捡到"] {
+            let matches = directory.filtered(category: .life, query: query)
+            XCTAssertEqual(matches.map(\.id), ["lostfound"], "Query '\(query)' should match lostfound")
+        }
+        let item = try XCTUnwrap(directory.services.first { $0.id == "lostfound" })
+        XCTAssertTrue(item.canPin)
+        XCTAssertEqual(item.icon, "shippingbox")
+        guard case .lostFound = item.route else { return XCTFail("失物招领应使用原生路由") }
+        directory.togglePin(item)
+        XCTAssertTrue(ServiceDirectory(defaults: defaults).pinned.contains { $0.id == "lostfound" })
+    }
+
     func testServiceDirectoryAndLearningPlatformIconsAreUniqueAndValid() {
         let directory = ServiceDirectory()
         func duplicates(in items: [CampusService]) -> [String: [String]] {

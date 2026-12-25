@@ -37,12 +37,14 @@ final class CampusFeatureStore {
     private var _chaoxing: ChaoxingModel?
     private var _grades: GradesModel?
     private var _curriculumTarget: CurriculumTargetStore?
+    private var _lostFound: LostFoundModel?
 
     var hasLoadedClassrooms: Bool { _classrooms != nil }
     var hasLoadedLibrary: Bool { _library != nil }
     var hasLoadedChaoxing: Bool { _chaoxing != nil }
     var hasLoadedGrades: Bool { _grades != nil }
     var hasLoadedCurriculumTarget: Bool { _curriculumTarget != nil }
+    var hasLoadedLostFound: Bool { _lostFound != nil }
 
     init(
         preferences: CampusPreferenceStore? = nil,
@@ -99,6 +101,17 @@ final class CampusFeatureStore {
         let store = curriculumTargetStoreFactory()
         _curriculumTarget = store
         return store
+    }
+
+    func lostFound() -> LostFoundModel {
+        if let _lostFound { return _lostFound }
+        let model = LostFoundModel(
+            initialCampus: { [weak preferences] in
+                preferences.map { LostFoundCampus(campusChoice: $0.preferredCampus) }
+            }
+        )
+        _lostFound = model
+        return model
     }
 
     func restoreLoadedAccountDetails(account: SchoolAccountModel) {

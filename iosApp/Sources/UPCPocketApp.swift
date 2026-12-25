@@ -141,7 +141,7 @@ enum CampusPage: Hashable {
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
-    case cardBalance
+    case cardBalance, lostFound
 }
 
 private enum ActiveGuidePresentation: String, Identifiable {
@@ -453,6 +453,8 @@ struct CampusRootView: View {
             router.push(.shiguang)
         case .cardBalance:
             router.push(.cardBalance)
+        case .lostFound:
+            router.push(.lostFound)
         case .powerTangdaowan:
             router.push(.power(.tangdaowan))
         case .learningPlatforms:
@@ -675,6 +677,8 @@ struct CampusRootView: View {
             router.push(.shiguang)
         case .cardBalance:
             router.push(.cardBalance)
+        case .lostFound:
+            router.push(.lostFound)
         case .learningPlatforms:
             router.push(.learningPlatforms)
         case .web(let url):
@@ -849,6 +853,8 @@ private struct CampusNavigationHost: View {
             EditionViews.shiguang(open: openOfficial)
         case .cardBalance:
             EditionViews.card(model: cardBalance, openAccount: { router.push(.schoolAccount) }, open: openOfficial)
+        case .lostFound:
+            LostFoundView(model: featureStore.lostFound())
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }

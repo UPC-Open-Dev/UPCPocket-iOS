@@ -156,7 +156,7 @@ final class GuideFeatureTests: XCTestCase {
         XCTAssertTrue(GuideFilter.filterCategories(categories, selectedCategoryID: nil, query: "不存在的关键词").isEmpty)
     }
 
-    func testGuideEditionContentIsCompleteAndExcludesCampusAssistantAndLostFound() {
+    func testGuideEditionContentIsCompleteIncludesLostFoundAndExcludesCampusAssistant() {
         let release = GuideEdition.currentRelease
         XCTAssertFalse(release.releaseId.isEmpty)
         XCTAssertFalse(release.highlights.isEmpty)
@@ -197,12 +197,20 @@ final class GuideFeatureTests: XCTestCase {
             XCTAssertNotNil(UIImage(systemName: symbol), "Invalid SF Symbol: \(symbol)")
         }
 
-        let forbidden = ["小石子", "失物招领"]
+        let forbidden = ["小石子"]
         for word in forbidden {
             XCTAssertFalse(
                 allText.contains { $0.contains(word) },
                 "GuideEdition copy must not include excluded feature: \(word)"
             )
         }
+        XCTAssertTrue(
+            release.highlights.contains { $0.id == "lost_found" && $0.title.contains("失物招领") },
+            "GuideEdition release highlights should include 失物招领"
+        )
+        XCTAssertTrue(
+            GuideEdition.manualCategories.flatMap(\.entries).contains { $0.id == "lost_found" && $0.title == "失物招领" },
+            "GuideEdition manual should include 失物招领"
+        )
     }
 }
