@@ -221,38 +221,84 @@ struct TimetableGrid: View {
     }
 
     private func courseButton(_ block: TimetableGridBlock, width: CGFloat, compact: Bool) -> some View {
-        let course = block.courses[0]
-        let color = CoursePalette.color(for: course, palette: appearance.palette)
+        let totalWidth = max(0, width - (compact ? 2 : 6))
         let height = CGFloat(block.lastPeriod - block.firstPeriod + 1) * rowHeight - 4
+        let shape = PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested)
         return Button {
             showDetails(block)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(course.name)
-                    .font((compact ? Font.caption2 : .caption).weight(.semibold))
-                    .minimumScaleFactor(0.85)
-                    .foregroundStyle(.primary)
-                    .lineLimit(height >= rowHeight * 2 ? 3 : 2)
-                if block.courses.count > 1 {
-                    Text(compact ? "+\(block.courses.count - 1)" : "共 \(block.courses.count) 门")
-                        .font(.caption2)
-                        .foregroundStyle(.primary)
-                } else if let location = course.location, height >= rowHeight {
-                    Text(location).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+            if block.courses.count == 1, let course = block.courses.first {
+                courseTile(course, width: totalWidth, height: height, compact: compact, extraCount: 0)
+            } else {
+                HStack(spacing: 1.5) {
+                    let shown = Array(block.courses.prefix(2))
+                    let extra = max(0, block.courses.count - shown.count)
+                    let tileWidth = max(0, (totalWidth - 1.5 * CGFloat(max(0, shown.count - 1))) / CGFloat(max(1, shown.count)))
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, course in
+                        courseTile(
+                            course,
+                            width: tileWidth,
+                            height: height,
+                            compact: true,
+                            extraCount: index == shown.count - 1 ? extra : 0
+                        )
+                    }
                 }
+                .frame(width: totalWidth, height: height, alignment: .leading)
             }
-            .padding(.horizontal, compact ? 3 : 5)
-            .frame(width: max(0, width - (compact ? 2 : 6)), height: height, alignment: .leading)
-            .background(color.opacity(scheme == .dark ? 0.32 : 0.19), in: PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested))
-            .overlay(alignment: .leading) {
-                Capsule().fill(color).frame(width: 2).padding(.vertical, 5).allowsHitTesting(false)
-            }
-            .clipped()
-            .contentShape(PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested))
         }
         .buttonStyle(.plain)
+        .contentShape(shape)
         .accessibilityLabel(block.courses.count == 1
-            ? "\(course.name)，\(course.periods)" : "第 \(block.firstPeriod) 至 \(block.lastPeriod) 节，共 \(block.courses.count) 门课程")
+            ? "\(block.courses[0].name)\(block.courses[0].isCustom ? "，自建课程" : "")，\(block.courses[0].periods)"
+            : "第 \(block.firstPeriod) 至 \(block.lastPeriod) 节，共 \(block.courses.count) 门课程")
+    }
+
+    private func courseTile(
+        _ course: CourseMeeting,
+        width: CGFloat,
+        height: CGFloat,
+        compact: Bool,
+        extraCount: Int
+    ) -> some View {
+        let color = CoursePalette.color(for: course, palette: appearance.palette)
+        let shape = PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested)
+        return VStack(alignment: .leading, spacing: 2) {
+            if course.isCustom {
+                Text("自建")
+                    .font(.system(size: compact ? 8 : 9, weight: .semibold))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+            }
+            Text(course.name)
+                .font((compact ? Font.caption2 : .caption).weight(.semibold))
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(.primary)
+                .lineLimit(height >= rowHeight * 2 ? 3 : 2)
+            if extraCount > 0 {
+                Text("+\(extraCount)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.primary)
+            } else if let location = course.location, height >= rowHeight, !compact {
+                Text(location).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+        .padding(.horizontal, compact ? 2.5 : 5)
+        .frame(width: max(0, width), height: height, alignment: .leading)
+        .background(color.opacity(scheme == .dark ? 0.32 : 0.19), in: shape)
+        .overlay(alignment: .leading) {
+            Capsule().fill(color).frame(width: 2).padding(.vertical, 5).allowsHitTesting(false)
+        }
+        .overlay {
+            if course.isCustom {
+                shape.strokeBorder(
+                    color.opacity(0.65),
+                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                )
+                .allowsHitTesting(false)
+            }
+        }
+        .clipped()
     }
 
     private var separator: some View {
