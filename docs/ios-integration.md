@@ -54,7 +54,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 学校账号
 
-2026-12-08 起，校内网络接口、CAS 认证、校园地图和卓越楼平面图数据已按安全要求闭源抽离。公开仓库保留可编译的接口骨架和本机离线功能。
+2026-12-08 起，校内网络接口、CAS 认证、校园地图和古镇口教学楼平面图（原卓越楼平面图）数据已按安全要求闭源抽离。公开仓库保留可编译的接口骨架和本机离线功能。
 
 账号保存在禁止同步、仅设备解锁时可读的 Keychain 项；账号和密码写入前会校验格式。首次保存、改密、换号或删除前，宿主先持久化待清理标记，再清理课表会话及账号关联缓存。清理成功后才提交凭据变更；若中途被打断，重启或回到前台后继续阻止凭据读取与授权，直到自动恢复或账号页重试完成。导入课表和本机日程仍可使用。公开版登录入口报告接口闭源。 [学校账号使用](../iosApp/README.md#学校账号) · [账号状态](../iosApp/Sources/SchoolAccountModel.swift)
 
@@ -106,7 +106,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 校园地图
 
-地图数据、路线与定位实现、卓越楼平面图和房号检索均已抽离，两个原生入口显示闭源提示。`CampusMap.parse` 返回 `CLOSED_SOURCE`，`FloorPlanCatalog.load` 抛出 `PocketIssue.closedSource`。公开 App 不请求地图定位权限。
+地图数据、路线与定位实现、古镇口教学楼平面图（含 `ZhuoyueFloorA`/`B`/`Page5` 与 `WeishiFloorC2`）和房号检索均已抽离，两个原生入口显示闭源提示。`CampusMap.parse` 返回 `CLOSED_SOURCE`，`FloorPlanCatalog.load` 抛出 `PocketIssue.closedSource`。公开 App 不请求地图定位权限。
 
 ## 本机日程与专注
 
@@ -119,7 +119,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 已有校园课表快照位于 `Library/Application Support/UPCPocketKit`（启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`），并兼容只读读取与迁移/清理旧版 `Library/Caches/UPCPocketKit` 快照。`cachedWeekForDate()` 只读取缓存。导入课表使用单独的本机存储。JVM 运行基于临时目录和合成数据的回归。
 
-SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图偏好、导入课表、个人日程和专注记录：导入课表存放在 `Library/Application Support/ImportedTimetableV3/`，个人日程/待办与专注快照明文存储在 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`，两者均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`；`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [导入课表存储](../iosApp/Sources/ImportedTimetableStore.swift) · [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
+SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、引导状态（`GuidePreferencesStore` 的 `guide.onboardingCompleted` 与 `guide.lastSeenRelease`，独立于学校账号清理）、视图偏好、导入课表、本机自建课程、个人日程和专注记录：导入课表存放在 `Library/Application Support/ImportedTimetableV3/`，个人日程/待办与专注快照明文存储在 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`，两者均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`；`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [导入课表存储](../iosApp/Sources/ImportedTimetableStore.swift) · [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
 
 ## 桌面与锁屏小组件
 
@@ -133,4 +133,4 @@ SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、视图
 
 向目标为 `main` 的 PR 补加 `run-full-ci` 后，[独立的标签工作流](../.github/workflows/full-ci-label.yml) 会调用同一份 KMP CI 完整检查。其他新增标签只会跳过独立入口，不申请运行器。原有三项必填检查仍由 `KMP CI` 的打开、推送和重新打开事件提供。标签补跑使用独立名称与并发组，不替代必填检查。保留标签时，后续提交也会在常规 CI 中运行完整检查。
 
-Ubuntu 和 Windows CI 运行 common metadata 编译和 JVM 测试。macOS CI 按 `shared/` 与 Gradle 关键文件指纹缓存 Release `UPCPocketKit.xcframework`（`workflow_dispatch` 可勾选 `rebuild_xcframework` 强制重编），并在所有触发中校验架构切片、iOS 15.0 Swift 导入、公开版 XcodeGen 配置边界与 iPad 模拟器 Swift 单元测试。`main` 推送、手动 `workflow_dispatch` 以及带有 `run-full-ci` 标签的 PR 还会额外构建并校验无签名 Release IPA（`UPCPocket-unsigned`，同时检查主应用 `UPCPocket.app` 与嵌入式组件扩展 `UPCPocket.app/PlugIns/UPCPocketWidgets.appex` 的 `arm64` 切片、`Info.plist` 约束（包括 `NSExtensionPointIdentifier`、ATS 例外域名和 `upcpocket` URL Scheme）及无签名状态）和运行 Release `UPCPocketOfflineUI` 及启动耗时测量；普通 PR 默认跳过这两项重任务并通过 `concurrency` 取消同一 PR 的过期运行。用本人账号签名安装后，在校园网络中核验登录、验证码、Cookie 交接、单周同步及退出。 [iPad 试跑](../iosApp/README.md#windows-侧载到-ipad)
+Ubuntu 和 Windows CI 运行 common metadata 编译和 JVM 测试。macOS CI 按 `shared/` 与 Gradle 关键文件指纹缓存 Release `UPCPocketKit.xcframework`（`workflow_dispatch` 可勾选 `rebuild_xcframework` 强制重编），并在所有触发中校验架构切片、iOS 15.0 Swift 导入、公开版 XcodeGen 配置边界与 iPad 模拟器 Swift 单元测试。`main` 推送、手动 `workflow_dispatch` 以及带有 `run-full-ci` 标签的 PR 还会额外构建并校验无签名 Release IPA（`UPCPocket-unsigned`，同时检查主应用 `UPCPocket.app` 与嵌入式组件扩展 `UPCPocket.app/PlugIns/UPCPocketWidgets.appex` 的 `arm64` 切片、`Info.plist` 约束（包括 `NSExtensionPointIdentifier`、ATS 例外域名和 `upcpocket` URL Scheme）及无签名状态）和运行 Release `UPCPocketOfflineUI`（UI 测试启动参数传入 `-upcpocket.skipAutoGuide` 跳过首屏引导）及启动耗时测量；普通 PR 默认跳过这两项重任务并通过 `concurrency` 取消同一 PR 的过期运行。用本人账号签名安装后，在校园网络中核验登录、验证码、Cookie 交接、单周同步及退出。 [iPad 试跑](../iosApp/README.md#windows-侧载到-ipad)

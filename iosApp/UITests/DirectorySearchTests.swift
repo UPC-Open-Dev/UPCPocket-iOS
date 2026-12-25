@@ -5,6 +5,7 @@ final class DirectorySearchTests: XCTestCase {
     func testOfficePhoneAndFacultyPinyinSearch() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         let directory = app.buttons["校园通讯录"]
         let home = app.scrollViews.firstMatch

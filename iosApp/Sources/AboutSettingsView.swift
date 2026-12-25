@@ -6,6 +6,10 @@ struct AboutSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.toastCenter) private var toastCenter
 
+    var onOpenUserGuide: () -> Void = {}
+    var onOpenWhatsNew: () -> Void = {}
+    var onOpenOnboarding: () -> Void = {}
+
     @State private var previewReport: DiagnosticPreviewItem?
     @State private var exportedFile: DiagnosticExportItem?
     @State private var diagnosticBusy = false
@@ -71,8 +75,16 @@ struct AboutSettingsView: View {
 
     private var usageGuideCard: some View {
         PocketCard {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
+                VStack(spacing: 10) {
+                    guideNavRow("使用说明书", subtitle: "离线可搜索操作说明与功能直达", icon: "book.pages", color: appearance.resolvedAccentColor, action: onOpenUserGuide)
+                    Divider()
+                    guideNavRow("本版更新亮点", subtitle: "查看 v\(GuideEdition.currentRelease.versionLabel) 主要变化", icon: "sparkles", color: .indigo, action: onOpenWhatsNew)
+                    Divider()
+                    guideNavRow("重新查看新手引导", subtitle: "重温常用校区与外观风格设置", icon: "graduationcap.fill", color: .teal, action: onOpenOnboarding)
+                }
+                Divider()
                 bullet(EditionViews.online ? "学校账号：在设置保存学号与密码；首次或改密、换号后请重新同步课表。" : "学校账号可在设置中管理，用于读取已有的本机账号快照。公开版已抽离 CAS 校园认证。")
                 bullet("在课表页导入 V3 文件或粘贴文本，选学期和周次后可查看课程详情。已有校园课表缓存也可离线查看。")
                 bullet("桌面与锁屏小组件可从系统组件库添加。打开「设置 → 桌面与锁屏小组件」可查看添加步骤和快照状态。")
@@ -86,6 +98,22 @@ struct AboutSettingsView: View {
                 bullet(EditionViews.online ? "校园卡余额、宿舍电量、空闲教室与图书馆预约可按需同步。" : "校园接口、校园地图和卓越楼平面图入口显示闭源说明。")
             }
         }
+    }
+
+    private func guideNavRow(_ title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                PocketIconBadge(icon: icon, tint: color, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var capabilitiesCard: some View {

@@ -9,6 +9,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testTabDragThenTapKeepsOnlyTheCurrentDestinationSelected() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         let home = app.buttons["首页"].firstMatch
         let focus = app.buttons["专注"].firstMatch
@@ -33,6 +34,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testMainTabSwitchingPreservesServiceFilter() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
 
         for _ in 0..<3 {
@@ -61,6 +63,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testVisitedTabsHideInactiveControlsAndKeepServiceScrollPosition() throws {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
         let search = app.textFields["搜索服务"].firstMatch
@@ -106,6 +109,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testHorizontalSwipeSwitchesTabsAndRespectsPagingLocks() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
 
         let pager = app.scrollViews["campus.rootPager"].firstMatch
@@ -151,6 +155,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testServiceSearchSurvivesTabSwitchAndDetailNavigation() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
         let search = app.textFields["搜索服务"]
@@ -189,6 +194,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testDirectoryCampusAndUnitNavigation() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
         let category = app.buttons["校务与成长"]
@@ -217,6 +223,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testNativeCalendarFromPinnedServiceAndPhaseSelection() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         let scroll = app.scrollViews.firstMatch
         let calendar = app.buttons["校历"].firstMatch
@@ -244,6 +251,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testTargetDirectionFromBothPagesAndSharedClear() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
         app.buttons["学习与空间"].tap()
@@ -303,6 +311,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testClassroomInlinePeriodsAndClear() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
         app.buttons["空闲教室"].tap()
@@ -325,6 +334,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testPowerShowsBothLocalMeters() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
         app.buttons["校园生活"].tap()
@@ -343,7 +353,7 @@ final class OfflineFlowTests: XCTestCase {
     func testImportedTimetableSurvivesRejectedReplacementAndRelaunch() throws {
         let fixture = try TimetableFixture()
         let app = XCUIApplication()
-        app.launchArguments = ["-timetable.layout", "day", "-timetable_display_mode", "courses"]
+        app.launchArguments = ["-timetable.layout", "day", "-timetable_display_mode", "courses", "-upcpocket.skipAutoGuide"]
         app.launch()
         app.buttons["课表"].tap()
 
@@ -397,7 +407,7 @@ final class OfflineFlowTests: XCTestCase {
         ]
         let fixture = try TimetableFixture(firstWeekDaySlots: slots)
         let app = XCUIApplication()
-        app.launchArguments = ["-timetable.layout", "grid", "-timetable_display_mode", "courses"]
+        app.launchArguments = ["-timetable.layout", "grid", "-timetable_display_mode", "courses", "-upcpocket.skipAutoGuide"]
         app.launch()
         app.buttons["课表"].tap()
 
@@ -443,6 +453,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testSettingsAndAboutShowIcpFilingFooter() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         let settings = app.buttons["设置"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -517,6 +528,7 @@ final class OfflineFlowTests: XCTestCase {
     #if PUBLIC_EDITION
     func testOnlineClassroomAndMapEntriesShowClosedSourceState() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         app.launch()
         app.buttons["服务"].tap()
 

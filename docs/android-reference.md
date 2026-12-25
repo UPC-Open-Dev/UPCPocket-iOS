@@ -1,21 +1,22 @@
 # Android 原版调查
 
-2026-12-08，公开 iOS 仓库已按安全要求抽离校内网络接口、CAS 认证、校园地图和卓越楼平面图数据。本文记录仍可公开复用的资源与交互，并标记受影响功能。 [iOS 接入契约](ios-integration.md) · [公开版声明](../README.md)
+2026-12-08，公开 iOS 仓库已按安全要求抽离校内网络接口、CAS 认证、校园地图和古镇口教学楼平面图（原卓越楼平面图）数据。本文记录仍可公开复用的资源与交互，并标记受影响功能。 [iOS 接入契约](ios-integration.md) · [公开版声明](../README.md)
 
-早期移植以 Android `6001b5b`、`c6d3d35` 和 `bdcf3e9` 等固定版本为对照。目录表、培养方案、部分图像和交互在这些版本中核对。KMP 使用 UPCPocketCore 0.4.1 的离线课表规则和目录搜索。 [Android 对照版本](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866) · [Core 版本和许可](ios-integration.md#链接与最低系统版本)
+当前对齐基线参考 Android `dlam12138/UPCPocket@e03965d`（2.2.4 预览系列）；按约定**排除**小石子（`campus-assistant`）、失物招领（`lost-found`）与 `kubai-icons` SVG（iOS 保持原生 SF Symbols，仅做服务图标去重）。早期移植以 Android `6001b5b`、`c6d3d35` 和 `bdcf3e9` 等固定版本为对照。目录表、培养方案、部分图像和交互在这些版本中核对。KMP 使用 UPCPocketCore 0.4.1 的离线课表规则和目录搜索。 [Android 对照版本](https://github.com/dlam12138/UPCPocket/tree/bdcf3e98104c93fa21cae6e55f24c1aacd4a6866) · [Core 版本和许可](ios-integration.md#链接与最低系统版本)
 
 ## 模块与数据所有权
 
 | 功能 | 公开 iOS 版 |
 | --- | --- |
 | 学校账号 | 设备钥匙串储存，换号、改密或删号清理账号关联缓存。校内 CAS 登录实现已抽离。 |
-| 课表 | 可离线打开已有缓存或由用户导入 V3 学期课表。学期选周、周网格和日列表保留。 |
+| 课表 | 可离线打开已有缓存或由用户导入 V3 学期课表，支持本机自建课程、冲突分组与桌面课表组件同步。学期选周、周网格和日列表保留。 |
 | 成绩与学分 | 读取与当前账号绑定的已有 AES-GCM 加密成绩快照，可结合公开培养方案估算学分进度。 |
 | 办公通讯录与教师名录 | 124 个公开办公窗口、202 个电话条目及 1,860 位教师资料可离线查找。支持筛选东营科教园区。 |
-| 公开培养方案 | 2023–2026 级共 316 个专业条目。培养方案与成绩页可直达已选专业和方向，并清除同一个本机目标。 |
+| 公开培养方案 | 2023–2026 级共 317 个专业条目（含 2025 级电子信息材料）。培养方案与成绩页可直达已选专业和方向，并清除同一个本机目标。 |
 | 校历 | 服务与首页「教学周」可打开 2026–2027 学年离线月历，查看五个学年阶段、关键节点及作息节次。 |
 | 宿舍电量与校园卡 | 唐岛湾手工记录、充值估算及已有电量和余额快照留在本机，在线查询入口显示闭源说明。 |
-| 待办、日程与专注 | 支持本机跨日日程、待办排序和一次性系统提醒，番茄钟保留暂停、补录与统计。 |
+| 待办、日程与专注 | 支持本机跨日日程、待办排序和一次性系统提醒，番茄钟保留暂停、补录、统计及记录删除撤销。 |
+| 首次引导与使用说明书 | 首次安装支持三步轻引导（常用校区与外观材质实时生效），升级后弹出本版更新亮点，「关于」内置离线可搜索使用说明书。 |
 | 首页、外观及组件 | 保留本机偏好、隐私遮罩、桌面及锁屏快照深链，以及默认关闭的本机脱敏诊断。 |
 
 离线校历、办公通讯录、培养方案和首页诗词对照 Android 2.2.2 的固定提交 `7b8fe97`（AGPL-3.0），已有 MIT 许可文本继续随包保留。通讯录保留三条唐岛湾和古镇口的通用记录。培养方案的 118 份 JSON 与该版本逐字节一致，2023 级来源记录保留官网 754 页版的页码、选修学分差异和核对说明。 [Android 校历数据](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/campus-assistant/src/main/assets/academic-calendar-2026-2027.json) · [Android 通讯录数据](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/directory/src/main/assets/campus_directory.json) · [培养方案来源和许可](../iosApp/Sources/CurriculumResources/PROVENANCE.txt)
@@ -37,7 +38,7 @@ V3 是早期 Web/PWA 课表导出的离线文件格式。文件或粘贴文本�
 
 ## 离线地图数据
 
-校园地图、路网和卓越楼平面图数据已抽离。课表、通讯录和服务目录仍可打开地图或平面图的闭源说明。 [地图接入契约](ios-integration.md#校园地图)
+校园地图、路网和古镇口教学楼平面图（原卓越楼平面图，含卓越 A/B 与惟实楼 C2）数据已抽离。课表、通讯录和服务目录仍可打开地图或平面图的闭源说明，服务搜索仍支持「古镇口教学楼」「卓越楼」「惟实楼」「C2」。 [地图接入契约](ios-integration.md#校园地图)
 
 ## 空闲教室与宿舍电量
 
@@ -49,6 +50,11 @@ V3 是早期 Web/PWA 课表导出的离线文件格式。文件或粘贴文本�
 
 桌面课表接入本机安排，三个课表组件共用 20 色日间与夜间课块。iOS 按课程名称计算稳定槽位，采用 Android 的 SHA-256 哈希回退算法与公开色值（AGPL-3.0）。本周组件可在已保存的 35 天内翻周，周日起点和跨周复位按上海时间计算。 [Android 课程色值](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableCourseColors.kt) · [Android 周组件](https://github.com/dlam12138/UPCPocket/blob/7b8fe97/feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableWeekWidgetRenderer.kt)
 
-## 校内服务接口
+## 校内服务接口与对齐说明
 
-课表同步、教务、成绩、空闲教室、校园卡、宿舍电量在线查询、e站通、图书馆座位和石光活动的在线实现已抽离。公开共享层的兼容签名返回 `CLOSED_SOURCE`，界面显示闭源说明。 [共享结果契约](ios-integration.md#仓库与状态)
+课表同步、教务、成绩、空闲教室、校园卡、宿舍电量在线查询、e站通、图书馆座位和石光活动的在线实现已抽离。公开共享层的兼容签名返回 `CLOSED_SOURCE`，界面显示闭源说明。图书馆座位展示/状态筛选/隐藏座位及石光活动已结束筛选与详情格式化（`ShiguangPresentation.swift`）保留为公开纯逻辑与测试。 [共享结果契约](ios-integration.md#仓库与状态)
+
+### 2.2.4 批次对齐范围与明确排除项
+
+- **已对齐（分 6 个主题 PR）：** 2025 级电子信息材料培养方案、专注记录删除撤销、服务图标 SF Symbols 去重、本机自建课程与组件同步、图书馆选座网格密度/筛选/隐藏座位、古镇口教学楼平面图更名与完整版惟实楼 C2 描边矢量图、石光/e站通层级打磨与石光/教务只读登录修复、首次引导 Onboarding / What's New / 可搜索使用说明书。
+- **未纳入：** 小石子（`campus-assistant`）、失物招领（`lost-found`）、`kubai-icons` SVG（保持原生 SF Symbols）。
