@@ -5,8 +5,15 @@ enum GuideEdition {
         releaseId: "2.2.4",
         versionLabel: "1.2 · 2.2.4 对齐",
         headline: "2.2.4 对齐更新亮点",
-        subtitle: "公开版新增课表自建课程、专注记录删除与内置使用说明书",
+        subtitle: "公开版新增失物招领、课表自建课程、专注记录删除与内置使用说明书",
         highlights: [
+            ReleaseHighlight(
+                id: "lost_found",
+                title: "新增失物招领",
+                summary: "无需登录学校账号即可浏览与发布校园寻物、拾物信息（最多 3 张压缩图片），记录保留 7 天。",
+                icon: "shippingbox",
+                action: GuideAction(label: "去看看", target: .lostFound)
+            ),
             ReleaseHighlight(
                 id: "custom_timetable",
                 title: "课表本机自建课程与组件同步",
@@ -33,8 +40,8 @@ enum GuideEdition {
     static let onboardingWelcomeHighlights: [OnboardingPoint] = [
         OnboardingPoint(
             id: "offline_docs",
-            title: "离线公开资料",
-            subtitle: "免登录查阅 317 条公开培养方案、原生校历、校园通讯录与学习平台入口。",
+            title: "免登录校园工具与公开资料",
+            subtitle: "无需学校账号即可使用失物招领，并离线查阅 317 条培养方案、校历、通讯录与学习平台。",
             icon: "books.vertical"
         ),
         OnboardingPoint(
@@ -46,7 +53,7 @@ enum GuideEdition {
         OnboardingPoint(
             id: "privacy_boundary",
             title: "隐私与公开边界",
-            subtitle: "当前公开构建已停用校内在线接口与定位权限，仅保留本机与公开功能。",
+            subtitle: "当前公开构建已停用校内在线接口与定位权限；失物招领连接独立免登录社区服务。",
             icon: "lock.shield"
         ),
     ]
@@ -188,9 +195,22 @@ enum GuideEdition {
         GuideCategory(
             id: "tools_campus",
             title: "校园工具与边界",
-            subtitle: "通讯录、古镇口教学楼平面图与闭源说明",
+            subtitle: "失物招领、通讯录、古镇口教学楼平面图与闭源说明",
             icon: "building.2",
             entries: [
+                GuideEntry(
+                    id: "lost_found",
+                    title: "失物招领",
+                    summary: "免登录查看与发布寻物、拾物信息（支持 0–3 张去位置信息图片），记录自动保留 7 天。",
+                    steps: [
+                        "进入「服务 → 校园生活 → 失物招领」，按寻物或招领、校区与分类筛选，也可搜索物品或地点。",
+                        "点击右上角「+」发布寻物或招领信息（招领可仅填暂存/领取地点而免留联系方式），图片将自动压缩并移除拍摄位置。",
+                        "在「我发布的」可随时标记已找回/已归还或删除；发现异常内容可提交举报。",
+                    ],
+                    note: "独立社区服务不读取学校账号或 Cookie，本机管理凭证不受换号或删号影响；请勿公开证件号等敏感信息。",
+                    keywords: "失物招领 寻物 拾物 丢东西 捡到 校园卡 7天",
+                    action: GuideAction(label: "打开失物招领", target: .lostFound)
+                ),
                 GuideEntry(
                     id: "directory",
                     title: "校园通讯录与教师名录",

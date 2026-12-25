@@ -62,6 +62,10 @@ App 图标复用 Android UPCPocket v2.2.0 的启动图案与配色，采用自�
 首页校区头图复用 Android UPCPocket 的四张日夜插图。 [授权说明](Sources/AndroidBannerLicense.txt) · [Android 头图实现](https://github.com/dlam12138/UPCPocket/blob/93c4bb709599a5e97e7b0434f4148e1a4a343df9/app/src/main/java/com/upcpocket/app/ui/home/HomeHeroHeader.kt)
 
 
+## 失物招领（独立免登录社区服务）
+
+「服务 → 校园生活 → 失物招领」由公开版与完整版共享（`Sources/LostFound/`），直连独立 HTTPS 服务 `https://lostfound.upcpocket.cn`（禁用重定向、Cookie 与 URL 缓存，不耦合学校账号）。支持寻物/招领、校区与分类筛选、关键词搜索、0–3 张免权限 `PhotosPicker` 图片压缩上传（自动去 EXIF/GPS 并重编码 JPEG）、PoW 防刷、举报，以及独立排除备份的本机管理凭证（`Application Support/lost-found/my-posts-v1.json`，7 天自动过期）。
+
 ## 图书馆预约
 
 服务页保留唐岛湾、古镇口东区和求是馆入口，进入后显示闭源提示。 [图书馆接入契约](../docs/ios-integration.md#唐岛湾图书馆预约)
