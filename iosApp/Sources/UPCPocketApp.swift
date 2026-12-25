@@ -10,6 +10,7 @@ struct UPCPocketApp: App {
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner(focusNotifications: .live, backgroundFileStorage: true)
     @State private var imported: ImportedTimetableStore
+    @State private var customCourses = CustomTimetableCourseStore()
     @State private var power: PowerModel
     @State private var cardBalance: CardBalanceModel
     @State private var featureStore: CampusFeatureStore
@@ -77,6 +78,7 @@ struct UPCPocketApp: App {
                 cardBalance: cardBalance,
                 featureStore: featureStore,
                 imported: imported,
+                customCourses: customCourses,
                 widgetBridge: widgetBridge,
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
@@ -170,6 +172,7 @@ struct CampusRootView: View {
     let cardBalance: CardBalanceModel
     let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
+    let customCourses: CustomTimetableCourseStore
     let widgetBridge: TimetableWidgetBridge
     let cardWidgetBridge: CardBalanceWidgetBridge
     let powerWidgetBridge: PowerWidgetBridge
@@ -204,6 +207,7 @@ struct CampusRootView: View {
                 cardBalance: cardBalance,
                 featureStore: featureStore,
                 imported: imported,
+                customCourses: customCourses,
                 clock: clock,
                 homeAgendaCache: homeAgendaCache,
                 servicesFilter: servicesFilter,
@@ -230,6 +234,7 @@ struct CampusRootView: View {
                 cardBalance: cardBalance,
                 featureStore: featureStore,
                 imported: imported,
+                customCourses: customCourses,
                 widgetBridge: widgetBridge,
                 cardWidgetBridge: cardWidgetBridge,
                 powerWidgetBridge: powerWidgetBridge,
@@ -289,7 +294,8 @@ struct CampusRootView: View {
             showImported: showImported,
             palette: appearance.palette,
             now: now,
-            force: force
+            force: force,
+            customCourses: customCourses
         )
     }
 
@@ -493,6 +499,7 @@ private struct CampusNavigationHost: View {
     let cardBalance: CardBalanceModel
     let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
+    let customCourses: CustomTimetableCourseStore
     let clock: CampusDisplayClock
     let homeAgendaCache: HomeAgendaCache
     let servicesFilter: ServicesFilterState
@@ -541,7 +548,8 @@ private struct CampusNavigationHost: View {
                 openOfficial: openOfficial,
                 openHomeSettings: { router.push(.homeSettings) },
                 openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
-                onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") }
+                onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") },
+                customCourses: customCourses
             )
         case .timetable:
             TimetableView(
@@ -551,7 +559,8 @@ private struct CampusNavigationHost: View {
                 imported: imported,
                 openAccount: { router.push(.schoolAccount) },
                 focusState: timetableFocus,
-                openLocationOnMap: { router.push(.campusMap(.timetableText($0))) }
+                openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                customCourses: customCourses
             )
         case .services:
             ServicesView(
@@ -736,6 +745,7 @@ private struct RootBackgroundCoordinator: View {
     let cardBalance: CardBalanceModel
     let featureStore: CampusFeatureStore
     let imported: ImportedTimetableStore
+    let customCourses: CustomTimetableCourseStore
     let widgetBridge: TimetableWidgetBridge
     let cardWidgetBridge: CardBalanceWidgetBridge
     let powerWidgetBridge: PowerWidgetBridge
@@ -752,7 +762,7 @@ private struct RootBackgroundCoordinator: View {
     }
 
     private var widgetSyncTrigger: String {
-        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.hasRestored)|\(imported.revision)|\(planner.savedItemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
+        "\(planner.hasRestored)|\(showImported)|\(timetable.cacheRevision)|\(timetable.session.description)|\(imported.hasRestored)|\(imported.revision)|\(customCourses.hasRestored)|\(customCourses.revision)|\(planner.savedItemsRevision)|\(appearance.palette.rawValue)|\(schoolAccount.revision)|\(schoolAccount.isChanging)"
     }
 
     private var cardWidgetSyncTrigger: String {
@@ -803,6 +813,7 @@ private struct RootBackgroundCoordinator: View {
                 await appearance.restoreCustomBackgrounds()
             }
             .task { await imported.restoreAsync(initialWeek: initialImportedWeek) }
+            .task { await customCourses.restoreAsync() }
             .task(id: firstFramePresented, priority: .utility) {
                 guard firstFramePresented else { return }
                 restoreAccountDetails()

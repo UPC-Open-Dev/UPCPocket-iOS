@@ -899,9 +899,19 @@ struct CourseRow: View {
                 .frame(width: 4, height: 34)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(course.name)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                HStack(spacing: 6) {
+                    Text(course.name)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    if course.isCustom {
+                        Text("自建")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(appearance.resolvedAccentColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(appearance.resolvedAccentColor)
+                    }
+                }
                 Text([course.periods, time?.label ?? "时间待确认"].joined(separator: " · "))
                     .font(.subheadline)
                     .foregroundStyle(appearance.resolvedAccentColor)

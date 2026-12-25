@@ -4,8 +4,14 @@ private enum TimetableLayout: String {
     case automatic, grid, day
 }
 
+private struct CustomCourseSheetState: Identifiable {
+    let id = UUID()
+    let editing: CustomTimetableCourse?
+}
+
 struct TimetableView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.toastCenter) private var toastCenter
     @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
@@ -14,6 +20,7 @@ struct TimetableView: View {
     let openAccount: () -> Void
     @Bindable var focusState: TimetableFocusState
     var openLocationOnMap: ((String) -> Void)? = nil
+    var customCourses: CustomTimetableCourseStore = .inMemory()
 
     private var focusedDay: String? {
         get { focusState.focusedDay }
@@ -26,6 +33,9 @@ struct TimetableView: View {
     @State private var showAgenda = false
     @State private var agendaDay: String?
     @State private var editor: PlannerEditorState?
+    @State private var customSheet: CustomCourseSheetState?
+    @State private var pendingDeleteCustom: CustomTimetableCourse?
+    @State private var fallbackSelection: WeekSelection?
     @State private var showInfo = false
     @State private var reloadingImported = false
     @State private var importAction: TimetableImportAction?
@@ -45,20 +55,69 @@ struct TimetableView: View {
         return imported.week.map { .ready($0) } ?? .failed(.cacheMissing)
     }
 
+    private var effectiveIndex: SchoolIndex {
+        BuiltInTimetableTerms.mergedIndex(from: shownIndex)
+    }
+
+    private func resolvedSelection(today: String) -> WeekSelection? {
+        if let shownSelection, effectiveIndex.contains(shownSelection) {
+            return shownSelection
+        }
+        if let fallbackSelection, effectiveIndex.contains(fallbackSelection) {
+            return fallbackSelection
+        }
+        return effectiveIndex.suggestedWeek(on: today)
+            ?? effectiveIndex.terms.first.map { WeekSelection(term: $0.id, number: 1) }
+    }
+
     var body: some View {
         let today = clock.day
+        let currentIndex = effectiveIndex
+        let currentSelection = resolvedSelection(today: today)
+        let currentTerm = currentSelection.flatMap { currentIndex.term($0.term) }
+        let baseWeek: SchoolWeek? = {
+            guard case .ready(let week) = shownWeek else { return nil }
+            if let currentSelection, week.selection != currentSelection { return nil }
+            return week
+        }()
+        let mergedWeek: SchoolWeek? = {
+            guard let currentSelection, let currentTerm else { return baseWeek }
+            return mergeSchoolWeek(
+                base: baseWeek,
+                term: currentTerm,
+                selection: currentSelection,
+                customCourses: customCourses.courses,
+                onlyCustom: displayMode == "custom"
+            )
+        }()
+        let weekConflicts: [TimetableCourseConflict] = {
+            guard displayMode != "custom",
+                  let baseWeek,
+                  let currentTerm else { return [] }
+            return detectCustomCourseConflicts(
+                officialMeetings: baseWeek.courses,
+                customCourses: customCourses.courses,
+                term: currentTerm,
+                week: baseWeek.selection.number,
+                days: baseWeek.days
+            )
+        }()
         GeometryReader { geometry in
             let width = max(0, min(1120, geometry.size.width - 40))
-            let selectedDay = shownWeek.value.flatMap { day(in: $0, today: today) }
+            let selectedDay = mergedWeek.flatMap { day(in: $0, today: today) }
             PageScroll(isRootTab: true) {
                 VStack(spacing: 14) {
                     pageHeader
                     Picker("显示范围", selection: $displayMode) {
                         Text("全部").tag("all")
                         Text("仅看课程").tag("courses")
+                        Text("仅自建").tag("custom")
                     }.pickerStyle(.segmented)
-                    if displayMode != "courses" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
-                    controls
+                    if displayMode == "all" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
+                    controls(index: currentIndex, selected: currentSelection, showControls: shownSelection != nil || customCourses.hasCourses || displayMode == "custom")
+                    if let issue = customCourses.storageIssue {
+                        StatePanel(title: "本机自建课程提示", detail: issue, icon: "exclamationmark.circle")
+                    }
                     if !useImported, let progress = model.semesterSyncProgress {
                         semesterProgressCard(progress)
                     } else if !useImported, let summary = model.semesterSyncSummary {
@@ -73,12 +132,44 @@ struct TimetableView: View {
                     if let issue = imported.loadIssue {
                         StatePanel(title: "本机课表读取提示", detail: issue, icon: "exclamationmark.circle")
                     }
-                    content(width: max(0, width - 32), today: today, selectedDay: selectedDay)
+                    if !weekConflicts.isEmpty {
+                        TimetableConflictBanner(
+                            conflicts: weekConflicts,
+                            onDeleteCourse: { id in
+                                if let course = customCourses.course(id: id) {
+                                    pendingDeleteCustom = course
+                                }
+                            },
+                            onRemoveWeek: { id, week in
+                                if customCourses.removeWeek(id: id, week: week) {
+                                    PocketHaptics.selection()
+                                    toastCenter.showStatus("已移除第 \(week) 周")
+                                }
+                            },
+                            onKeepBoth: { id, signature in
+                                if customCourses.ignoreConflict(id: id, signature: signature) {
+                                    PocketHaptics.selection()
+                                    toastCenter.showStatus("已保留两者并忽略该冲突提示")
+                                }
+                            }
+                        )
+                    }
+                    content(
+                        width: max(0, width - 32),
+                        today: today,
+                        selectedDay: selectedDay,
+                        mergedWeek: mergedWeek,
+                        baseWeekMissing: baseWeek == nil
+                    )
                 }
             }
         }
-        .onAppear { if displayMode != "courses" && displayMode != "all" { displayMode = "all" } }
-        .onChange(of: displayMode) { _, value in if value == "courses" { showAgenda = false } }
+        .onAppear {
+            if displayMode != "courses" && displayMode != "all" && displayMode != "custom" {
+                displayMode = "all"
+            }
+        }
+        .onChange(of: displayMode) { _, value in if value != "all" { showAgenda = false } }
         .timetableImport(imported, requested: $importAction) {
             showImported = true
             focusedDay = nil
@@ -91,7 +182,8 @@ struct TimetableView: View {
             NavigationStack {
                 PageScroll(maxWidth: 600) {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("课表按学校数据展示，变更请以学校通知为准。")
+                        Text("官方课表保持只读，变更请以学校通知为准；可在本机手动添加自建课程，换号或官方同步均保留。")
+                        Text("若自建课程与官方同步课程时间重叠或疑似重复，课表顶部会温和提示并由你决定删除、移除冲突周或保留两者。")
                         Text("可切换周网格和日列表；个人日程日期与教学周独立。")
                         Text("可导入 V3 JSON，导入前会校验并请求确认。")
                         if !EditionViews.online { Text(PocketIssue.closedSource.detail) }
@@ -111,6 +203,48 @@ struct TimetableView: View {
                 .environment(\.calendar, CampusClock.calendar)
                 .environment(\.timeZone, CampusClock.timeZone)
         }
+        .sheet(item: $customSheet) { state in
+            TimetableCustomCourseSheet(
+                editing: state.editing,
+                availableTerms: currentIndex.terms,
+                initialTerm: currentTerm,
+                initialWeek: currentSelection?.number,
+                bellTime: model.time(for:),
+                onSave: { draft in
+                    let saved = customCourses.save(draft: draft, editingID: state.editing?.id)
+                    if let saved {
+                        PocketHaptics.success()
+                        toastCenter.showStatus(state.editing == nil ? "已添加自建课程" : "已保存自建课程")
+                        if shownSelection == nil {
+                            fallbackSelection = WeekSelection(term: saved.termID, number: saved.weeks.first ?? 1)
+                        }
+                    }
+                },
+                onDelete: { id in
+                    if customCourses.delete(id: id) {
+                        PocketHaptics.warning()
+                        toastCenter.showStatus("已删除自建课程", icon: "trash")
+                    }
+                }
+            )
+        }
+        .alert(
+            "删除自建课程？",
+            isPresented: Binding(get: { pendingDeleteCustom != nil }, set: { if !$0 { pendingDeleteCustom = nil } }),
+            presenting: pendingDeleteCustom
+        ) { course in
+            Button("取消", role: .cancel) { pendingDeleteCustom = nil }
+            Button("删除", role: .destructive) {
+                pendingDeleteCustom = nil
+                if customCourses.delete(id: course.id) {
+                    courseDetail = nil
+                    PocketHaptics.warning()
+                    toastCenter.showStatus("已删除自建课程", icon: "trash")
+                }
+            }
+        } message: { course in
+            Text("将从本机课表、首页和桌面组件移除「\(course.courseName)」，不影响学校官方课程。")
+        }
         .sheet(item: $courseDetail) { block in
             let openMapHandler = openLocationOnMap.map { handler in
                 { (location: String) in
@@ -118,10 +252,38 @@ struct TimetableView: View {
                     handler(location)
                 }
             }
+            let editHandler: (CustomTimetableCourse) -> Void = { course in
+                courseDetail = nil
+                customSheet = CustomCourseSheetState(editing: course)
+            }
+            let deleteHandler: (String) -> Void = { id in
+                courseDetail = nil
+                if customCourses.delete(id: id) {
+                    PocketHaptics.warning()
+                    toastCenter.showStatus("已删除自建课程", icon: "trash")
+                }
+            }
+            let lookupHandler: (String) -> CustomTimetableCourse? = { id in
+                customCourses.course(id: id)
+            }
             if block.courses.count == 1, let course = block.courses.first {
-                CourseDetailView(course: course, time: model.time(for: course), onOpenMap: openMapHandler)
+                CourseDetailView(
+                    course: course,
+                    time: model.time(for: course),
+                    onOpenMap: openMapHandler,
+                    lookupCustomCourse: lookupHandler,
+                    onEditCustom: editHandler,
+                    onDeleteCustom: deleteHandler
+                )
             } else {
-                CourseGroupView(courses: block.courses, time: model.time(for:), onOpenMap: openMapHandler)
+                CourseGroupView(
+                    courses: block.courses,
+                    time: model.time(for:),
+                    onOpenMap: openMapHandler,
+                    lookupCustomCourse: lookupHandler,
+                    onEditCustom: editHandler,
+                    onDeleteCustom: deleteHandler
+                )
             }
         }
         .onChange(of: focusedDay, initial: true) { _, day in
@@ -129,6 +291,7 @@ struct TimetableView: View {
         }
         .onChange(of: imported.revision) { _, _ in courseDetail = nil }
         .onChange(of: model.cacheRevision) { _, _ in courseDetail = nil }
+        .onChange(of: customCourses.revision) { _, _ in courseDetail = nil }
         .onChange(of: shownSelection) { _, _ in courseDetail = nil }
         .onChange(of: useImported) { _, _ in
             focusedDay = nil
@@ -143,6 +306,10 @@ struct TimetableView: View {
         HStack(spacing: 8) {
             CampusPageTitle("课表")
             Spacer(minLength: 0)
+            CampusIconButton(icon: "plus", label: "添加自定义课程") {
+                customSheet = CustomCourseSheetState(editing: nil)
+            }
+            .disabled(model.session.isChanging || model.session == .cleanupRequired)
             CampusIconButton(icon: "info.circle", label: "课表说明") { showInfo = true }
             CampusIconButton(icon: "person.crop.circle", label: "学校账号", action: openAccount)
             CampusIconButton(
@@ -242,22 +409,23 @@ struct TimetableView: View {
         if shownWeek.value?.days.contains(next) == true { focusedDay = next }
     }
 
-    @ViewBuilder private var controls: some View {
+    @ViewBuilder
+    private func controls(index: SchoolIndex, selected: WeekSelection?, showControls: Bool) -> some View {
         if imported.hasImportedTimetable || showImported {
             Picker("课表来源", selection: $showImported) {
                 Text("校园课表").tag(false)
                 Text("导入课表").tag(true)
             }.pickerStyle(.segmented)
         }
-        if let info = shownIndex, let selected = shownSelection, let term = info.term(selected.term) {
+        if showControls, let selected, let term = index.term(selected.term) {
             PocketCard {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
-                        termPicker(info, selected, term).frame(minWidth: 108)
+                        termPicker(index, selected, term).frame(minWidth: 108)
                         weekControls(selected, term).fixedSize(horizontal: true, vertical: false)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        termPicker(info, selected, term)
+                        termPicker(index, selected, term)
                         weekControls(selected, term)
                     }
                 }
@@ -337,8 +505,14 @@ struct TimetableView: View {
     }
 
     private func select(_ selection: WeekSelection) {
-        if useImported { imported.select(selection) }
-        else { Task { await model.select(selection) } }
+        if useImported {
+            if imported.index?.contains(selection) == true { imported.select(selection) }
+            else { fallbackSelection = selection }
+        } else if model.index.value?.contains(selection) == true {
+            Task { await model.select(selection) }
+        } else {
+            fallbackSelection = selection
+        }
     }
 
     private func weekArrow(_ icon: String, label: String, number: Int, term: SchoolTerm) -> some View {
@@ -349,58 +523,99 @@ struct TimetableView: View {
     }
 
     @ViewBuilder
-    private func content(width: CGFloat, today: String, selectedDay: String?) -> some View {
-        if useImported && !imported.hasRestored {
+    private func content(
+        width: CGFloat,
+        today: String,
+        selectedDay: String?,
+        mergedWeek: SchoolWeek?,
+        baseWeekMissing: Bool
+    ) -> some View {
+        let showingCustomOnly = displayMode == "custom" || (baseWeekMissing && customCourses.hasCourses)
+        if !showingCustomOnly && useImported && !imported.hasRestored {
             BusyPanel(title: "正在读取导入课表")
-        } else if useImported && !imported.hasImportedTimetable {
+        } else if !showingCustomOnly && useImported && !imported.hasImportedTimetable {
             StatePanel(title: imported.loadIssue == nil ? "未找到导入课表" : "导入课表读取失败", detail: imported.loadIssue ?? "请重新导入或切换到校园课表。", icon: "tray")
-        } else {
-            switch shownWeek {
-            case .idle, .loading:
-                PocketDelayedLoader(isLoading: true) {
-                    PocketTimetableGridSkeleton()
-                }
-            case .failed(let issue):
-                issuePanel(issue)
-            case .ready(let week):
-                let choice = layoutChoice(width: width)
-                let markedDays = Set(week.days.filter { !week.courses(on: $0).isEmpty })
+        } else if !showingCustomOnly, case .loading = shownWeek {
+            PocketDelayedLoader(isLoading: true) {
+                PocketTimetableGridSkeleton()
+            }
+        } else if !showingCustomOnly, case .idle = shownWeek {
+            PocketDelayedLoader(isLoading: true) {
+                PocketTimetableGridSkeleton()
+            }
+        } else if !showingCustomOnly, case .failed(let issue) = shownWeek {
+            issuePanel(issue)
+        } else if let week = mergedWeek {
+            let choice = layoutChoice(width: width)
+            let markedDays = Set(week.days.filter { !week.courses(on: $0).isEmpty })
+            if baseWeekMissing && displayMode != "custom" {
                 PocketCard {
-                  VStack(alignment: .leading, spacing: 12) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: PocketStyle.Space.sm) {
-                            cacheCaption(week)
-                            Picker("课表视图", selection: choice) {
-                                Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
-                                Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                    HStack(spacing: 10) {
+                        Image(systemName: "info.circle")
+                            .foregroundStyle(appearance.resolvedAccentColor)
+                        Text("未同步官方课表 · 当前仅显示本机自建课程")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        if !useImported && EditionViews.online {
+                            Button("同步") {
+                                Task { await model.synchronize(account: account) }
                             }
-                            .pickerStyle(.segmented)
-                            .fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: PocketStyle.Space.xs) {
-                            cacheCaption(week)
-                            Picker("课表视图", selection: choice) {
-                                Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
-                                Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
-                            }
-                            .pickerStyle(.segmented)
+                            .font(.footnote.weight(.medium))
+                            .disabled(!model.allowsWeekActions)
+                        } else if !useImported {
+                            Button("导入") { showInfo = true }
+                                .font(.footnote.weight(.medium))
                         }
                     }
-                    if !week.hasCourses {
-                        dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
-                        StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark", style: .embedded)
-                    } else if choice.wrappedValue == .grid {
-                        TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
-                                      time: model.time(for:), selectDay: { selectDay($0) }, showDetails: { courseDetail = $0 })
-                    } else {
-                        dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
-                        dayList(week, selectedDay: selectedDay)
-                    }
-                  }
                 }
             }
+            PocketCard {
+              VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PocketStyle.Space.sm) {
+                        cacheCaption(week, customOnly: showingCustomOnly && baseWeekMissing)
+                        Picker("课表视图", selection: choice) {
+                            Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
+                            Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                        }
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: PocketStyle.Space.xs) {
+                        cacheCaption(week, customOnly: showingCustomOnly && baseWeekMissing)
+                        Picker("课表视图", selection: choice) {
+                            Label("周网格", systemImage: "square.grid.3x3").tag(TimetableLayout.grid)
+                            Label("日列表", systemImage: "list.bullet").tag(TimetableLayout.day)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
+                if !week.hasCourses {
+                    dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
+                    if displayMode == "custom" {
+                        StatePanel(
+                            title: "本周无自建课程",
+                            detail: "点右上角「＋」添加仅保存于本机的自定义课程。",
+                            icon: "calendar.badge.plus",
+                            style: .embedded,
+                            actionLabel: "添加自定义课程"
+                        ) {
+                            customSheet = CustomCourseSheetState(editing: nil)
+                        }
+                    } else {
+                        StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark", style: .embedded)
+                    }
+                } else if choice.wrappedValue == .grid {
+                    TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
+                                  time: model.time(for:), selectDay: { selectDay($0) }, showDetails: { courseDetail = $0 })
+                } else {
+                    dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
+                    dayList(week, selectedDay: selectedDay)
+                }
+              }
+            }
         }
-
     }
 
     private func layoutChoice(width: CGFloat) -> Binding<TimetableLayout> {
@@ -436,37 +651,71 @@ struct TimetableView: View {
                         Text(issue.title)
                     }
                     .font(.headline)
-                    Text("保存学校账号后同步课表，或导入 V3 课表。")
+                    Text("保存学校账号后同步课表，导入 V3 课表，或先添加本机自建课程。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    HStack(spacing: 10) {
-                        Button(syncFullSemester ? "同步整学期课表" : "同步课表") {
-                            Task {
-                                if syncFullSemester {
-                                    await model.synchronizeSemester(account: account)
-                                } else {
-                                    await model.synchronize(account: account)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            Button(syncFullSemester ? "同步整学期课表" : "同步课表") {
+                                Task {
+                                    if syncFullSemester {
+                                        await model.synchronizeSemester(account: account)
+                                    } else {
+                                        await model.synchronize(account: account)
+                                    }
                                 }
                             }
+                            .pocketPrimaryButton()
+                            .disabled(!model.allowsWeekActions)
+                            Button("添加自定义课程") {
+                                customSheet = CustomCourseSheetState(editing: nil)
+                            }
+                            .pocketSecondaryButton()
                         }
-                        .pocketPrimaryButton()
-                        Button(syncFullSemester ? "仅同步本周" : "同步整学期") {
-                            Task {
-                                if syncFullSemester {
-                                    await model.synchronize(account: account)
-                                } else {
-                                    await model.synchronizeSemester(account: account)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Button(syncFullSemester ? "同步整学期课表" : "同步课表") {
+                                Task {
+                                    if syncFullSemester {
+                                        await model.synchronizeSemester(account: account)
+                                    } else {
+                                        await model.synchronize(account: account)
+                                    }
                                 }
                             }
+                            .pocketPrimaryButton()
+                            .disabled(!model.allowsWeekActions)
+                            Button("添加自定义课程") {
+                                customSheet = CustomCourseSheetState(editing: nil)
+                            }
+                            .pocketSecondaryButton()
                         }
-                        .pocketSecondaryButton()
                     }
+                    Button(syncFullSemester ? "仅同步本周" : "同步整学期") {
+                        Task {
+                            if syncFullSemester {
+                                await model.synchronize(account: account)
+                            } else {
+                                await model.synchronizeSemester(account: account)
+                            }
+                        }
+                    }
+                    .pocketSecondaryButton()
                     .disabled(!model.allowsWeekActions)
                 }
             }
         } else if issue == .cacheMissing && !useImported {
-            StatePanel(title: issue.title, detail: "请导入 V3 课表。校园课表在线同步已按安全要求闭源。", icon: "tray",
-                       actionLabel: "导入课表") { showInfo = true }
+            PocketCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    StatePanel(title: issue.title, detail: "可导入 V3 课表或添加本机自建课程。校园课表在线同步已按安全要求闭源。", icon: "tray", style: .embedded)
+                    HStack(spacing: 10) {
+                        Button("导入课表") { showInfo = true }.pocketPrimaryButton()
+                        Button("添加自定义课程") {
+                            customSheet = CustomCourseSheetState(editing: nil)
+                        }
+                        .pocketSecondaryButton()
+                    }
+                }
+            }
         } else {
             StatePanel(title: issue.title, detail: issue.detail, icon: "info.circle")
         }
@@ -502,11 +751,17 @@ struct TimetableView: View {
         }
     }
 
-    private func cacheCaption(_ week: SchoolWeek) -> some View {
-        let day = CampusClock.shortDate(CampusClock.day(week.fetchedAt))
-        let source = week.isImported ? "手动导入" : "本机缓存"
-        let action = week.isImported ? "导入" : "同步"
-        return Label("\(source) · \(day) \(CampusClock.clockLabel(week.fetchedAt)) \(action)", systemImage: "internaldrive")
+    private func cacheCaption(_ week: SchoolWeek, customOnly: Bool = false) -> some View {
+        let labelText: String
+        if customOnly {
+            labelText = "本机自建课程（换号保留）"
+        } else {
+            let day = CampusClock.shortDate(CampusClock.day(week.fetchedAt))
+            let source = week.isImported ? "手动导入" : "本机缓存"
+            let action = week.isImported ? "导入" : "同步"
+            labelText = "\(source) · \(day) \(CampusClock.clockLabel(week.fetchedAt)) \(action)"
+        }
+        return Label(labelText, systemImage: "internaldrive")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -553,13 +808,25 @@ struct CourseDetailView: View {
     let course: CourseMeeting
     let time: BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
+    var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
+    var onDeleteCustom: ((String) -> Void)? = nil
+    var onManageCustomInTimetable: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             PageScroll(maxWidth: 600) {
-                CourseDetailCard(course: course, time: time, onOpenMap: onOpenMap)
+                CourseDetailCard(
+                    course: course,
+                    time: time,
+                    onOpenMap: onOpenMap,
+                    lookupCustomCourse: lookupCustomCourse,
+                    onEditCustom: onEditCustom,
+                    onDeleteCustom: onDeleteCustom,
+                    onManageCustomInTimetable: onManageCustomInTimetable
+                )
             }
             .navigationTitle("课程详情")
             .navigationBarTitleDisplayMode(.inline)
@@ -576,6 +843,9 @@ private struct CourseGroupView: View {
     let courses: [CourseMeeting]
     let time: (CourseMeeting) -> BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
+    var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
+    var onDeleteCustom: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -583,7 +853,16 @@ private struct CourseGroupView: View {
         NavigationStack {
             PageScroll(maxWidth: 600) {
                 VStack(spacing: 14) {
-                    ForEach(courses) { CourseDetailCard(course: $0, time: time($0), onOpenMap: onOpenMap) }
+                    ForEach(courses) {
+                        CourseDetailCard(
+                            course: $0,
+                            time: time($0),
+                            onOpenMap: onOpenMap,
+                            lookupCustomCourse: lookupCustomCourse,
+                            onEditCustom: onEditCustom,
+                            onDeleteCustom: onDeleteCustom
+                        )
+                    }
                 }
             }
             .navigationTitle("同一时段课程")
@@ -603,17 +882,39 @@ private struct CourseDetailCard: View {
     let course: CourseMeeting
     let time: BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
+    var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
+    var onDeleteCustom: ((String) -> Void)? = nil
+    var onManageCustomInTimetable: (() -> Void)? = nil
+
+    @State private var confirmDelete = false
 
     var body: some View {
         let tint = CoursePalette.color(for: course, palette: appearance.palette)
+        let customModel = course.customCourseID.flatMap { lookupCustomCourse?($0) }
         PocketCard {
             VStack(alignment: .leading, spacing: PocketStyle.Space.md) {
                 HStack(alignment: .center, spacing: PocketStyle.Space.sm) {
                     PocketIconBadge(icon: "book", tint: tint)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(course.name)
-                            .font(.title3.weight(.semibold))
-                            .accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 6) {
+                            Text(course.name)
+                                .font(.title3.weight(.semibold))
+                                .accessibilityAddTraits(.isHeader)
+                            if course.isCustom {
+                                Text("自建")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(tint.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(tint)
+                            }
+                        }
+                        if course.isCustom {
+                            Text("本机自定义课程（换号保留）")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
                         if !course.weeks.isEmpty {
                             Text(course.weeks)
                                 .font(.caption.weight(.medium))
@@ -633,11 +934,14 @@ private struct CourseDetailCard: View {
                     detailFact("日期", value: "\(course.day) \(CampusClock.weekday(course.day))")
                     detailFact("节次", value: course.periods)
                     detailFact("时间", value: time?.label ?? "时间待确认")
-                    detailFact("教师", value: course.teacher ?? "校方未提供")
+                    detailFact("教师", value: course.teacher ?? (course.isCustom ? "未填写" : "校方未提供"))
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: PocketStyle.Space.xs) {
-                    detailFact("地点", value: course.location ?? "校方未提供")
+                    detailFact("地点", value: course.location ?? (course.isCustom ? "未填写" : "校方未提供"))
+                    if let note = course.customNote?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                        detailFact("备注", value: note)
+                    }
                     if let location = course.location?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !location.isEmpty,
                        let onOpenMap {
@@ -650,6 +954,41 @@ private struct CourseDetailCard: View {
                         .pocketSecondaryButton()
                     }
                 }
+                if course.isCustom && (customModel != nil || onManageCustomInTimetable != nil) {
+                    Divider()
+                    HStack(spacing: 10) {
+                        if let customModel, let onEditCustom {
+                            Button("编辑") {
+                                onEditCustom(customModel)
+                            }
+                            .pocketPrimaryButton()
+                        }
+                        if let customModel, onDeleteCustom != nil {
+                            Button("删除", role: .destructive) {
+                                confirmDelete = true
+                            }
+                            .pocketSecondaryButton(tint: .red)
+                        }
+                        if let onManageCustomInTimetable {
+                            Button("去课表管理") {
+                                onManageCustomInTimetable()
+                            }
+                            .pocketSecondaryButton()
+                        }
+                    }
+                }
+            }
+        }
+        .alert("删除自建课程？", isPresented: $confirmDelete) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                if let customModel {
+                    onDeleteCustom?(customModel.id)
+                }
+            }
+        } message: {
+            if let customModel {
+                Text("将从本机课表、首页和桌面组件移除「\(customModel.courseName)」，不影响学校官方课程。")
             }
         }
     }
