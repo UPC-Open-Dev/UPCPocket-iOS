@@ -7,6 +7,40 @@ final class OfflineFlowTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testHomeAddSchedulePreservesFirstCharacterOnFirstOpen() {
+        let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
+        let title = "A Schedule \(UUID().uuidString.prefix(6))"
+        app.launch()
+
+        let add = app.buttons["新增本机日程"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+
+        let field = app.textFields["标题"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let save = app.navigationBars.buttons["保存"]
+        XCTAssertFalse(save.isEnabled)
+
+        field.tap()
+        field.typeText("A")
+        XCTAssertEqual(field.value as? String, "A")
+        XCTAssertTrue(save.isEnabled)
+
+        field.typeText(String(title.dropFirst()))
+        XCTAssertEqual(field.value as? String, title)
+        save.tap()
+
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+
+        openTodoList(in: app)
+        let delete = app.buttons["删除\(title)"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        delete.tap()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
+    }
+
     func testTabDragThenTapKeepsOnlyTheCurrentDestinationSelected() {
         let app = XCUIApplication()
         app.launchArguments.append("-upcpocket.skipAutoGuide")

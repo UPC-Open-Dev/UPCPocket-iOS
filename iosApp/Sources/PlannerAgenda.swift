@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import UIKit
 
 struct PlannerAgenda: View {
     @Environment(\.toastCenter) private var toastCenter
@@ -235,7 +236,13 @@ struct PlannerAgenda: View {
     let item: PlannerItem?
     let day: String
     let newTodo: Bool
-    var title: String
+    var title: String {
+        didSet {
+            let next = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if hasTitle != next { hasTitle = next }
+        }
+    }
+    private(set) var hasTitle: Bool
     var scheduled: Bool
     var date: Date
     var hasScheduleEnd: Bool
@@ -258,7 +265,9 @@ struct PlannerAgenda: View {
         self.item = item
         self.day = day
         self.newTodo = newTodo
-        title = item?.title ?? ""
+        let initialTitle = item?.title ?? ""
+        title = initialTitle
+        hasTitle = !initialTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         scheduled = item?.scheduledAt != nil || (item == nil && !newTodo)
         let start = item?.scheduledAt ?? CampusClock.date(day) ?? .now
         date = start
@@ -284,36 +293,41 @@ struct PlannerEditor: View {
         self.state = state
     }
     var body: some View {
+        let controlsDisabled = state.saving || (state.awaitingRetry && !model.canEdit)
         NavigationStack {
             Form {
-                Group {
-                    TextField("标题", text: $state.title)
-                    Toggle("安排日期和时间", isOn: $state.scheduled)
-                    if state.scheduled {
-                        DatePicker("开始", selection: $state.date, displayedComponents: [.date, .hourAndMinute])
-                        Toggle("设置结束时间", isOn: $state.hasScheduleEnd)
-                            .onChange(of: state.hasScheduleEnd) { _, enabled in
-                                if enabled && state.scheduleEndDate <= state.date {
-                                    state.scheduleEndDate = state.date.addingTimeInterval(3_600)
+                Section {
+                    PlannerTitleField(state: state, isDisabled: controlsDisabled)
+                }
+                Section {
+                    Group {
+                        Toggle("安排日期和时间", isOn: $state.scheduled)
+                        if state.scheduled {
+                            DatePicker("开始", selection: $state.date, displayedComponents: [.date, .hourAndMinute])
+                            Toggle("设置结束时间", isOn: $state.hasScheduleEnd)
+                                .onChange(of: state.hasScheduleEnd) { _, enabled in
+                                    if enabled && state.scheduleEndDate <= state.date {
+                                        state.scheduleEndDate = state.date.addingTimeInterval(3_600)
+                                    }
                                 }
+                            if state.hasScheduleEnd {
+                                DatePicker("结束", selection: $state.scheduleEndDate, displayedComponents: [.date, .hourAndMinute])
                             }
-                        if state.hasScheduleEnd {
-                            DatePicker("结束", selection: $state.scheduleEndDate, displayedComponents: [.date, .hourAndMinute])
+                            Text("日程使用上海时间，结束时间可以选在次日或更晚。")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
-                        Text("日程使用上海时间，结束时间可以选在次日或更晚。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Toggle("设置截止时间", isOn: $state.hasDue)
-                    if state.hasDue { DatePicker("截止", selection: $state.dueDate, displayedComponents: [.date, .hourAndMinute]) }
-                    Picker("重要度", selection: $state.importance) {
-                        ForEach([PlannerImportance.high, .normal, .low], id: \.self) { value in
-                            Text(value.title).tag(value)
+                        Toggle("设置截止时间", isOn: $state.hasDue)
+                        if state.hasDue { DatePicker("截止", selection: $state.dueDate, displayedComponents: [.date, .hourAndMinute]) }
+                        Picker("重要度", selection: $state.importance) {
+                            ForEach([PlannerImportance.high, .normal, .low], id: \.self) { value in
+                                Text(value.title).tag(value)
+                            }
                         }
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("一次性提醒", isOn: $state.reminds)
-                    if state.reminds { DatePicker("提醒时间", selection: $state.reminderDate, displayedComponents: [.date, .hourAndMinute]) }
-                }.disabled(state.saving || (state.awaitingRetry && !model.canEdit))
+                        .pickerStyle(.segmented)
+                        Toggle("一次性提醒", isOn: $state.reminds)
+                        if state.reminds { DatePicker("提醒时间", selection: $state.reminderDate, displayedComponents: [.date, .hourAndMinute]) }
+                    }.disabled(controlsDisabled)
+                }
                 if state.writing { ProgressView("正在保存事项") }
                 else if state.saving { ProgressView("事项已保存，正在安排提醒") }
                 if model.canRetrySave {
@@ -350,8 +364,7 @@ struct PlannerEditor: View {
                     }.disabled(state.writing)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save)
-                        .disabled(state.saving || state.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.canEdit)
+                    PlannerSaveButton(model: model, state: state, action: save)
                 }
             }
         }
@@ -480,6 +493,98 @@ struct PlannerEditor: View {
                 }
             }
         } else { dismiss() }
+    }
+}
+
+private struct PlannerTitleInput: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let isDisabled: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField(frame: .zero)
+        field.placeholder = placeholder
+        field.accessibilityLabel = placeholder
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.clearButtonMode = .never
+        field.returnKeyType = .done
+        field.isEnabled = !isDisabled
+        field.textColor = isDisabled ? .secondaryLabel : .label
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.text = text
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.textChanged(_:)), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ uiView: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if uiView.markedTextRange == nil, uiView.text != text {
+            uiView.text = text
+        }
+        if uiView.isEnabled == isDisabled {
+            uiView.isEnabled = !isDisabled
+            uiView.textColor = isDisabled ? .secondaryLabel : .label
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
+        let width = proposal.width ?? uiView.intrinsicContentSize.width
+        let height = max(uiView.intrinsicContentSize.height, 22)
+        return CGSize(width: width, height: height)
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: PlannerTitleInput
+
+        init(_ parent: PlannerTitleInput) {
+            self.parent = parent
+        }
+
+        @objc func textChanged(_ sender: UITextField) {
+            let next = sender.text ?? ""
+            if parent.text != next {
+                parent.text = next
+            }
+        }
+
+        func textFieldDidEndEditing(_ textField: UITextField) {
+            let next = textField.text ?? ""
+            if parent.text != next {
+                parent.text = next
+            }
+        }
+
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            textField.resignFirstResponder()
+            return true
+        }
+    }
+}
+
+private struct PlannerTitleField: View {
+    @Bindable var state: PlannerEditorState
+    let isDisabled: Bool
+
+    var body: some View {
+        PlannerTitleInput(text: $state.title, placeholder: "标题", isDisabled: isDisabled)
+    }
+}
+
+private struct PlannerSaveButton: View {
+    let model: LocalPlanner
+    let state: PlannerEditorState
+    let action: () -> Void
+
+    var body: some View {
+        Button("保存", action: action)
+            .disabled(state.saving || !state.hasTitle || !model.canEdit)
     }
 }
 

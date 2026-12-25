@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -68,7 +69,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var courseDetail: CourseMeeting?
     @State private var agendaDay: HomeAgendaDay?
-    @State private var plannerEditor: PlannerEditorState?
+    @State private var plannerEditorHost = HomePlannerEditorHost()
     @SceneStorage("home.selectedDay") private var selectedDay: String?
     @AppStorage("home.overviewMasked") private var overviewMasked = false
     @State private var poemSalt = 0
@@ -143,11 +144,7 @@ struct HomeView: View {
         .sheet(item: $agendaDay) { selection in
             PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
         }
-        .sheet(item: $plannerEditor) { state in
-            PlannerEditor(model: planner, state: state)
-                .environment(\.calendar, CampusClock.calendar)
-                .environment(\.timeZone, CampusClock.timeZone)
-        }
+        .modifier(HomePlannerEditorPresenter(planner: planner, host: plannerEditorHost))
         .sheet(item: $courseDetail) { course in
             CourseDetailView(
                 course: course,
@@ -561,7 +558,7 @@ struct HomeView: View {
                     .accessibilityHidden(day == realToday)
                     Spacer(minLength: 4)
                     CampusIconButton(icon: "plus", label: "新增本机日程") {
-                        plannerEditor = PlannerEditorState(day: day)
+                        plannerEditorHost.state = PlannerEditorState(day: day)
                     }
                     CampusIconButton(icon: "calendar", label: "打开课表") { openTimetable(day) }
                 }
@@ -612,7 +609,7 @@ struct HomeView: View {
                         style: .row,
                         actionLabel: "新增日程"
                     ) {
-                        plannerEditor = PlannerEditorState(day: day)
+                        plannerEditorHost.state = PlannerEditorState(day: day)
                     }
                 } else if !agenda.rows.isEmpty {
                     HomeAgendaRowsView(
@@ -622,7 +619,7 @@ struct HomeView: View {
                         clock: clock,
                         timetable: timetable,
                         courseDetail: $courseDetail,
-                        plannerEditor: $plannerEditor
+                        openPlannerEditor: { plannerEditorHost.state = $0 }
                     )
                 }
             }
@@ -765,6 +762,24 @@ struct HomeView: View {
     }
 }
 
+@MainActor @Observable
+private final class HomePlannerEditorHost {
+    var state: PlannerEditorState?
+}
+
+private struct HomePlannerEditorPresenter: ViewModifier {
+    let planner: LocalPlanner
+    @Bindable var host: HomePlannerEditorHost
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $host.state) { state in
+            PlannerEditor(model: planner, state: state)
+                .environment(\.calendar, CampusClock.calendar)
+                .environment(\.timeZone, CampusClock.timeZone)
+        }
+    }
+}
+
 struct PlannerAgendaSheet: View {
     let planner: LocalPlanner
     let day: String
@@ -844,7 +859,7 @@ private struct HomeAgendaRowsView: View {
     let clock: CampusDisplayClock
     let timetable: TimetableModel
     @Binding var courseDetail: CourseMeeting?
-    @Binding var plannerEditor: PlannerEditorState?
+    let openPlannerEditor: (PlannerEditorState) -> Void
 
     var body: some View {
         let minute: Int? = if day == realToday && !agenda.timedCourses.isEmpty {
@@ -876,7 +891,7 @@ private struct HomeAgendaRowsView: View {
                 case .item(let item, _):
                     Button {
                         PocketHaptics.impactLight()
-                        plannerEditor = PlannerEditorState(item: item, day: day)
+                        openPlannerEditor(PlannerEditorState(item: item, day: day))
                     } label: {
                         HStack {
                             VStack(alignment: .leading) {
