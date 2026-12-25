@@ -5,7 +5,7 @@ final class CurriculumCatalogTests: XCTestCase {
     func testBundledCohortsAndAutomationPlan() throws {
         let catalog = try CurriculumCatalog.load()
         XCTAssertEqual(Set(catalog.index.cohorts.map(\.id)), ["2023", "2024", "2025", "2026"])
-        for (cohort, count, electiveCount) in [("2023", 69, 310), ("2024", 81, 316), ("2025", 80, 318), ("2026", 86, 297)] {
+        for (cohort, count, electiveCount) in [("2023", 69, 310), ("2024", 81, 316), ("2025", 81, 318), ("2026", 86, 297)] {
             let entries = catalog.entries.filter { $0.cohort == cohort }
             XCTAssertEqual(entries.count, count)
             XCTAssertEqual(catalog.index.cohorts.first { $0.id == cohort }?.colleges.count, 14)
@@ -16,7 +16,7 @@ final class CurriculumCatalogTests: XCTestCase {
                 XCTAssertEqual(detail.majorId, entry.major.id)
             }
         }
-        XCTAssertEqual(catalog.entries.count, 316)
+        XCTAssertEqual(catalog.entries.count, 317)
         let resourceRoot = try XCTUnwrap(Bundle.main.url(forResource: "CurriculumResources", withExtension: nil))
         let files = try XCTUnwrap(FileManager.default.enumerator(at: resourceRoot, includingPropertiesForKeys: nil))
         XCTAssertEqual(files.compactMap { $0 as? URL }.filter { $0.pathExtension == "lzma" }.count, 118)
@@ -212,6 +212,42 @@ final class CurriculumCatalogTests: XCTestCase {
         let first = try XCTUnwrap(filtered.entries.first)
         let target = try await header.resolveMajorAsync(cohort: first.cohort, collegeId: first.college.id, majorId: first.id)
         XCTAssertEqual(target, first)
+    }
+
+    func test2025ElectronicInformationMaterialsPlanAndSupplementalSource() throws {
+        let catalog = try CurriculumCatalog.load()
+        let entry = try XCTUnwrap(
+            catalog.search("080421T", cohort: "2025", college: "mse")
+                .first { $0.major.majorName == "电子信息材料" && $0.major.programType == "普通本科" }
+        )
+        XCTAssertEqual(entry.major.verificationStatus, "verified")
+        XCTAssertEqual(entry.major.majorCode, "080421T")
+        XCTAssertEqual(entry.major.graduationMinCredits, "166")
+
+        let (detail, names) = try XCTUnwrap(catalog.detail(for: entry.major))
+        let courses = detail.courseGroups.flatMap(\.courses)
+        XCTAssertEqual(courses.count, 85)
+        XCTAssertEqual(courses.filter { $0.isCore == true }.count, 10)
+        XCTAssertTrue(courses.contains { $0.courseCode == "SEM234311020" && $0.semesters == ["3"] })
+        let aiDesign = try XCTUnwrap(courses.first { $0.courseCode == "MAT602011020" })
+        XCTAssertTrue(aiDesign.nameOverride?.contains("人工智能+") == true)
+
+        let source = try XCTUnwrap(catalog.index.sources.first { $0.sourceId == "2025_mse_eim" })
+        XCTAssertNil(source.officialUrl)
+        XCTAssertFalse((source.sourceEdition ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        XCTAssertEqual(source.pageCount, 20)
+        XCTAssertNil(source.pageURL(1))
+
+        let electives2025 = try XCTUnwrap(catalog.electives(for: "2025"))
+        let progress = calculateCurriculumProgress(
+            major: entry.major,
+            detail: detail,
+            catalog: names,
+            generalElectives: electives2025,
+            directionCode: nil,
+            grades: []
+        )
+        XCTAssertEqual(progress.categories.count, 6)
     }
 
 }

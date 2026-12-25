@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import UPCPocket
 
@@ -114,6 +115,22 @@ final class ServiceDirectoryTests: XCTestCase {
             XCTAssertEqual(Array(venue.officialURL.absoluteString.utf8), Array(address.utf8))
         }
         XCTAssertTrue(LibraryBranch.allCases.allSatisfy { $0.reservationURL == nil })
+    }
+
+    func testServiceDirectoryAndLearningPlatformIconsAreUniqueAndValid() {
+        let directory = ServiceDirectory()
+        func duplicates(in items: [CampusService]) -> [String: [String]] {
+            Dictionary(grouping: items, by: \.icon)
+                .filter { $0.value.count > 1 }
+                .mapValues { $0.map(\.id) }
+        }
+        XCTAssertTrue(duplicates(in: directory.defaultSections.flatMap(\.items)).isEmpty)
+        XCTAssertTrue(duplicates(in: directory.filtered(category: .official, query: "")).isEmpty)
+        XCTAssertTrue(duplicates(in: Array(directory.learningPlatforms.joined())).isEmpty)
+        XCTAssertTrue(duplicates(in: directory.services).isEmpty)
+        for service in directory.services {
+            XCTAssertNotNil(UIImage(systemName: service.icon), "Invalid SF Symbol '\(service.icon)' for \(service.id)")
+        }
     }
 
 }

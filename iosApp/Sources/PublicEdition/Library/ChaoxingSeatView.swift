@@ -273,21 +273,36 @@ private struct ChaoxingRoomRow: View {
 
     var body: some View {
         let free = room.usedCount.map { max(0, room.capacity - $0) }
+        let statusText = free.map { $0 == 0 ? "无余座" : "余 \($0) 座" } ?? "待查询"
         let availability = ChaoxingSeatTimes.availability(room: room, selectedDate: selectedDate)
         Button(action: onOpen) {
             PocketCard {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(room.name).font(.headline).foregroundStyle(.primary)
+                            Text(room.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
                             Text("\(ChaoxingSeatTimes.formatMinute(room.startMinute))–\(ChaoxingSeatTimes.formatMinute(room.endMinute)) · 共 \(room.capacity) 座")
-                                .font(.subheadline)
+                                .font(.subheadline.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        Text(free.map { $0 == 0 ? "无余座" : "余 \($0) 座" } ?? "查看")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(free == 0 ? .red : .blue)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 4) {
+                            Text(statusText)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    (free == 0 ? Color.red : (free == nil ? Color.secondary : Color.blue)).opacity(0.14),
+                                    in: Capsule()
+                                )
+                                .foregroundStyle(free == 0 ? .red : (free == nil ? .secondary : .blue))
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     if let availability {
                         Text(availability)
@@ -310,7 +325,11 @@ private struct ChaoxingRoomDetailView: View {
     let model: ChaoxingModel
     let openOfficial: (URL) -> Void
 
-    @State private var showSeatMap = true
+    @Environment(\.toastCenter) private var toastCenter
+    @State private var hiddenSeats = LibraryHiddenSeatsStore.shared
+    @State private var availableOnly = false
+    @State private var showHiddenSheet = false
+    @State private var showSeatMap = false
     @State private var zoom: CGFloat = 1
     @State private var pan: CGSize = .zero
     @State private var confirmPresented = false
@@ -363,6 +382,17 @@ private struct ChaoxingRoomDetailView: View {
         }
         .onChange(of: model.queryGeneration) { _, _ in confirmPresented = false }
         .onChange(of: model.selectedSeat) { _, _ in confirmPresented = false }
+        .sheet(isPresented: $showHiddenSheet) {
+            if let detail = model.detail {
+                LibraryHiddenSeatsSheet(
+                    store: hiddenSeats,
+                    system: model.kind.hiddenSystem,
+                    buildingID: model.kind.hiddenBuilding,
+                    roomID: String(detail.roomId),
+                    roomTitle: detail.name
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -511,30 +541,69 @@ private struct ChaoxingRoomDetailView: View {
 
     @ViewBuilder
     private func seatModeSection(_ detail: ChaoxingSeatRoomDetail) -> some View {
+        let roomID = String(detail.roomId)
+        let hiddenEntries = hiddenSeats.entries(
+            system: model.kind.hiddenSystem,
+            buildingID: model.kind.hiddenBuilding,
+            roomID: roomID
+        )
+        let hiddenIDs = Set(hiddenEntries.map(\.seatID))
+        let visiblePlaces = detail.places.filter { !hiddenIDs.contains($0.seatNum) }
+        let disabledCount = visiblePlaces.filter { detail.disabledSeatNums.contains($0.seatNum) }.count
+        let usedCount = model.usedSeatsLoaded
+            ? visiblePlaces.filter { !detail.disabledSeatNums.contains($0.seatNum) && model.usedSeats.contains($0.seatNum) }.count
+            : 0
+        let availableCount = model.usedSeatsLoaded
+            ? visiblePlaces.filter { !detail.disabledSeatNums.contains($0.seatNum) && !model.usedSeats.contains($0.seatNum) }.count
+            : 0
+        let selectedCount = (model.selectedSeat.map { !hiddenIDs.contains($0) } ?? false) ? 1 : 0
+        let filteredPlaces = (availableOnly && model.usedSeatsLoaded)
+            ? visiblePlaces.filter { !detail.disabledSeatNums.contains($0.seatNum) && !model.usedSeats.contains($0.seatNum) }
+            : visiblePlaces
+
         if model.querying {
             ProgressView("正在同步当前时段已用座位…")
         }
         PocketCard {
             VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Picker("展示形式", selection: $showSeatMap) {
-                        Text("座位图").tag(true)
-                        Text("座位列表").tag(false)
+                Picker("展示形式", selection: $showSeatMap) {
+                    Text("座位列表").tag(false)
+                    Text("布局图").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        legendDot(.blue, label: model.usedSeatsLoaded ? "可选 \(availableCount)" : "可选")
+                        legendDot(.red, label: model.usedSeatsLoaded ? "已用 \(usedCount)" : "占用未知")
+                        legendDot(.green, label: "已选 \(selectedCount)")
+                        legendDot(.gray, label: "不可约 \(disabledCount)")
+                        if !hiddenEntries.isEmpty {
+                            legendDot(.secondary, label: "已隐藏 \(hiddenEntries.count)")
+                        }
                     }
-                    .pickerStyle(.segmented)
-                    Spacer()
+                    .font(.caption.monospacedDigit())
                 }
-                HStack(spacing: 12) {
-                    legendDot(.blue, label: "可选")
-                    legendDot(.red, label: model.usedSeatsLoaded ? "已用" : "占用未知")
-                    legendDot(.green, label: "已选")
-                    legendDot(.gray, label: "不可约")
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        PocketChip(title: "仅看可用", selected: availableOnly, horizontalPadding: 12) {
+                            availableOnly.toggle()
+                        }
+                        if !hiddenEntries.isEmpty {
+                            PocketChip(title: "已隐藏 (\(hiddenEntries.count))", selected: false, horizontalPadding: 12) {
+                                showHiddenSheet = true
+                            }
+                        }
+                    }
                 }
-                .font(.caption)
+                if let issue = hiddenSeats.storageIssue {
+                    Text(issue).font(.caption).foregroundStyle(.orange)
+                }
 
                 if showSeatMap {
                     ChaoxingSeatCanvas(
-                        places: detail.places,
+                        places: visiblePlaces,
                         usedSeats: model.usedSeats,
                         usedSeatsLoaded: model.usedSeatsLoaded,
                         disabledSeats: detail.disabledSeatNums,
@@ -544,8 +613,21 @@ private struct ChaoxingRoomDetailView: View {
                         pan: $pan,
                         onSelect: { seatNum in model.selectSeat(seatNum) }
                     )
+                } else if filteredPlaces.isEmpty && availableOnly && !visiblePlaces.isEmpty {
+                    StatePanel(
+                        title: "当前时段暂无可用座位",
+                        detail: "可切换查看全部座位，或调整预约时段。",
+                        icon: "tray",
+                        style: .embedded,
+                        actionLabel: "查看全部座位"
+                    ) {
+                        availableOnly = false
+                    }
                 } else {
-                    seatListGrid(places: detail.places, disabledSeats: detail.disabledSeatNums)
+                    Text("长按座位可隐藏，可在「已隐藏」中恢复")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    seatListGrid(places: filteredPlaces, detail: detail)
                 }
             }
         }
@@ -553,29 +635,52 @@ private struct ChaoxingRoomDetailView: View {
 
     @ViewBuilder
     private func timeModeSection(_ detail: ChaoxingSeatRoomDetail) -> some View {
+        let roomID = String(detail.roomId)
+        let hiddenEntries = hiddenSeats.entries(
+            system: model.kind.hiddenSystem,
+            buildingID: model.kind.hiddenBuilding,
+            roomID: roomID
+        )
+        let hiddenIDs = Set(hiddenEntries.map(\.seatID))
+        let visibleCandidates = model.candidatePlaces.filter { !hiddenIDs.contains($0.seatNum) }
         PocketCard {
             VStack(alignment: .leading, spacing: 10) {
+                if !hiddenEntries.isEmpty {
+                    HStack {
+                        Spacer()
+                        PocketChip(title: "已隐藏 (\(hiddenEntries.count))", selected: false, horizontalPadding: 12) {
+                            showHiddenSheet = true
+                        }
+                    }
+                }
                 if model.querying {
                     BusyPanel(title: "正在查询当前时段可用座位")
                 } else if !model.usedSeatsLoaded {
                     Text("选择开始和结束时间后，点击上方“查找可约座位”。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                } else if model.candidatePlaces.isEmpty {
+                } else if visibleCandidates.isEmpty {
                     StatePanel(title: "当前时段暂无可约座位", detail: "可以调整开始/结束时间后重新查找。", icon: "tray")
                 } else {
-                    Text("共 \(model.candidatePlaces.count) 个可约座位（\(detail.name)）")
-                        .font(.headline)
-                    seatListGrid(places: model.candidatePlaces, disabledSeats: detail.disabledSeatNums)
+                    Text("共 \(visibleCandidates.count) 个可约座位（\(detail.name)）")
+                        .font(.headline.monospacedDigit())
+                    Text("长按座位可隐藏，可在「已隐藏」中恢复")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    seatListGrid(places: visibleCandidates, detail: detail)
                 }
             }
         }
     }
 
-    private func seatListGrid(places: [ChaoxingSeatPlace], disabledSeats: Set<String>) -> some View {
-        let columns = [GridItem(.adaptive(minimum: 74), spacing: 8)]
-        return LazyVGrid(columns: columns, spacing: 8) {
-            ForEach(places) { place in
+    private func seatListGrid(places: [ChaoxingSeatPlace], detail: ChaoxingSeatRoomDetail) -> some View {
+        let sorted = LibrarySeatPresentation.sortSeats(places, name: \.seatNum, stableID: \.seatNum)
+        let minWidth = LibrarySeatPresentation.minimumCellWidth(for: sorted.map(\.seatNum))
+        let disabledSeats = detail.disabledSeatNums
+        let roomID = String(detail.roomId)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: minWidth), spacing: 6)], spacing: 6) {
+            ForEach(sorted) { place in
                 let disabled = disabledSeats.contains(place.seatNum)
                 let used = model.usedSeats.contains(place.seatNum)
                 let selected = model.selectedSeat == place.seatNum
@@ -583,22 +688,64 @@ private struct ChaoxingRoomDetailView: View {
                 Button {
                     model.selectSeat(place.seatNum)
                 } label: {
-                    Text(place.seatNum)
-                        .font(.subheadline.weight(.medium))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .padding(.horizontal, 4)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(
-                            tileColor(selected: selected, disabled: disabled, used: used, loaded: model.usedSeatsLoaded),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        )
-                        .foregroundStyle(tileTextColor(selected: selected, disabled: disabled, used: used, loaded: model.usedSeatsLoaded))
+                    HStack(spacing: 3) {
+                        if selected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        Text(place.seatNum)
+                            .font(.subheadline.weight(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                    .padding(.horizontal, 4)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(
+                        tileColor(selected: selected, disabled: disabled, used: used, loaded: model.usedSeatsLoaded),
+                        in: shape
+                    )
+                    .overlay {
+                        if selected {
+                            shape.strokeBorder(Color.green, lineWidth: 1.5)
+                        }
+                    }
+                    .foregroundStyle(tileTextColor(selected: selected, disabled: disabled, used: used, loaded: model.usedSeatsLoaded))
+                    .contentShape(shape)
                 }
                 .buttonStyle(.plain)
                 .disabled(!selectable)
+                .contextMenu {
+                    Button {
+                        hideChaoxingSeat(place.seatNum, roomID: roomID)
+                    } label: {
+                        Label("隐藏此座位", systemImage: "eye.slash")
+                    }
+                }
+                .accessibilityLabel(place.seatNum)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+    private func hideChaoxingSeat(_ seatNum: String, roomID: String) {
+        let entry = LibraryHiddenSeat(
+            system: model.kind.hiddenSystem,
+            buildingID: model.kind.hiddenBuilding,
+            roomID: roomID,
+            seatID: seatNum,
+            nameSnapshot: seatNum
+        )
+        if hiddenSeats.hide(entry) {
+            PocketHaptics.selection()
+            toastCenter.showUndo("已隐藏座位 \(seatNum)", icon: "eye.slash") {
+                _ = hiddenSeats.restore(
+                    system: model.kind.hiddenSystem,
+                    buildingID: model.kind.hiddenBuilding,
+                    roomID: roomID,
+                    seatID: seatNum
+                )
             }
         }
     }
