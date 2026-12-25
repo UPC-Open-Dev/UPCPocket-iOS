@@ -9,6 +9,7 @@ final class OfflineFlowTests: XCTestCase {
 
     func testHomeAddSchedulePreservesFirstCharacterOnFirstOpen() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         let title = "A Schedule \(UUID().uuidString.prefix(6))"
         app.launch()
 
