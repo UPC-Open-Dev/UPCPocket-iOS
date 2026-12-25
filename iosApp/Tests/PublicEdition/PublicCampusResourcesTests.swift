@@ -15,7 +15,7 @@ final class PublicCampusResourcesTests: XCTestCase {
     }
 
     func testFloorPlanResourcesAreAbsentAndLoadFailsClosed() async {
-        for name in ["ZhuoyueFloorA", "ZhuoyueFloorB", "ZhuoyueFloorPage5"] {
+        for name in ["ZhuoyueFloorA", "ZhuoyueFloorB", "ZhuoyueFloorPage5", "WeishiFloorC2"] {
             XCTAssertNil(Bundle.main.url(forResource: name, withExtension: "json"))
             XCTAssertNil(Bundle.main.url(forResource: name, withExtension: "lzma"))
         }
@@ -36,8 +36,13 @@ final class PublicCampusResourcesTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let directory = ServiceDirectory(defaults: defaults)
-        let floor = try XCTUnwrap(directory.filtered(category: .study, query: "卓越楼").first)
-        guard case .floorPlan = floor.route else { return XCTFail("卓越楼应打开原生楼层图") }
+        let floor = try XCTUnwrap(directory.filtered(category: .study, query: "古镇口教学楼").first)
+        XCTAssertEqual(floor.title, "古镇口教学楼平面图")
+        guard case .floorPlan = floor.route else { return XCTFail("古镇口教学楼应打开原生楼层图") }
+        for keyword in ["卓越楼", "惟实楼", "C2"] {
+            let match = try XCTUnwrap(directory.filtered(category: .study, query: keyword).first)
+            guard case .floorPlan = match.route else { return XCTFail("\(keyword) 应打开原生楼层图") }
+        }
         XCTAssertTrue(directory.filtered(category: .life, query: "游泳馆").isEmpty)
         XCTAssertEqual(directory.filtered(category: .campus, query: "教师名录").map(\.id), ["directory"])
     }

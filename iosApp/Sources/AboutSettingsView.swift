@@ -83,7 +83,7 @@ struct AboutSettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-                bullet(EditionViews.online ? "校园卡余额、宿舍电量、空闲教室与图书馆预约可按需同步。" : "校园接口、校园地图和卓越楼平面图入口显示闭源说明。")
+                bullet(EditionViews.online ? "校园卡余额、宿舍电量、空闲教室与图书馆预约可按需同步。" : "校园接口、校园地图和古镇口教学楼平面图入口显示闭源说明。")
             }
         }
     }
@@ -219,7 +219,7 @@ struct AboutSettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 sectionHeader("数据来源与使用边界", icon: "exclamationmark.triangle", color: .orange)
                 bullet(EditionViews.online ? "校方服务受网络与认证策略影响，请以校方页面为准。" : "自 2026 年 12 月 8 日起，校内网络接口与 CAS 认证已按安全要求闭源抽离。公开版保留接口骨架。")
-                bullet(EditionViews.online ? "校园地图与楼层图仅供参考，请留意现场标识。" : "校园地图和卓越楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
+                bullet(EditionViews.online ? "校园地图与楼层图仅供参考，请留意现场标识。" : "校园地图和古镇口教学楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
                 bullet("培养方案进度仅根据随包公开培养方案 JSON 与本机成绩快照本地估算，不作为官方毕业资格审核依据。")
             }
         }
@@ -251,7 +251,7 @@ struct AboutSettingsView: View {
                 Text("Copyright © UPCPocket 开发团队")
                     .font(.subheadline.weight(.medium))
                 bullet("分发衍生作品时须保留版权与署名及原项目链接，并按 AGPL-3.0 提供完整对应源码。修改版支持远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。")
-                bullet("部分校内接口、CAS 认证、校园地图与卓越楼平面图数据已按安全要求闭源抽离。")
+                bullet("部分校内接口、CAS 认证、校园地图与古镇口教学楼平面图数据已按安全要求闭源抽离。")
                 Text("公开源码和 UPCPocketCore 0.4.1 采用 AGPL-3.0-only 许可。随包保留 Core 的上游 MIT 署名与许可。感谢 ZZUPocket、UPC Pocket Android 及参与试用、反馈和调试的同学。")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

@@ -129,7 +129,7 @@ jobs:
         run: |
           set -euo pipefail
           for spec in iosApp/project.yml iosApp/project.shared.yml; do
-            if grep -E 'NSAppTransportSecurity|NSLocationWhenInUseUsageDescription|NSLocationAlwaysAndWhenInUseUsageDescription|CampusMapResources|ZhuoyueFloor' "$spec"; then
+            if grep -E 'NSAppTransportSecurity|NSLocationWhenInUseUsageDescription|NSLocationAlwaysAndWhenInUseUsageDescription|CampusMapResources|ZhuoyueFloor|WeishiFloor' "$spec"; then
               echo "Unexpected private configuration in $spec" >&2
               exit 1
             fi
@@ -172,7 +172,7 @@ jobs:
           assert info.get("CFBundleVersion") == appex_info.get("CFBundleVersion"), "App and widget build numbers differ"
           '
           test ! -e "$app/CampusMapResources"
-          for resource in ZhuoyueFloorA ZhuoyueFloorB ZhuoyueFloorPage5; do
+          for resource in ZhuoyueFloorA ZhuoyueFloorB ZhuoyueFloorPage5 WeishiFloorC2; do
             test ! -e "$app/$resource.json"
             test ! -e "$app/$resource.lzma"
           done
