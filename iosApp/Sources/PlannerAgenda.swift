@@ -496,7 +496,7 @@ struct PlannerEditor: View {
     }
 }
 
-private struct PlannerTitleInput: UIViewRepresentable {
+struct PlannerTitleInput: UIViewRepresentable {
     @Binding var text: String
     let placeholder: String
     let isDisabled: Bool
@@ -534,10 +534,21 @@ private struct PlannerTitleInput: UIViewRepresentable {
         }
     }
 
+    static func resolvedSize(proposal: ProposedViewSize, intrinsic: CGSize) -> CGSize? {
+        let fallbackWidth = intrinsic.width.isFinite && intrinsic.width >= 0 ? intrinsic.width : 0
+        let intrinsicHeight = intrinsic.height.isFinite && intrinsic.height > 0 ? intrinsic.height : 22
+        let height = max(intrinsicHeight, 22)
+        guard let proposedWidth = proposal.width else {
+            return CGSize(width: fallbackWidth, height: height)
+        }
+        guard proposedWidth.isFinite else {
+            return nil
+        }
+        return CGSize(width: max(0, proposedWidth), height: height)
+    }
+
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextField, context: Context) -> CGSize? {
-        let width = proposal.width ?? uiView.intrinsicContentSize.width
-        let height = max(uiView.intrinsicContentSize.height, 22)
-        return CGSize(width: width, height: height)
+        Self.resolvedSize(proposal: proposal, intrinsic: uiView.intrinsicContentSize)
     }
 
     final class Coordinator: NSObject, UITextFieldDelegate {

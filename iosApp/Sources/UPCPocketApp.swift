@@ -195,6 +195,7 @@ struct CampusRootView: View {
     @State private var linkState = CampusLinkCoordinator()
     @State private var guideStore = GuidePreferencesStore()
     @State private var activeGuide: ActiveGuidePresentation?
+    @State private var pendingGuideAction: (@MainActor () -> Void)?
     @State private var autoGuideEvaluated = false
     @AppStorage("timetable.showImported") private var showImported = false
 
@@ -260,8 +261,14 @@ struct CampusRootView: View {
                 openOfficial: { browser.open($0) },
                 syncWidgetSnapshots: syncWidgetSnapshots,
                 onOpenUserGuide: { router.push(.userGuide) },
-                onOpenWhatsNew: { activeGuide = .whatsNew },
-                onOpenOnboarding: { activeGuide = .onboardingReplay },
+                onOpenWhatsNew: {
+                    guard widgetTodoModal.modal == nil, timetable.login == nil else { return }
+                    activeGuide = .whatsNew
+                },
+                onOpenOnboarding: {
+                    guard widgetTodoModal.modal == nil, timetable.login == nil else { return }
+                    activeGuide = .onboardingReplay
+                },
                 canHandleGuideTarget: canHandleGuideTarget,
                 handleGuideTarget: { target in handleGuideTarget(target, dismissGuideFirst: false) }
             )
@@ -313,7 +320,7 @@ struct CampusRootView: View {
         .task(id: autoGuideEvaluationKey) {
             evaluateAutoGuide()
         }
-        .fullScreenCover(item: onboardingBinding) { presentation in
+        .fullScreenCover(item: onboardingBinding, onDismiss: flushPendingGuideAction) { presentation in
             OnboardingOverlay(
                 preferredCampus: featureStore.preferences.preferredCampus,
                 surface: appearance.surface,
@@ -322,28 +329,28 @@ struct CampusRootView: View {
                 onSurfaceChange: { appearance.surface = $0 },
                 onModeChange: { appearance.mode = $0 },
                 onComplete: { openAccount in
-                    dismissActiveGuide(markSeen: presentation == .onboarding)
                     if openAccount {
-                        router.push(.schoolAccount)
+                        pendingGuideAction = { router.push(.schoolAccount) }
                     }
+                    dismissActiveGuide(markSeen: presentation == .onboarding)
                 },
                 onOpenUserGuide: {
+                    pendingGuideAction = { router.push(.userGuide) }
                     dismissActiveGuide(markSeen: presentation == .onboarding)
-                    router.push(.userGuide)
                 },
                 isReplay: presentation == .onboardingReplay
             )
             .environment(\.appearance, appearance)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
-        .sheet(isPresented: whatsNewBinding) {
+        .sheet(isPresented: whatsNewBinding, onDismiss: flushPendingGuideAction) {
             WhatsNewSheet(
                 release: GuideEdition.currentRelease,
                 canNavigate: canHandleGuideTarget,
                 onAction: { target in handleGuideTarget(target, dismissGuideFirst: true) },
                 onOpenUserGuide: {
+                    pendingGuideAction = { router.push(.userGuide) }
                     dismissActiveGuide(markSeen: true)
-                    router.push(.userGuide)
                 },
                 onDismiss: { dismissActiveGuide(markSeen: true) }
             )
@@ -408,10 +415,22 @@ struct CampusRootView: View {
         true
     }
 
+    private func flushPendingGuideAction() {
+        guard activeGuide == nil, let action = pendingGuideAction else { return }
+        pendingGuideAction = nil
+        action()
+    }
+
     private func handleGuideTarget(_ target: GuideTarget, dismissGuideFirst: Bool) {
         if dismissGuideFirst && activeGuide != nil {
+            pendingGuideAction = { applyGuideTarget(target) }
             dismissActiveGuide(markSeen: true)
+            return
         }
+        applyGuideTarget(target)
+    }
+
+    private func applyGuideTarget(_ target: GuideTarget) {
         switch target {
         case .tab(let destination):
             select(destination)

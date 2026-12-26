@@ -262,7 +262,10 @@ func calculateCurriculumProgress(
             groupedModules.append((key, [module]))
         }
     }
-    let moduleNameByKey = Dictionary(uniqueKeysWithValues: groupedModules.map { ($0.key, $0.group.first!.name) })
+    let moduleNameByKey = Dictionary(
+        groupedModules.compactMap { item in item.group.first.map { (item.key, $0.name) } },
+        uniquingKeysWith: { first, _ in first }
+    )
     let validModuleKeys = Set(groupedModules.map(\.key))
     let combined = modules.contains {
         let key = ProgressMatcher.moduleKey($0.name)
@@ -460,7 +463,13 @@ func calculateCurriculumProgress(
             routeUnmatched(grade)
             continue
         }
-        let identity = ids.count == 1 ? ids.first! : (!code.isEmpty ? "c:\(code)" : "n:\(name)")
+        let identity: String = if ids.count == 1, let singleId = ids.first {
+            singleId
+        } else if !code.isEmpty {
+            "c:\(code)"
+        } else {
+            "n:\(name)"
+        }
         assignments[identity, default: []].append((category, grade))
     }
 
@@ -529,7 +538,7 @@ func calculateCurriculumProgress(
         let remaining = required.map { max(.zero, $0 - completed) }
         return CurriculumCreditProgressLine(
             key: key,
-            name: group.first!.name,
+            name: group.first?.name ?? key,
             earned: completed,
             required: required,
             remaining: remaining

@@ -83,7 +83,7 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
     }
 
     func updateUIViewController(_ controller: CampusTabPagerController<Screen>, context: Context) {
-        controller.update(userInterfaceStyle: userInterfaceStyle)
+        controller.update(userInterfaceStyle: userInterfaceStyle, deferObservableMutations: true)
     }
 }
 
@@ -124,6 +124,8 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     private var lastSyncedSelection: CampusDestination
     private var lastLayoutSize: CGSize = .zero
     private var prewarmTask: Task<Void, Never>?
+    private var deferredChromeClearTask: Task<Void, Never>?
+    private var deferredMountTask: Task<Void, Never>?
 
     var mountedDestinations: Set<CampusDestination> { Set(hosts.keys) }
 
@@ -166,6 +168,8 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
 
     deinit {
         prewarmTask?.cancel()
+        deferredChromeClearTask?.cancel()
+        deferredMountTask?.cancel()
     }
 
     override var keyCommands: [UIKeyCommand]? {
@@ -242,24 +246,45 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         }
     }
 
-    func update(userInterfaceStyle: UIUserInterfaceStyle? = nil) {
+    func update(userInterfaceStyle: UIUserInterfaceStyle? = nil, deferObservableMutations: Bool = false) {
         if let userInterfaceStyle, overrideUserInterfaceStyle != userInterfaceStyle {
             overrideUserInterfaceStyle = userInterfaceStyle
         }
-        syncFromState()
+        syncFromState(deferObservableMutations: deferObservableMutations)
     }
 
-    private func syncFromState() {
+    private func clearChromePagingState(deferred: Bool) {
+        deferredChromeClearTask?.cancel()
+        deferredChromeClearTask = nil
+        guard chrome.isInteractivePaging || chrome.liveProgress != nil else { return }
+        if deferred {
+            deferredChromeClearTask = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled, !self.isUserInteracting else { return }
+                self.deferredChromeClearTask = nil
+                if self.chrome.isInteractivePaging {
+                    self.chrome.isInteractivePaging = false
+                }
+                if self.chrome.liveProgress != nil {
+                    self.chrome.liveProgress = nil
+                }
+            }
+        } else {
+            chrome.isInteractivePaging = false
+            chrome.liveProgress = nil
+        }
+    }
+
+    private func syncFromState(deferObservableMutations: Bool = false) {
         mountVisitedPages()
 
         let canScroll = router.atRoot && !tabs.isPagingLocked
         pagingScrollView.isScrollEnabled = canScroll
         if isUserInteracting && (!canScroll || !chrome.isInteractivePaging) {
-            cancelInteractivePaging()
+            cancelInteractivePaging(deferObservableMutations: deferObservableMutations)
         }
 
         syncAccessibilityVisibility()
-        syncSelectionOffsetIfNeeded()
+        syncSelectionOffsetIfNeeded(deferObservableMutations: deferObservableMutations)
     }
 
     private func mountVisitedPages() {
@@ -316,7 +341,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         }
     }
 
-    private func syncSelectionOffsetIfNeeded() {
+    private func syncSelectionOffsetIfNeeded(deferObservableMutations: Bool = false) {
         let width = view.bounds.width
         let targetX = targetOffsetX(for: tabs.selection, width: width)
         let selectionChanged = lastSyncedSelection != tabs.selection
@@ -326,8 +351,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         if !isUserInteracting || (!pagingScrollView.isDragging && selectionChanged) {
             if isUserInteracting {
                 isUserInteracting = false
-                chrome.isInteractivePaging = false
-                chrome.liveProgress = nil
+                clearChromePagingState(deferred: deferObservableMutations)
             }
             if abs(pagingScrollView.contentOffset.x - targetX) > 0.5 || pagingScrollView.isDecelerating {
                 pagingScrollView.setContentOffset(CGPoint(x: targetX, y: 0), animated: false)
@@ -365,17 +389,21 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
 
         let lower = max(0, min(all.count - 1, Int(floor(raw))))
         let upper = max(0, min(all.count - 1, Int(ceil(raw))))
-        var mountedNew = false
-        for index in Set([lower, upper]) {
-            let destination = all[index]
-            if hosts[destination] == nil {
-                tabs.ensureVisited(destination)
-                mountedNew = true
+        let missing = Set([lower, upper]).map { all[$0] }.filter { hosts[$0] == nil }
+        if !missing.isEmpty && deferredMountTask == nil {
+            deferredMountTask = Task { @MainActor [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                self.deferredMountTask = nil
+                var mountedNew = false
+                for destination in missing where self.hosts[destination] == nil {
+                    self.tabs.ensureVisited(destination)
+                    mountedNew = true
+                }
+                if mountedNew {
+                    self.mountVisitedPages()
+                    self.syncAccessibilityVisibility()
+                }
             }
-        }
-        if mountedNew {
-            mountVisitedPages()
-            syncAccessibilityVisibility()
         }
     }
 
@@ -425,10 +453,9 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         scheduleAdjacentPrewarm(around: target)
     }
 
-    private func cancelInteractivePaging() {
+    private func cancelInteractivePaging(deferObservableMutations: Bool = false) {
         isUserInteracting = false
-        chrome.isInteractivePaging = false
-        chrome.liveProgress = nil
+        clearChromePagingState(deferred: deferObservableMutations)
         let width = view.bounds.width
         if width > 0 {
             pagingScrollView.setContentOffset(CGPoint(x: targetOffsetX(for: tabs.selection, width: width), y: 0), animated: false)

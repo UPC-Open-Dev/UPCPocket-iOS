@@ -57,7 +57,21 @@ struct CampusRouteMatch: Equatable, Sendable {
 struct CampusRoutePosition: Equatable, Sendable {
     let segmentIndex: Int
     let fraction: Double
-    let point: MapPoint
+    let lon: Double
+    let lat: Double
+
+    var point: MapPoint { MapPoint(lon: lon, lat: lat) }
+
+    init(segmentIndex: Int, fraction: Double, lon: Double, lat: Double) {
+        self.segmentIndex = segmentIndex
+        self.fraction = fraction
+        self.lon = lon
+        self.lat = lat
+    }
+
+    init(segmentIndex: Int, fraction: Double, point: MapPoint) {
+        self.init(segmentIndex: segmentIndex, fraction: fraction, lon: point.lon, lat: point.lat)
+    }
 }
 
 

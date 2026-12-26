@@ -114,7 +114,7 @@ final class LostFoundApiClient: Sendable {
         self.transport = transport ?? Self.makeDefaultTransport()
     }
 
-    static func makeDefaultTransport() -> LostFoundHTTPTransport {
+    private static let sharedSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -123,9 +123,12 @@ final class LostFoundApiClient: Sendable {
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 25
         let delegate = LostFoundNoRedirectDelegate()
-        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    }()
+
+    static func makeDefaultTransport() -> LostFoundHTTPTransport {
+        let session = sharedSession
         return { request in
-            // Keep delegate strongly retained by session; URLSession retains its delegate until invalidated.
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw URLError(.badServerResponse)
