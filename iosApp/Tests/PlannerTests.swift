@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import UPCPocket
 
@@ -379,6 +381,39 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(reopened.items(on: day).map(\.title), ["最终版本"])
         XCTAssertEqual(reopened.records.map(\.minutes), [15])
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
+
+    func testPlannerTitleInputResolvedSizeRejectsNonFiniteAndNegativeDimensions() {
+        let noIntrinsic = CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
+        XCTAssertNil(PlannerTitleInput.resolvedSize(proposal: .infinity, intrinsic: noIntrinsic))
+        XCTAssertEqual(
+            PlannerTitleInput.resolvedSize(proposal: .unspecified, intrinsic: noIntrinsic),
+            CGSize(width: 0, height: 22)
+        )
+        XCTAssertEqual(
+            PlannerTitleInput.resolvedSize(proposal: ProposedViewSize(width: -12, height: nil), intrinsic: CGSize(width: 80, height: 34)),
+            CGSize(width: 0, height: 34)
+        )
+        XCTAssertEqual(
+            PlannerTitleInput.resolvedSize(proposal: ProposedViewSize(width: 240, height: nil), intrinsic: CGSize(width: 80, height: 18)),
+            CGSize(width: 240, height: 22)
+        )
+        XCTAssertNil(PlannerTitleInput.resolvedSize(proposal: ProposedViewSize(width: .nan, height: nil), intrinsic: CGSize(width: 80, height: 22)))
+    }
+
+    func testTaskReminderPlanToleratesDuplicateReminderIDs() {
+        let id = UUID()
+        let first = TaskReminder(id: id, time: Date(timeIntervalSince1970: 1_700_000_000))
+        let duplicate = TaskReminder(id: id, time: Date(timeIntervalSince1970: 1_700_000_600))
+        let plan = TaskReminderPlan.make(
+            reminders: [first, duplicate],
+            existing: ["prefix.\(id.uuidString)": first.fireDate],
+            capacity: 10,
+            prefix: "prefix.",
+            preferredID: nil
+        )
+        XCTAssertEqual(plan.matching, ["prefix.\(id.uuidString)"])
+        XCTAssertTrue(plan.obsolete.isEmpty)
     }
 
 }

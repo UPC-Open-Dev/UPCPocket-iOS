@@ -69,9 +69,9 @@ struct AcademicCalendarView: View {
 
     private static func makeMonthGrid(month: Date, data: AcademicCalendarData) -> MonthGrid {
         let weeks = AcademicCalendarData.weeks(in: month)
-        let milestones = Dictionary(uniqueKeysWithValues: weeks.flatMap { $0 }.map {
+        let milestones = Dictionary(weeks.flatMap { $0 }.map {
             ($0, data.events(on: $0).filter(\.milestone))
-        })
+        }, uniquingKeysWith: { first, _ in first })
         return MonthGrid(weeks: weeks, milestones: milestones)
     }
 

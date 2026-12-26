@@ -25,7 +25,7 @@ struct TaskReminderPlan {
         reminders: [TaskReminder], existing: [String: Date?], capacity: Int,
         prefix: String, preferredID: UUID?
     ) -> Self {
-        let dates = Dictionary(uniqueKeysWithValues: reminders.map { (prefix + $0.id.uuidString, $0.fireDate) })
+        let dates = Dictionary(reminders.map { (prefix + $0.id.uuidString, $0.fireDate) }, uniquingKeysWith: { first, _ in first })
         let matching = Set(existing.compactMap { id, date in
             dates[id] != nil && dates[id] == date ? id : nil
         })
@@ -119,7 +119,7 @@ enum TaskReminders {
         let existing = await center.pendingNotificationRequests()
         let capacity = max(0, pendingLimit - existing.filter { !$0.identifier.hasPrefix(prefix) }.count)
         let taskRequests = existing.filter { $0.identifier.hasPrefix(prefix) }
-        let existingDates = Dictionary(uniqueKeysWithValues: taskRequests.map { ($0.identifier, $0.trigger?.calendarFireDate) })
+        let existingDates = Dictionary(taskRequests.map { ($0.identifier, $0.trigger?.calendarFireDate) }, uniquingKeysWith: { first, _ in first })
         let plan = TaskReminderPlan.make(reminders: authorized ? reminders : [], existing: existingDates, capacity: capacity,
                                          prefix: prefix, preferredID: preferredID)
         center.removePendingNotificationRequests(withIdentifiers: plan.obsolete)

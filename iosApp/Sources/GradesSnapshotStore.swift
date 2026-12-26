@@ -153,7 +153,7 @@ struct GradesSnapshot: Codable, Equatable, Sendable {
     func toGradesReport() -> GradesReport {
         let kotlinTerms = terms.map { GradesTerm(year: $0.year, term: $0.term) }
         let kotlinCurrent = currentTerm.map { GradesTerm(year: $0.year, term: $0.term) }
-        let byKey = Dictionary(uniqueKeysWithValues: results.map { ($0.term.key, $0) })
+        let byKey = Dictionary(results.map { ($0.term.key, $0) }, uniquingKeysWith: { _, latest in latest })
         let termResults = zip(terms, kotlinTerms).map { term, kTerm -> GradesTermResult in
             guard let item = byKey[term.key] else {
                 return GradesTermResult(term: kTerm, state: .notRequested, rows: [], error: nil, fetchedAtEpochMillis: nil)

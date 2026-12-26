@@ -1,5 +1,7 @@
 package com.upcpocket.shared
 
+import kotlinx.coroutines.CancellationException
+
 enum class PocketError {
     INVALID_INPUT,
     AUTH_REQUIRED,
@@ -25,6 +27,10 @@ internal inline fun <T : Any> pocketResult(block: () -> T): PocketResult<T> = tr
     PocketResult(block(), null)
 } catch (failure: PocketFailure) {
     PocketResult(null, failure.error)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    PocketResult(null, PocketError.PROTOCOL)
 }
 
 internal fun <T : Any> closedSourceResult(): PocketResult<T> = PocketResult(null, PocketError.CLOSED_SOURCE)

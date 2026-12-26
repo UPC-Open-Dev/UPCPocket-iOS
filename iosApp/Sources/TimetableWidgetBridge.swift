@@ -269,7 +269,7 @@ final class TimetableWidgetBridge {
     }
 
     private static func agendaByDay(planner: LocalPlanner, days: [String]) -> [String: [TimetableWidgetAgendaItem]] {
-        return Dictionary(uniqueKeysWithValues: days.map { day in
+        return Dictionary(days.map { day in
             var items: [TimetableWidgetAgendaItem] = []
             var seen = Set<UUID>()
             for todo in planner.dueItems(on: day) where seen.insert(todo.id).inserted {
@@ -306,7 +306,7 @@ final class TimetableWidgetBridge {
                     < ($1.startMinute, $1.isTodo ? 1 : 0, $1.title, $1.id.uuidString)
             }
             return (day, items)
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func isCurrent(

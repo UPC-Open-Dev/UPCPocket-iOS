@@ -174,10 +174,10 @@ actor DiagnosticStorage {
         let now = nowMillis()
         compactLocked(now: now)
         let records = readParsedLines()
-        guard !records.isEmpty, gate.snapshot().epoch == expectedEpoch else { return nil }
+        guard let first = records.first, let last = records.last, gate.snapshot().epoch == expectedEpoch else { return nil }
 
-        let firstMillis = records.first!.event.timestampEpochMillis
-        let lastMillis = records.last!.event.timestampEpochMillis
+        let firstMillis = first.event.timestampEpochMillis
+        let lastMillis = last.event.timestampEpochMillis
         let recentErrors = records.reversed()
             .filter { $0.event.result != .ok }
             .prefix(8)
