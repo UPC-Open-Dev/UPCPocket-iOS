@@ -553,8 +553,23 @@ struct CurriculumMajorView: View {
         }
     }
 
+    private var allNoteLines: [String] {
+        var result: [String] = []
+        if let verificationNote = major.verificationNote {
+            result.append(verificationNote)
+        }
+        result.append(contentsOf: major.trackRules)
+        result.append(contentsOf: major.notes)
+        if let detail {
+            result.append(contentsOf: detail.detailNotes)
+            result.append(contentsOf: detail.conflicts.map(\.description))
+        }
+        return result
+    }
+
     private var notesBreakdown: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let noteLines = allNoteLines
+        return VStack(alignment: .leading, spacing: 12) {
             if let detail, !detail.sections.isEmpty {
                 PocketCard(usesGlass: false) {
                     VStack(alignment: .leading, spacing: 10) {
@@ -569,12 +584,10 @@ struct CurriculumMajorView: View {
             PocketCard(usesGlass: false) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("说明与备注").font(.headline)
-                    let allLines = [major.verificationNote].compactMap { $0 } + major.trackRules + major.notes
-                        + (detail?.detailNotes ?? []) + (detail?.conflicts.map(\.description) ?? [])
-                    if allLines.isEmpty {
+                    if noteLines.isEmpty {
                         Text("暂无额外备注。").font(.subheadline).foregroundStyle(.secondary)
                     } else {
-                        lines(allLines)
+                        lines(noteLines)
                     }
                 }
             }
@@ -684,71 +697,79 @@ struct CurriculumMajorView: View {
             ForEach(filtered.indices, id: \.self) { index in
                 let (group, items) = filtered[index]
                 if !items.isEmpty || (!hasFilter && group.selectionRule != nil) {
-                    let isExpanded = hasFilter || expandedGroups.contains(group.groupId)
-                    let summaryRight = [group.minCredits.map { "\($0) 学分" }, "\(items.count)门"].compactMap { $0 }.joined(separator: " · ")
-                    let badgeLabel = group.scope == "minor" ? "辅修" : "主修"
-                    PocketCard(usesGlass: false) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Button {
-                                if expandedGroups.contains(group.groupId) {
-                                    expandedGroups.remove(group.groupId)
-                                } else {
-                                    expandedGroups.insert(group.groupId)
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Text(badgeLabel)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Color.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(appearance.resolvedSelectionColor, in: Capsule())
-                                    Text(group.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .multilineTextAlignment(.leading)
-                                    Spacer(minLength: 4)
-                                    Text(summaryRight)
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                        .foregroundStyle(appearance.resolvedAccentColor)
-                                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                    courseGroupCard(group: group, items: items, hasFilter: hasFilter)
+                }
+            }
+        }
+    }
 
-                            if isExpanded {
-                                if let rule = group.selectionRule {
-                                    Text(rule).font(.footnote).foregroundStyle(.secondary)
+    private func courseGroupCard(
+        group: CurriculumCatalog.CourseGroup,
+        items: [CurriculumCatalog.Course],
+        hasFilter: Bool
+    ) -> some View {
+        let isExpanded = hasFilter || expandedGroups.contains(group.groupId)
+        let summaryRight = [group.minCredits.map { "\($0) 学分" }, "\(items.count)门"].compactMap { $0 }.joined(separator: " · ")
+        let badgeLabel = group.scope == "minor" ? "辅修" : "主修"
+        return PocketCard(usesGlass: false) {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    if expandedGroups.contains(group.groupId) {
+                        expandedGroups.remove(group.groupId)
+                    } else {
+                        expandedGroups.insert(group.groupId)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(badgeLabel)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(appearance.resolvedSelectionColor, in: Capsule())
+                        Text(group.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 4)
+                        Text(summaryRight)
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .foregroundStyle(appearance.resolvedAccentColor)
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if isExpanded {
+                    if let rule = group.selectionRule {
+                        Text(rule).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(items) { item in
+                        Divider()
+                        let title = name(item)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(title).font(.subheadline.weight(.medium))
+                            Text([item.courseCode, item.credits.map { "\($0) 学分" }, item.semesterDescription,
+                                  (item.required ?? true) ? "必修" : "选修"]
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.footnote).foregroundStyle(.secondary)
+                            if let weeks = item.weeksText { Text("原表周数：\(weeks)").font(.footnote) }
+                            else if let hours = item.totalHours { Text("原表学时：\(hours)").font(.footnote) }
+                            if let note = item.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                            if let url = source?.pageURL(item.pdfPage) {
+                                Link("核对 PDF 第 \(item.pdfPage) 页", destination: url).font(.footnote)
+                            }
+                            if let openCourseEval, !title.isEmpty, title != "原表未标注课程名" {
+                                Button {
+                                    openCourseEval(title, true)
+                                } label: {
+                                    Label("查课程评价", systemImage: "star.bubble")
+                                        .font(.footnote)
                                 }
-                                ForEach(items) { item in
-                                    Divider()
-                                    let title = name(item)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(title).font(.subheadline.weight(.medium))
-                                        Text([item.courseCode, item.credits.map { "\($0) 学分" }, item.semesterDescription,
-                                              (item.required ?? true) ? "必修" : "选修"]
-                                            .compactMap { $0 }.joined(separator: " · "))
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                        if let weeks = item.weeksText { Text("原表周数：\(weeks)").font(.footnote) }
-                                        else if let hours = item.totalHours { Text("原表学时：\(hours)").font(.footnote) }
-                                        if let note = item.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
-                                        if let url = source?.pageURL(item.pdfPage) {
-                                            Link("核对 PDF 第 \(item.pdfPage) 页", destination: url).font(.footnote)
-                                        }
-                                        if let openCourseEval, !title.isEmpty, title != "原表未标注课程名" {
-                                            Button {
-                                                openCourseEval(title, true)
-                                            } label: {
-                                                Label("查课程评价", systemImage: "star.bubble")
-                                                    .font(.footnote)
-                                            }
-                                            .buttonStyle(.borderless)
-                                        }
-                                    }
-                                }
+                                .buttonStyle(.borderless)
                             }
                         }
                     }
