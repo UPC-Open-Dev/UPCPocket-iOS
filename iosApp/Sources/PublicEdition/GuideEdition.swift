@@ -5,8 +5,22 @@ enum GuideEdition {
         releaseId: "2.2.4",
         versionLabel: "1.2 · 2.2.4 对齐",
         headline: "2.2.4 对齐更新亮点",
-        subtitle: "公开版新增失物招领、课表自建课程、专注记录删除与内置使用说明书",
+        subtitle: "新增食堂评价与课程评价、统一校园邮箱账号、作业日程联动与系统衬线字体",
         highlights: [
+            ReleaseHighlight(
+                id: "dining",
+                title: "新增食堂评价与底栏开关",
+                summary: "支持竹山餐厅 2F/3F 垂直平面图、列表图览、菜品搜索与带图食评；可在设置切换 4/5 底栏。",
+                icon: "fork.knife",
+                action: GuideAction(label: "去食堂页", target: .dining)
+            ),
+            ReleaseHighlight(
+                id: "course_eval",
+                title: "新增课程评价（六维雷达图）",
+                summary: "按教师或课程名查询六维评分、考核方式统计与多学期折叠开课；支持从培养方案、通讯录和课表直达。",
+                icon: "star.bubble",
+                action: GuideAction(label: "去看看", target: .courseEval)
+            ),
             ReleaseHighlight(
                 id: "lost_found",
                 title: "新增失物招领",
@@ -15,9 +29,16 @@ enum GuideEdition {
                 action: GuideAction(label: "去看看", target: .lostFound)
             ),
             ReleaseHighlight(
+                id: "homework_serif",
+                title: "作业联动与系统衬线字体",
+                summary: "「+」菜单支持新增日程/待办/作业并整合到首页和课表时间线；外观默认采用系统衬线字体并可切回无衬线。",
+                icon: "textformat",
+                action: GuideAction(label: "打开外观", target: .appearance)
+            ),
+            ReleaseHighlight(
                 id: "custom_timetable",
                 title: "课表本机自建课程与组件同步",
-                summary: "支持在课表页添加、编辑与删除本机自建课程，并同步展示到桌面课表组件。",
+                summary: "支持在课表页添加、编辑与删除本机自定义日程/课程，并同步展示到桌面课表组件。",
                 icon: "calendar",
                 action: GuideAction(label: "去课表页", target: .tab(.timetable))
             ),
@@ -103,15 +124,15 @@ enum GuideEdition {
             entries: [
                 GuideEntry(
                     id: "ui_styles",
-                    title: "切换表面样式与配色",
-                    summary: "支持液态玻璃与质感表面、浅深模式、取色卡与自定义背景。",
+                    title: "切换表面样式、衬线字体与配色",
+                    summary: "支持液态玻璃与质感表面、浅深模式、系统衬线/无衬线字体、取色卡与自定义背景。",
                     steps: [
                         "进入「设置 → 应用 → 外观」。",
-                        "选择「液态玻璃」或「质感」，并按需切换显示模式、强调色与字体大小。",
-                        "可通过系统 PhotosPicker 选取全局或校园卡背景图并调节可见度。",
+                        "默认采用零体积增量的系统衬线字体（宋体风格），可在「字体」中切换为系统无衬线。",
+                        "按需切换「液态玻璃」或「质感」、显示模式、强调色及背景图。",
                     ],
                     note: "开启系统「减弱透明度」时自动切换为高对比实色样式。",
-                    keywords: "外观 主题 液态玻璃 质感 深色 浅色 背景 字体",
+                    keywords: "外观 主题 液态玻璃 质感 深色 浅色 背景 字体 衬线 宋体 无衬线",
                     action: GuideAction(label: "打开外观设置", target: .appearance)
                 ),
                 GuideEntry(
@@ -149,14 +170,15 @@ enum GuideEdition {
                 ),
                 GuideEntry(
                     id: "todo_focus",
-                    title: "日程待办与专注记录",
-                    summary: "本机日程、待办排序、一次性提醒以及番茄钟记录删除撤销。",
+                    title: "日程待办、作业与专注记录",
+                    summary: "「+」菜单统一新增日程、待办与作业，并保留番茄钟记录删除撤销。",
                     steps: [
-                        "在首页或课表打开「个人日程与待办」，可按日期、重要度或手动顺序整理待办。",
-                        "在底部「专注」开始番茄钟，后台结束时可接收系统通知提醒。",
-                        "在专注记录列表中可删除单条记录，误删后可立即撤销恢复。",
+                        "在首页或课表点击「+」可新增日程、待办或作业，作业支持关联课程、截止日期与平台链接。",
+                        "在「全部待办」与日历时间线中查看待办与未完成作业，支持撤销删除。",
+                        "在底部「专注」使用番茄钟，删除专注记录后可立即撤销恢复。",
                     ],
-                    keywords: "待办 日程 提醒 排序 专注 番茄钟 删除 撤销 统计",
+                    note: "作业记录仅保存在本机，换号或删号时不会清空。",
+                    keywords: "待办 日程 作业 提醒 排序 专注 番茄钟 删除 撤销 统计",
                     action: GuideAction(label: "去专注页", target: .tab(.focus))
                 ),
             ]
@@ -198,6 +220,32 @@ enum GuideEdition {
             subtitle: "失物招领、通讯录、古镇口教学楼平面图与闭源说明",
             icon: "building.2",
             entries: [
+                GuideEntry(
+                    id: "dining",
+                    title: "食堂评价与 4/5 底栏开关",
+                    summary: "竹山餐厅 2F/3F 垂直平面图、列表图览、菜品搜索、收藏与带图食评。",
+                    steps: [
+                        "通过底栏「食堂」或「服务 → 校园生活 → 食堂评价」进入。",
+                        "可切换「地形」平面图与「列表」视图，或跨楼层搜索档口与菜品。",
+                        "在「设置 → 应用」可开关「底栏显示「食堂」」，关闭后仍可从服务页进入。",
+                    ],
+                    note: "使用独立校园评价账号（@s.upc.edu.cn / @upc.edu.cn），不读取学校 CAS 密码。",
+                    keywords: "食堂 餐厅 干饭 竹山 档口 评价 底栏",
+                    action: GuideAction(label: "打开食堂评价", target: .dining)
+                ),
+                GuideEntry(
+                    id: "course_eval",
+                    title: "课程评价与跨页联动",
+                    summary: "查看教师与课程六维评分（4.0–5.0）、考核方式统计与多学期折叠授课记录。",
+                    steps: [
+                        "在「服务 → 学习与空间 → 课程评价」按教师或「仅搜课程」查找。",
+                        "也可从培养方案课程、教师名录或课表课程详情直接点击「查课程评价」。",
+                        "提交评分需使用学生邮箱账号（@s.upc.edu.cn）；教职工邮箱可浏览和提交资料纠错。",
+                    ],
+                    note: "评分达到独立评价人数门槛后公开雷达图；与学校 CAS 账号完全隔离。",
+                    keywords: "课程评价 评教 教师 雷达图 六维 给分 考勤 考核方式",
+                    action: GuideAction(label: "打开课程评价", target: .courseEval)
+                ),
                 GuideEntry(
                     id: "lost_found",
                     title: "失物招领",

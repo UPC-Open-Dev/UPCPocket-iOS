@@ -209,8 +209,25 @@ final class GuideFeatureTests: XCTestCase {
             "GuideEdition release highlights should include 失物招领"
         )
         XCTAssertTrue(
-            GuideEdition.manualCategories.flatMap(\.entries).contains { $0.id == "lost_found" && $0.title == "失物招领" },
+            release.highlights.contains { $0.id == "dining" && $0.title.contains("食堂") },
+            "GuideEdition release highlights should include 食堂评价"
+        )
+        XCTAssertTrue(
+            release.highlights.contains { $0.id == "course_eval" && $0.title.contains("课程评价") },
+            "GuideEdition release highlights should include 课程评价"
+        )
+        let manualEntries = GuideEdition.manualCategories.flatMap(\.entries)
+        XCTAssertTrue(
+            manualEntries.contains { $0.id == "lost_found" && $0.title == "失物招领" },
             "GuideEdition manual should include 失物招领"
+        )
+        XCTAssertTrue(
+            manualEntries.contains { $0.id == "dining" && $0.action?.target == .dining },
+            "GuideEdition manual should include 食堂评价"
+        )
+        XCTAssertTrue(
+            manualEntries.contains { $0.id == "course_eval" && $0.action?.target == .courseEval },
+            "GuideEdition manual should include 课程评价"
         )
     }
 }

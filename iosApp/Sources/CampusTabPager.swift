@@ -7,6 +7,7 @@ struct CampusTabPager<Screen: View>: View {
     @Environment(\.homePreferences) private var homePreferences
     @Environment(\.diagnostics) private var diagnostics
     @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.homeworkStore) private var homeworkStore
     @Environment(SchoolAccountModel.self) private var schoolAccount
 
     let tabs: CampusRootTabs
@@ -24,9 +25,11 @@ struct CampusTabPager<Screen: View>: View {
             homePreferences: homePreferences,
             diagnostics: diagnostics,
             toastCenter: toastCenter,
+            homeworkStore: homeworkStore,
             schoolAccount: schoolAccount,
             selection: tabs.selection,
             visited: tabs.visited,
+            destinations: tabs.destinations,
             isPagingLocked: tabs.isPagingLocked,
             atRoot: router.atRoot,
             isInteractivePaging: chrome.isInteractivePaging,
@@ -56,9 +59,11 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
     let toastCenter: PocketToastCenter
+    let homeworkStore: LearningAssignmentStore
     let schoolAccount: SchoolAccountModel
     let selection: CampusDestination
     let visited: [CampusDestination]
+    let destinations: [CampusDestination]
     let isPagingLocked: Bool
     let atRoot: Bool
     let isInteractivePaging: Bool
@@ -75,6 +80,7 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
             homePreferences: homePreferences,
             diagnostics: diagnostics,
             toastCenter: toastCenter,
+            homeworkStore: homeworkStore,
             schoolAccount: schoolAccount,
             userInterfaceStyle: userInterfaceStyle,
             onSelect: onSelect,
@@ -113,6 +119,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     private let homePreferences: HomePreferencesModel
     private let diagnostics: DiagnosticSettingsModel
     private let toastCenter: PocketToastCenter
+    private let homeworkStore: LearningAssignmentStore
     private let schoolAccount: SchoolAccountModel
     private let onSelect: (CampusDestination) -> Void
     private let screen: (CampusDestination) -> Screen
@@ -122,6 +129,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     private var isAdjustingLayout = false
     private(set) var isUserInteracting = false
     private var lastSyncedSelection: CampusDestination
+    private var lastSyncedDestinations: [CampusDestination]
     private var lastLayoutSize: CGSize = .zero
     private var prewarmTask: Task<Void, Never>?
     private var deferredChromeClearTask: Task<Void, Never>?
@@ -141,6 +149,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         homePreferences: HomePreferencesModel,
         diagnostics: DiagnosticSettingsModel,
         toastCenter: PocketToastCenter,
+        homeworkStore: LearningAssignmentStore? = nil,
         schoolAccount: SchoolAccountModel,
         userInterfaceStyle: UIUserInterfaceStyle = .unspecified,
         onSelect: @escaping (CampusDestination) -> Void,
@@ -153,10 +162,12 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         self.homePreferences = homePreferences
         self.diagnostics = diagnostics
         self.toastCenter = toastCenter
+        self.homeworkStore = homeworkStore ?? .inMemory()
         self.schoolAccount = schoolAccount
         self.onSelect = onSelect
         self.screen = screen
         self.lastSyncedSelection = tabs.selection
+        self.lastSyncedDestinations = tabs.destinations
         super.init(nibName: nil, bundle: nil)
         overrideUserInterfaceStyle = userInterfaceStyle
     }
@@ -174,7 +185,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
 
     override var keyCommands: [UIKeyCommand]? {
         guard router.atRoot else { return nil }
-        return CampusDestination.allCases.enumerated().map { index, item in
+        return tabs.destinations.enumerated().map { index, item in
             let command = UIKeyCommand(
                 title: item.title,
                 action: #selector(handleTabShortcut(_:)),
@@ -190,9 +201,9 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         guard router.atRoot,
               let input = sender.input,
               let number = Int(input),
-              CampusDestination.allCases.indices.contains(number - 1) else { return }
+              tabs.destinations.indices.contains(number - 1) else { return }
         PocketHaptics.selection()
-        onSelect(CampusDestination.allCases[number - 1])
+        onSelect(tabs.destinations[number - 1])
     }
 
     override func viewDidLoad() {
@@ -234,7 +245,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         lastLayoutSize = size
         pagingScrollView.frame = view.bounds
         pagingScrollView.contentSize = CGSize(
-            width: size.width * CGFloat(CampusDestination.allCases.count),
+            width: size.width * CGFloat(tabs.destinations.count),
             height: size.height
         )
         layoutMountedPages(for: size)
@@ -275,6 +286,31 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     }
 
     private func syncFromState(deferObservableMutations: Bool = false) {
+        let currentDestinations = tabs.destinations
+        let destinationsChanged = currentDestinations != lastSyncedDestinations
+        if destinationsChanged {
+            lastSyncedDestinations = currentDestinations
+            let allowed = Set(currentDestinations)
+            for (item, host) in hosts where !allowed.contains(item) {
+                host.willMove(toParent: nil)
+                host.view.removeFromSuperview()
+                host.removeFromParent()
+                hosts.removeValue(forKey: item)
+            }
+            let size = view.bounds.size
+            if size.width > 0 && size.height > 0 {
+                isAdjustingLayout = true
+                pagingScrollView.contentSize = CGSize(
+                    width: size.width * CGFloat(currentDestinations.count),
+                    height: size.height
+                )
+                layoutMountedPages(for: size)
+                let offsetX = targetOffsetX(for: tabs.selection, width: size.width)
+                pagingScrollView.setContentOffset(CGPoint(x: offsetX, y: 0), animated: false)
+                isAdjustingLayout = false
+            }
+        }
+
         mountVisitedPages()
 
         let canScroll = router.atRoot && !tabs.isPagingLocked
@@ -299,6 +335,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
                 homePreferences: homePreferences,
                 diagnostics: diagnostics,
                 toastCenter: toastCenter,
+                homeworkStore: homeworkStore,
                 schoolAccount: schoolAccount,
                 item: item,
                 screen: screen
@@ -318,7 +355,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     }
 
     private func layoutMountedPages(for size: CGSize) {
-        for (index, item) in CampusDestination.allCases.enumerated() {
+        for (index, item) in tabs.destinations.enumerated() {
             guard let host = hosts[item] else { continue }
             let targetFrame = CGRect(
                 x: CGFloat(index) * size.width,
@@ -363,7 +400,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     }
 
     private func targetOffsetX(for destination: CampusDestination, width: CGFloat) -> CGFloat {
-        let index = CampusDestination.allCases.firstIndex(of: destination) ?? 0
+        let index = tabs.destinations.firstIndex(of: destination) ?? 0
         return CGFloat(index) * width
     }
 
@@ -383,7 +420,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         let width = view.bounds.width
         guard width > 0 else { return }
 
-        let all = CampusDestination.allCases
+        let all = tabs.destinations
         let raw = scrollView.contentOffset.x / width
         chrome.liveProgress = CampusTabDragMath.rubberBand(raw, maxIndex: CGFloat(max(0, all.count - 1)))
 
@@ -424,7 +461,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     }
 
     private func finishInteractivePaging() {
-        let all = CampusDestination.allCases
+        let all = tabs.destinations
         let width = view.bounds.width
         let targetIndex: Int = if width > 0 {
             CampusTabDragMath.resolvedDropIndex(progress: pagingScrollView.contentOffset.x / width, count: all.count)
@@ -485,6 +522,7 @@ private struct TabPagerPage<Screen: View>: View {
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
     let toastCenter: PocketToastCenter
+    let homeworkStore: LearningAssignmentStore
     let schoolAccount: SchoolAccountModel
     let item: CampusDestination
     @ViewBuilder let screen: (CampusDestination) -> Screen
@@ -496,6 +534,7 @@ private struct TabPagerPage<Screen: View>: View {
                 homePreferences: homePreferences,
                 diagnostics: diagnostics,
                 toastCenter: toastCenter,
+                homeworkStore: homeworkStore,
                 schoolAccount: schoolAccount
             ))
             .modifier(TabPagerVisibility(
@@ -512,16 +551,19 @@ private struct TabPageEnvironment: ViewModifier {
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
     let toastCenter: PocketToastCenter
+    let homeworkStore: LearningAssignmentStore
     let schoolAccount: SchoolAccountModel
 
     func body(content: Content) -> some View {
         content
             .preferredColorScheme(appearance.mode.colorScheme)
+            .fontDesign(appearance.fontFamily.fontDesign)
             .tint(appearance.resolvedAccentColor)
             .environment(\.appearance, appearance)
             .environment(\.homePreferences, homePreferences)
             .environment(\.diagnostics, diagnostics)
             .environment(\.toastCenter, toastCenter)
+            .environment(\.homeworkStore, homeworkStore)
             .environment(schoolAccount)
     }
 }

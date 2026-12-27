@@ -2,6 +2,32 @@ import SwiftUI
 import UIKit
 import Observation
 
+enum AppearanceFontFamily: String, CaseIterable, Identifiable {
+    case serif, system
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .serif: "衬线"
+        case .system: "系统"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .serif: "默认衬线风格（系统宋体）"
+        case .system: "系统默认无衬线字体"
+        }
+    }
+
+    var fontDesign: Font.Design {
+        switch self {
+        case .serif: .serif
+        case .system: .default
+        }
+    }
+}
+
 enum AppearanceTextSize: String, CaseIterable, Identifiable {
     case smaller, system, larger
     var id: Self { self }
@@ -280,6 +306,7 @@ final class AppearanceModel {
     var surface: AppearanceSurface { didSet { defaults.set(surface.rawValue, forKey: "appearance.surface") } }
     var accent: AppearanceAccent { didSet { defaults.set(accent.rawValue, forKey: "appearance.accent") } }
     var palette: AppearancePalette { didSet { defaults.set(palette.rawValue, forKey: "appearance.palette") } }
+    var fontFamily: AppearanceFontFamily { didSet { defaults.set(fontFamily.rawValue, forKey: "appearance.fontFamily") } }
     var textSize: AppearanceTextSize { didSet { defaults.set(textSize.rawValue, forKey: "appearance.textSize") } }
 
     var customAccentHex: String {
@@ -339,7 +366,7 @@ final class AppearanceModel {
     }
 
     var summaryText: String {
-        "\(mode.title) · \(surface.title) · \(accent.title)"
+        "\(mode.title) · \(surface.title) · \(fontFamily.title) · \(accent.title)"
     }
 
     static func sanitizeOpacity(_ raw: Double?) -> Double {
@@ -357,6 +384,7 @@ final class AppearanceModel {
         surface = AppearanceSurface(rawValue: defaults.string(forKey: "appearance.surface") ?? "") ?? .glass
         accent = AppearanceAccent(rawValue: defaults.string(forKey: "appearance.accent") ?? "") ?? .blue
         palette = AppearancePalette(rawValue: defaults.string(forKey: "appearance.palette") ?? "") ?? .classic
+        fontFamily = AppearanceFontFamily(rawValue: defaults.string(forKey: "appearance.fontFamily") ?? "") ?? .serif
         textSize = AppearanceTextSize(rawValue: defaults.string(forKey: "appearance.textSize") ?? "") ?? .system
         let resolvedHex = AppearanceAccentHelper.normalizeHex(
             defaults.string(forKey: Self.customAccentHexKey) ?? ""

@@ -6,8 +6,12 @@ import XCTest
 @MainActor
 final class CampusRootTabsTests: XCTestCase {
     func testOnlyVisitedTabsAreMountedAndDetailsDeactivateAllRoots() {
+        let suite = "CampusRootTabsTests.visited.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
         for first in CampusDestination.allCases {
-            let tabs = CampusRootTabs(initial: first)
+            let tabs = CampusRootTabs(initial: first, defaults: defaults)
+            XCTAssertEqual(tabs.destinations, [.home, .timetable, .services, .dining, .focus])
             XCTAssertEqual(tabs.visited, [first])
             for next in CampusDestination.allCases + [first, .services, .home] {
                 tabs.select(next)
@@ -290,7 +294,7 @@ final class CampusRootTabsTests: XCTestCase {
 
     func testTabPagerLocksResizeAccessibilityAndPanGate() async throws {
         let env = makeTestEnvironment()
-        let tabs = CampusRootTabs()
+        let tabs = CampusRootTabs(defaults: env.defaults)
         let router = CampusRouter()
         let chrome = CampusTabChromeState()
 
@@ -365,7 +369,55 @@ final class CampusRootTabsTests: XCTestCase {
         window.layoutIfNeeded()
         controller.view.layoutIfNeeded()
         XCTAssertEqual(controller.pagingScrollView.contentOffset.x, 820, accuracy: 0.5)
-        XCTAssertEqual(controller.pagingScrollView.contentSize.width, 820 * 4, accuracy: 0.5)
+        XCTAssertEqual(controller.pagingScrollView.contentSize.width, 820 * 5, accuracy: 0.5)
+    }
+
+    func testDiningBottomTabToggleUpdatesDestinationsUnmountsHostAndFallsBackToHome() async throws {
+        let env = makeTestEnvironment()
+        let tabs = CampusRootTabs(defaults: env.defaults)
+        let router = CampusRouter()
+        let chrome = CampusTabChromeState()
+
+        let controller = CampusTabPagerController(
+            tabs: tabs,
+            router: router,
+            chrome: chrome,
+            appearance: env.appearance,
+            homePreferences: env.homePreferences,
+            diagnostics: env.diagnostics,
+            toastCenter: PocketToastCenter(),
+            schoolAccount: env.account,
+            onSelect: { tabs.select($0) },
+            screen: { item in Text(item.rawValue) }
+        )
+
+        let window = show(controller)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(50))
+        controller.view.layoutIfNeeded()
+
+        XCTAssertEqual(tabs.destinations, [.home, .timetable, .services, .dining, .focus])
+        tabs.select(.dining)
+        controller.update()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(tabs.selection, .dining)
+        XCTAssertTrue(controller.mountedDestinations.contains(.dining))
+
+        tabs.setDiningBottomTabEnabled(false)
+        controller.update()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(tabs.destinations, [.home, .timetable, .services, .focus])
+        XCTAssertEqual(tabs.selection, .home)
+        XCTAssertFalse(controller.mountedDestinations.contains(.dining))
+        XCTAssertFalse(env.defaults.bool(forKey: CampusRootTabs.diningTabDefaultsKey))
+        XCTAssertEqual(controller.pagingScrollView.contentSize.width, 393 * 4, accuracy: 1.0)
+        XCTAssertEqual(controller.pagingScrollView.contentOffset.x, 0, accuracy: 1.0)
+
+        tabs.setDiningBottomTabEnabled(true)
+        controller.update()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(tabs.destinations, [.home, .timetable, .services, .dining, .focus])
+        XCTAssertEqual(controller.pagingScrollView.contentSize.width, 393 * 5, accuracy: 1.0)
     }
 
     func testTabPagerDoesNotDoubleOffsetAppearanceTextSizeAndInspectsSafeAreaInsets() async throws {

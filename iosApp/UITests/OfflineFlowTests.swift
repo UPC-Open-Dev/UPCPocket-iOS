@@ -522,11 +522,15 @@ final class OfflineFlowTests: XCTestCase {
 
     func testLocalTodoEditsCompletionAndRelaunch() {
         let app = XCUIApplication()
+        app.launchArguments.append("-upcpocket.skipAutoGuide")
         let title = "UI Todo \(UUID().uuidString.prefix(8))"
         let editedTitle = "\(title) Edited"
         app.launch()
         openTodoList(in: app)
         app.buttons["添加"].tap()
+        let newTodoItem = app.buttons["新增待办"]
+        XCTAssertTrue(newTodoItem.waitForExistence(timeout: 5))
+        newTodoItem.tap()
         typeTitle(title, in: app)
 
         let edit = app.buttons["编辑\(title)"]

@@ -286,4 +286,53 @@ final class ChaoxingLibraryTests: XCTestCase {
         XCTAssertEqual(client.submitCount, 0)
         XCTAssertFalse(model.reservationUnknown)
     }
+
+    func testVerifyGuardBlocksNativeConfirmAndPreflightPost() async {
+        let fixedNow = ISO8601DateFormatter().date(from: "2026-12-07T00:00:00Z")!
+        let vault = ChaoxingTestVault(username: "2207010101", version: "v1")
+        let account = SchoolAccountModel(vault: vault)
+        account.restore()
+
+        let normalDetail = ChaoxingSeatRoomDetail(
+            roomId: 101, name: "一层-东区", capacity: 3, timeUnit: 60,
+            startMinute: 480, endMinute: 1320,
+            places: makeDetail().places, disabledSeatNums: ["002"],
+            seatRulesKnown: true, minDurationMinutes: 60, maxDurationMinutes: 240,
+            closed: false, guardKnown: true, needVerify: false, verifyReason: ""
+        )
+        let verifyDetail = ChaoxingSeatRoomDetail(
+            roomId: 101, name: "一层-东区", capacity: 3, timeUnit: 60,
+            startMinute: 480, endMinute: 1320,
+            places: makeDetail().places, disabledSeatNums: ["002"],
+            seatRulesKnown: true, minDurationMinutes: 60, maxDurationMinutes: 240,
+            closed: false, guardKnown: true, needVerify: true, verifyReason: "安全验证（易盾）"
+        )
+
+        let client = FakeChaoxingClient()
+        client.roomDetails = [verifyDetail]
+        client.usedSeatsSequence = [[]]
+        let model = ChaoxingModel(client: client, loginService: FakeChaoxingLoginService(), clock: { fixedNow })
+        await model.signInWithSavedAccount(account: account)
+        await model.openRoom(client.roomsPage.rooms[0])
+        model.selectSeat("001")
+        await Task.yield()
+        XCTAssertFalse(model.canConfirm())
+        await model.reserveSelected()
+        XCTAssertEqual(client.submitCount, 0)
+
+        client.roomDetails = [normalDetail, verifyDetail]
+        client.usedSeatsSequence = [[], []]
+        await model.openRoom(client.roomsPage.rooms[0])
+        model.selectSeat("001")
+        await Task.yield()
+        XCTAssertTrue(model.canConfirm())
+
+        await model.reserveSelected()
+        XCTAssertEqual(client.submitCount, 0)
+        XCTAssertEqual(model.detail?.guardKnown, true)
+        XCTAssertEqual(model.detail?.needVerify, true)
+        XCTAssertEqual(model.detail?.verifyReason, "安全验证（易盾）")
+        XCTAssertFalse(model.reserving)
+        XCTAssertFalse(model.canConfirm())
+    }
 }

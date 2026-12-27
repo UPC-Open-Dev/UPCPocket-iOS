@@ -1,31 +1,65 @@
 import SwiftUI
 import UIKit
 
-/// Tracks root tab selection, lazy mounting order, and horizontal-paging locks.
+/// Tracks root tab selection, lazy mounting order, dynamic 4/5 tab config, and horizontal-paging locks.
 @Observable
 final class CampusRootTabs {
+    static let diningTabDefaultsKey = "ui.diningBottomTabEnabled"
+
+    @ObservationIgnored private let defaults: UserDefaults
+    private(set) var diningBottomTabEnabled: Bool
     private(set) var selection: CampusDestination
     private(set) var visited: [CampusDestination]
     private var pagingLocks: Set<String> = []
 
     var isPagingLocked: Bool { !pagingLocks.isEmpty }
 
-    init(initial: CampusDestination = .home) {
-        selection = initial
-        visited = [initial]
+    var destinations: [CampusDestination] {
+        diningBottomTabEnabled
+            ? CampusDestination.allCases
+            : CampusDestination.allCases.filter { $0 != .dining }
+    }
+
+    init(initial: CampusDestination = .home, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let enabled: Bool
+        if defaults.object(forKey: Self.diningTabDefaultsKey) == nil {
+            enabled = true
+        } else {
+            enabled = defaults.bool(forKey: Self.diningTabDefaultsKey)
+        }
+        diningBottomTabEnabled = enabled
+        let resolvedInitial = (!enabled && initial == .dining) ? .home : initial
+        selection = resolvedInitial
+        visited = [resolvedInitial]
+    }
+
+    func setDiningBottomTabEnabled(_ enabled: Bool) {
+        guard diningBottomTabEnabled != enabled else { return }
+        diningBottomTabEnabled = enabled
+        defaults.set(enabled, forKey: Self.diningTabDefaultsKey)
+        if !enabled {
+            visited.removeAll { $0 == .dining }
+            if selection == .dining {
+                ensureVisited(.home)
+                selection = .home
+            }
+        }
     }
 
     func select(_ tab: CampusDestination) {
+        guard destinations.contains(tab) else { return }
         ensureVisited(tab)
         selection = tab
     }
 
     func ensureVisited(_ tab: CampusDestination) {
+        guard destinations.contains(tab) else { return }
         if !visited.contains(tab) { visited.append(tab) }
     }
 
     func adjacentDestinations(for tab: CampusDestination) -> [CampusDestination] {
-        let all = CampusDestination.allCases
+        let all = destinations
         guard let index = all.firstIndex(of: tab) else { return [] }
         var neighbors: [CampusDestination] = []
         if index + 1 < all.count { neighbors.append(all[index + 1]) }

@@ -9,6 +9,7 @@ extension ChaoxingModel {
 
     func canConfirm(now: Date? = nil) -> Bool {
         guard let detail,
+              !detail.needVerify,
               validInterval(now: now),
               detail.hasCompleteSeats,
               !reserving,
@@ -137,6 +138,13 @@ extension ChaoxingModel {
                 roomId: roomDetail.roomId,
                 date: key.date
             )
+            if freshDetail.needVerify {
+                if currentKey() == key {
+                    replaceDetailDuringReservation(freshDetail)
+                    cancelReservationInProgress()
+                }
+                return
+            }
             guard selectionStillMatches(),
                   canConfirmAfterPreflight(freshDetail, seatNum: seat) else {
                 if currentKey() == key {
@@ -240,7 +248,8 @@ extension ChaoxingModel {
 
     private func canConfirmAfterPreflight(_ freshDetail: ChaoxingSeatRoomDetail, seatNum: String) -> Bool {
         let now = clock()
-        guard let start = selectedStart, let end = selectedEnd,
+        guard !freshDetail.needVerify,
+              let start = selectedStart, let end = selectedEnd,
               ChaoxingSeatTimes.endOptions(detail: freshDetail, start: start, date: selectedDate, now: now).contains(end),
               freshDetail.hasCompleteSeats,
               !freshDetail.disabledSeatNums.contains(seatNum),

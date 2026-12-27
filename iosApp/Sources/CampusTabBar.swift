@@ -85,7 +85,7 @@ struct CampusTabBar: View {
     private let pillHeight: CGFloat = 48
 
     var body: some View {
-        let destinations = CampusDestination.allCases
+        let destinations = tabs.destinations
         let count = destinations.count
         let selectedIndex = destinations.firstIndex(of: selection) ?? 0
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
@@ -102,7 +102,7 @@ struct CampusTabBar: View {
                 horizontalInset: horizontalInset,
                 count: count
             )
-            let pillWidth = min(max(slotWidth - 8, 54), 86)
+            let pillWidth = min(max(slotWidth - 6, 48), 86)
             let firstSlotCenterX = horizontalInset + slotWidth / 2
             let centerX = CampusTabDragMath.pillCenterX(
                 progress: displayedProgress,

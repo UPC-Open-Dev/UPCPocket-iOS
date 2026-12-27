@@ -89,10 +89,16 @@ struct DirectoryView: View {
     @State private var officeResults: OfficeDirectoryResults?
     @State private var loadFailed = false
     private let openMapTarget: ((CampusChoice, String, String) -> Void)?
+    private let openCourseEval: ((String, Bool) -> Void)?
 
-    init(preferredCampus: CampusChoice, openMapTarget: ((CampusChoice, String, String) -> Void)? = nil) {
+    init(
+        preferredCampus: CampusChoice,
+        openMapTarget: ((CampusChoice, String, String) -> Void)? = nil,
+        openCourseEval: ((String, Bool) -> Void)? = nil
+    ) {
         _campus = State(initialValue: preferredCampus == .tangdaowan ? .tangdaowan : .guzhenkou)
         self.openMapTarget = openMapTarget
+        self.openCourseEval = openCourseEval
     }
 
     var body: some View {
@@ -104,7 +110,7 @@ struct DirectoryView: View {
                 Picker("通讯录类别", selection: $section) {
                     ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented)
-                if let query { officeDirectory(for: query) } else { FacultyDirectorySection() }
+                if let query { officeDirectory(for: query) } else { FacultyDirectorySection(openCourseEval: openCourseEval) }
             }
         }
         .navigationTitle("校园通讯录")
@@ -120,8 +126,25 @@ struct DirectoryView: View {
     }
 
     @ViewBuilder private func officeDirectory(for query: OfficeDirectoryQuery) -> some View {
-        TextField("搜索单位、事项、地址或电话", text: $keyword)
-            .textFieldStyle(.roundedBorder)
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("搜索单位、地址或电话", text: $keyword)
+                .lineLimit(1)
+                .submitLabel(.search)
+                .accessibilityLabel("搜索单位、事项、地址或电话")
+            if !keyword.isEmpty {
+                Button { keyword = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 42)
+        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
         ScrollView(.horizontal) {
             HStack(spacing: PocketStyle.Space.xs) {
                 ForEach(CampusFilter.allCases) { item in

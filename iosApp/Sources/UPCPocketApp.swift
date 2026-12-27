@@ -9,6 +9,7 @@ struct UPCPocketApp: App {
     @State private var schoolAccount: SchoolAccountModel
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner(focusNotifications: .live, backgroundFileStorage: true)
+    @State private var homework = LearningAssignmentStore()
     @State private var imported: ImportedTimetableStore
     @State private var customCourses = CustomTimetableCourseStore()
     @State private var power: PowerModel
@@ -88,15 +89,18 @@ struct UPCPocketApp: App {
             .environment(\.homePreferences, homePreferences)
             .environment(\.diagnostics, diagnostics)
             .environment(\.toastCenter, toastCenter)
+            .environment(\.homeworkStore, homework)
             .environment(schoolAccount)
+            .task { homework.restore() }
             .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
+            .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
     }
 }
 
 enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
-    case home, timetable, services, focus
+    case home, timetable, services, dining, focus
 
     var id: Self { self }
 
@@ -105,6 +109,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "首页"
         case .timetable: "课表"
         case .services: "服务"
+        case .dining: "食堂"
         case .focus: "专注"
         }
     }
@@ -112,6 +117,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
     var navigationTitle: String {
         switch self {
         case .services: "校园服务"
+        case .dining: "食堂评价"
         case .focus: ""
         default: title
         }
@@ -122,6 +128,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "house"
         case .timetable: "calendar"
         case .services: "square.grid.3x3"
+        case .dining: "fork.knife"
         case .focus: "timer"
         }
     }
@@ -131,9 +138,15 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "house.fill"
         case .timetable: "calendar"
         case .services: "square.grid.3x3.fill"
+        case .dining: "fork.knife.circle.fill"
         case .focus: "timer"
         }
     }
+}
+
+struct CourseEvalLaunchRequest: Hashable, Sendable {
+    let query: String?
+    let courseOnly: Bool
 }
 
 enum CampusPage: Hashable {
@@ -141,7 +154,7 @@ enum CampusPage: Hashable {
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
-    case cardBalance, lostFound
+    case cardBalance, lostFound, dining, courseEval(CourseEvalLaunchRequest?)
 }
 
 private enum ActiveGuidePresentation: String, Identifiable {
@@ -341,6 +354,7 @@ struct CampusRootView: View {
                 isReplay: presentation == .onboardingReplay
             )
             .environment(\.appearance, appearance)
+            .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
         .sheet(isPresented: whatsNewBinding, onDismiss: flushPendingGuideAction) {
@@ -355,6 +369,7 @@ struct CampusRootView: View {
                 onDismiss: { dismissActiveGuide(markSeen: true) }
             )
             .environment(\.appearance, appearance)
+            .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
     }
@@ -474,6 +489,14 @@ struct CampusRootView: View {
             router.push(.cardBalance)
         case .lostFound:
             router.push(.lostFound)
+        case .dining:
+            if tabs.diningBottomTabEnabled {
+                select(.dining)
+            } else {
+                router.push(.dining)
+            }
+        case .courseEval:
+            router.push(.courseEval(nil))
         case .powerTangdaowan:
             router.push(.power(.tangdaowan))
         case .learningPlatforms:
@@ -698,6 +721,14 @@ struct CampusRootView: View {
             router.push(.cardBalance)
         case .lostFound:
             router.push(.lostFound)
+        case .dining:
+            if tabs.diningBottomTabEnabled {
+                select(.dining)
+            } else {
+                router.push(.dining)
+            }
+        case .courseEval:
+            router.push(.courseEval(nil))
         case .learningPlatforms:
             router.push(.learningPlatforms)
         case .web(let url):
@@ -771,6 +802,9 @@ private struct CampusNavigationHost: View {
                 openOfficial: openOfficial,
                 openHomeSettings: { router.push(.homeSettings) },
                 openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                },
                 onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") },
                 customCourses: customCourses
             )
@@ -783,6 +817,9 @@ private struct CampusNavigationHost: View {
                 openAccount: { router.push(.schoolAccount) },
                 focusState: timetableFocus,
                 openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                },
                 customCourses: customCourses
             )
         case .services:
@@ -792,6 +829,8 @@ private struct CampusNavigationHost: View {
                 filter: servicesFilter,
                 onSearchFocusChange: { tabs.setPagingLocked($0, reason: "services.search") }
             )
+        case .dining:
+            DiningView(model: featureStore.dining(), isRootTab: true)
         case .focus:
             FocusView(model: planner, clock: clock)
         }
@@ -809,7 +848,9 @@ private struct CampusNavigationHost: View {
                 syncWidgetSnapshots: syncWidgetSnapshots,
                 onOpenUserGuide: onOpenUserGuide,
                 onOpenWhatsNew: onOpenWhatsNew,
-                onOpenOnboarding: onOpenOnboarding
+                onOpenOnboarding: onOpenOnboarding,
+                communityAuth: featureStore.communityAuth(),
+                tabs: tabs
             )
         case .homeSettings:
             HomeSettingsView()
@@ -843,9 +884,15 @@ private struct CampusNavigationHost: View {
         case .classrooms:
             ClassroomView(model: featureStore.classrooms())
         case .directory:
-            DirectoryView(preferredCampus: featureStore.preferences.preferredCampus) { campus, placeID, name in
-                router.push(.campusMap(.exact(campus: campus, placeId: placeID, label: name)))
-            }
+            DirectoryView(
+                preferredCampus: featureStore.preferences.preferredCampus,
+                openMapTarget: { campus, placeID, name in
+                    router.push(.campusMap(.exact(campus: campus, placeId: placeID, label: name)))
+                },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                }
+            )
         case .campusMap(let request):
             CampusMapView(preferredCampus: featureStore.preferences.preferredCampus, initialRequest: request)
         case .floorPlan:
@@ -856,7 +903,10 @@ private struct CampusNavigationHost: View {
             CurriculumView(
                 grades: featureStore.grades(),
                 curriculumTarget: featureStore.curriculumTarget(),
-                openGrades: { router.push(.grades) }
+                openGrades: { router.push(.grades) },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                }
             )
         case .sportsVenue(let venue):
             SportsVenueView(venue: venue)
@@ -874,6 +924,14 @@ private struct CampusNavigationHost: View {
             EditionViews.card(model: cardBalance, openAccount: { router.push(.schoolAccount) }, open: openOfficial)
         case .lostFound:
             LostFoundView(model: featureStore.lostFound())
+        case .dining:
+            DiningView(model: featureStore.dining(), isRootTab: false)
+        case .courseEval(let request):
+            CourseEvalView(
+                model: featureStore.courseEval(),
+                initialQuery: request?.query,
+                initialCourseOnly: request?.courseOnly ?? false
+            )
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }

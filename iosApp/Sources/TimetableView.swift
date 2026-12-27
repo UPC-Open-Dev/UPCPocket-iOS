@@ -12,6 +12,7 @@ private struct CustomCourseSheetState: Identifiable {
 struct TimetableView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.homeworkStore) private var homeworkStore
     @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
@@ -20,6 +21,7 @@ struct TimetableView: View {
     let openAccount: () -> Void
     @Bindable var focusState: TimetableFocusState
     var openLocationOnMap: ((String) -> Void)? = nil
+    var openCourseEval: ((String, Bool) -> Void)? = nil
     var customCourses: CustomTimetableCourseStore = .inMemory()
 
     private var focusedDay: String? {
@@ -33,6 +35,7 @@ struct TimetableView: View {
     @State private var showAgenda = false
     @State private var agendaDay: String?
     @State private var editor: PlannerEditorState?
+    @State private var homeworkEditor: LearningAssignmentEditorState?
     @State private var customSheet: CustomCourseSheetState?
     @State private var pendingDeleteCustom: CustomTimetableCourse?
     @State private var fallbackSelection: WeekSelection?
@@ -111,7 +114,7 @@ struct TimetableView: View {
                     Picker("显示范围", selection: $displayMode) {
                         Text("全部").tag("all")
                         Text("仅看课程").tag("courses")
-                        Text("仅自建").tag("custom")
+                        Text("仅自定义").tag("custom")
                     }.pickerStyle(.segmented)
                     if displayMode == "all" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
                     controls(index: currentIndex, selected: currentSelection, showControls: shownSelection != nil || customCourses.hasCourses || displayMode == "custom")
@@ -203,6 +206,18 @@ struct TimetableView: View {
                 .environment(\.calendar, CampusClock.calendar)
                 .environment(\.timeZone, CampusClock.timeZone)
         }
+        .sheet(item: $homeworkEditor) { state in
+            LearningAssignmentEditorSheet(
+                store: homeworkStore,
+                state: state,
+                courseSuggestions: baseWeek?.courses.filter { !$0.isCustom }.map(\.name) ?? [],
+                onDeleted: { deleted in
+                    toastCenter.showUndo("已删除作业「\(deleted.item.title)」") {
+                        _ = homeworkStore.restoreDeleted(deleted)
+                    }
+                }
+            )
+        }
         .sheet(item: $customSheet) { state in
             TimetableCustomCourseSheet(
                 editing: state.editing,
@@ -271,6 +286,12 @@ struct TimetableView: View {
                     course: course,
                     time: model.time(for: course),
                     onOpenMap: openMapHandler,
+                    onOpenCourseEval: openCourseEval.map { handler in
+                        { query, courseOnly in
+                            courseDetail = nil
+                            handler(query, courseOnly)
+                        }
+                    },
                     lookupCustomCourse: lookupHandler,
                     onEditCustom: editHandler,
                     onDeleteCustom: deleteHandler
@@ -280,6 +301,12 @@ struct TimetableView: View {
                     courses: block.courses,
                     time: model.time(for:),
                     onOpenMap: openMapHandler,
+                    onOpenCourseEval: openCourseEval.map { handler in
+                        { query, courseOnly in
+                            courseDetail = nil
+                            handler(query, courseOnly)
+                        }
+                    },
                     lookupCustomCourse: lookupHandler,
                     onEditCustom: editHandler,
                     onDeleteCustom: deleteHandler
@@ -370,7 +397,8 @@ struct TimetableView: View {
             Text(issue).font(.footnote).foregroundStyle(.secondary)
         }
         let items = planner.items(on: day)
-        if items.isEmpty {
+        let dueHomework = homeworkStore.itemsDue(on: day)
+        if items.isEmpty && dueHomework.isEmpty {
             if planner.storageIssue == nil {
                 StatePanel(
                     title: "这一天没有个人日程",
@@ -397,8 +425,20 @@ struct TimetableView: View {
                     }
                 }.buttonStyle(.plain)
             }
+            ForEach(dueHomework) { item in
+                Button { homeworkEditor = LearningAssignmentEditorState(editing: item, defaultDay: day) } label: {
+                    HStack {
+                        Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
+                        VStack(alignment: .leading) {
+                            Text(item.title).strikethrough(item.completed)
+                            Text("作业 · \(item.metaLabel)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }.buttonStyle(.plain)
+            }
         }
-        if !items.isEmpty || !planner.unscheduledItems.isEmpty {
+        if !items.isEmpty || !dueHomework.isEmpty || !planner.unscheduledItems.isEmpty || !homeworkStore.pendingItems.isEmpty {
             Button("查看日程与待办") { showAgenda = true }.font(.footnote)
         }
     }
@@ -808,6 +848,7 @@ struct CourseDetailView: View {
     let course: CourseMeeting
     let time: BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var onOpenCourseEval: ((String, Bool) -> Void)? = nil
     var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
     var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
     var onDeleteCustom: ((String) -> Void)? = nil
@@ -822,6 +863,7 @@ struct CourseDetailView: View {
                     course: course,
                     time: time,
                     onOpenMap: onOpenMap,
+                    onOpenCourseEval: onOpenCourseEval,
                     lookupCustomCourse: lookupCustomCourse,
                     onEditCustom: onEditCustom,
                     onDeleteCustom: onDeleteCustom,
@@ -843,6 +885,7 @@ private struct CourseGroupView: View {
     let courses: [CourseMeeting]
     let time: (CourseMeeting) -> BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var onOpenCourseEval: ((String, Bool) -> Void)? = nil
     var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
     var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
     var onDeleteCustom: ((String) -> Void)? = nil
@@ -858,6 +901,7 @@ private struct CourseGroupView: View {
                             course: $0,
                             time: time($0),
                             onOpenMap: onOpenMap,
+                            onOpenCourseEval: onOpenCourseEval,
                             lookupCustomCourse: lookupCustomCourse,
                             onEditCustom: onEditCustom,
                             onDeleteCustom: onDeleteCustom
@@ -882,6 +926,7 @@ private struct CourseDetailCard: View {
     let course: CourseMeeting
     let time: BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var onOpenCourseEval: ((String, Bool) -> Void)? = nil
     var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
     var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
     var onDeleteCustom: ((String) -> Void)? = nil
@@ -952,6 +997,20 @@ private struct CourseDetailCard: View {
                             Label("在校园地图查看", systemImage: "map")
                         }
                         .pocketSecondaryButton()
+                    }
+                    if !course.isCustom, let onOpenCourseEval {
+                        let teacherQuery = course.teacher?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let targetQuery = teacherQuery.isEmpty ? course.name : teacherQuery
+                        let courseOnly = teacherQuery.isEmpty
+                        if !targetQuery.isEmpty {
+                            Button {
+                                dismiss()
+                                onOpenCourseEval(targetQuery, courseOnly)
+                            } label: {
+                                Label("查课程评价", systemImage: "star.bubble")
+                            }
+                            .pocketSecondaryButton()
+                        }
                     }
                 }
                 if course.isCustom && (customModel != nil || onManageCustomInTimetable != nil) {

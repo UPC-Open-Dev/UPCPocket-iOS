@@ -12,18 +12,25 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(model.surface, .glass)
         XCTAssertEqual(model.accent, .blue)
         XCTAssertEqual(model.palette, .classic)
+        XCTAssertEqual(model.fontFamily, .serif)
         XCTAssertEqual(model.textSize, .system)
         model.mode = .dark
         model.surface = .solid
         model.accent = .purple
         model.palette = .ocean
+        model.fontFamily = .system
         model.textSize = .larger
         let restored = AppearanceModel(defaults: defaults)
         XCTAssertEqual(restored.mode, .dark)
         XCTAssertEqual(restored.surface, .solid)
         XCTAssertEqual(restored.accent, .purple)
         XCTAssertEqual(restored.palette, .ocean)
+        XCTAssertEqual(restored.fontFamily, .system)
         XCTAssertEqual(restored.textSize, .larger)
+        XCTAssertEqual(AppearanceFontFamily.serif.fontDesign, .serif)
+        XCTAssertEqual(AppearanceFontFamily.system.fontDesign, .default)
+        XCTAssertEqual(AppearanceFontFamily.serif.title, "衬线")
+        XCTAssertEqual(AppearanceFontFamily.system.title, "系统")
     }
 
     func testUPCBlueSeedAndExistingAccentKeys() {
@@ -46,7 +53,7 @@ final class AppearanceTests: XCTestCase {
         let suite = "AppearanceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        for key in ["mode", "surface", "accent", "palette", "textSize"] {
+        for key in ["mode", "surface", "accent", "palette", "fontFamily", "textSize"] {
             defaults.set("invalid", forKey: "appearance.\(key)")
         }
         let model = AppearanceModel(defaults: defaults)
@@ -54,6 +61,7 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(model.surface, .glass)
         XCTAssertEqual(model.accent, .blue)
         XCTAssertEqual(model.palette, .classic)
+        XCTAssertEqual(model.fontFamily, .serif)
         XCTAssertEqual(model.textSize, .system)
     }
 

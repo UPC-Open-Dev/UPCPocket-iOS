@@ -4,18 +4,29 @@ import UIKit
 
 struct PlannerAgenda: View {
     @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.homeworkStore) private var homeworkStore
+    @Environment(\.openURL) private var openURL
     let model: LocalPlanner
     let day: String
     private let openTodos: (() -> Void)?
+    var courseSuggestions: [String] = []
     @State private var editor: PlannerEditorState?
+    @State private var homeworkEditor: LearningAssignmentEditorState?
     @State private var showTodos: Bool
     @State private var selectedDay: String
     @State private var completedExpanded = false
     @State private var listIssue: String?
 
-    init(model: LocalPlanner, day: String, initialTodos: Bool = false, openTodos: (() -> Void)? = nil) {
+    init(
+        model: LocalPlanner,
+        day: String,
+        initialTodos: Bool = false,
+        courseSuggestions: [String] = [],
+        openTodos: (() -> Void)? = nil
+    ) {
         self.model = model
         self.day = day
+        self.courseSuggestions = courseSuggestions
         self.openTodos = openTodos
         _selectedDay = State(initialValue: day)
         _showTodos = State(initialValue: initialTodos)
@@ -30,6 +41,8 @@ struct PlannerAgenda: View {
 
     var body: some View {
         let scheduled = model.items(on: selectedDay)
+        let dueHomework = homeworkStore.itemsDue(on: selectedDay)
+        let overdueHomework = selectedDay == CampusClock.day(.now) ? homeworkStore.overdueItems(before: selectedDay) : []
         let overdue = selectedDay == CampusClock.day(.now) ? model.overdueItems(before: selectedDay) : []
         let unscheduled = model.unscheduledItems
         return LazyVStack(alignment: .leading, spacing: 12) {
@@ -41,9 +54,24 @@ struct PlannerAgenda: View {
                     else { showTodos.toggle() }
                 }
                 .pocketSecondaryButton()
-                CampusIconButton(icon: "plus", label: "添加") {
-                    editor = PlannerEditorState(day: selectedDay, newTodo: showTodos)
+                Menu {
+                    Button("新增日程", systemImage: "calendar") {
+                        editor = PlannerEditorState(day: selectedDay, newTodo: false)
+                    }
+                    Button("新增待办", systemImage: "checkmark.circle") {
+                        editor = PlannerEditorState(day: selectedDay, newTodo: true)
+                    }
+                    Button("新增作业", systemImage: "book") {
+                        homeworkEditor = LearningAssignmentEditorState(editing: nil, defaultDay: selectedDay)
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 48, height: 48)
+                        .modifier(PocketSurface(shape: Circle(), role: .control, interactive: true, usesGlass: true))
+                        .contentShape(Circle())
                 }
+                .accessibilityLabel("添加")
             }
             if !showTodos {
                 HStack {
@@ -53,19 +81,22 @@ struct PlannerAgenda: View {
                     Spacer()
                     CampusIconButton(icon: "chevron.right", label: "下一周") { moveWeek(7) }
                 }
-                CampusWeekStrip(days: weekDays, selection: selectedDay,
-                                marked: Set(weekDays.filter { !model.items(on: $0).isEmpty })) { selectedDay = $0 }
+                CampusWeekStrip(
+                    days: weekDays,
+                    selection: selectedDay,
+                    marked: Set(weekDays.filter { !model.items(on: $0).isEmpty || !homeworkStore.itemsDue(on: $0).isEmpty })
+                ) { selectedDay = $0 }
             }
             if !model.hasRestored {
                 PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
             } else if showTodos {
                 todoList
             } else {
-                if let issue = model.storageIssue ?? listIssue {
+                if let issue = model.storageIssue ?? listIssue ?? homeworkStore.storageIssue {
                     Text(issue).foregroundStyle(.red)
                 }
                 Text("日程").font(.subheadline.weight(.semibold))
-                if scheduled.isEmpty {
+                if scheduled.isEmpty && dueHomework.isEmpty {
                     StatePanel(
                         title: "这天没有日程",
                         detail: "",
@@ -79,14 +110,19 @@ struct PlannerAgenda: View {
                 if !scheduled.isEmpty {
                     ForEach(scheduled) { row($0) }
                 }
-                if !overdue.isEmpty {
+                if !dueHomework.isEmpty {
+                    Text("当天作业").font(.subheadline.weight(.semibold))
+                    ForEach(dueHomework) { homeworkRow($0) }
+                }
+                if !overdue.isEmpty || !overdueHomework.isEmpty {
                     Text("往日未完成").font(.subheadline.weight(.semibold))
                     ForEach(overdue) { row($0) }
+                    ForEach(overdueHomework) { homeworkRow($0) }
                 }
                 if !unscheduled.isEmpty {
                     Text("未排期").font(.subheadline.weight(.semibold))
                     ForEach(unscheduled) { row($0) }
-                } else if overdue.isEmpty {
+                } else if overdue.isEmpty && overdueHomework.isEmpty {
                     HStack {
                         Text("暂无待办").foregroundStyle(.secondary)
                         Spacer()
@@ -102,6 +138,18 @@ struct PlannerAgenda: View {
                 .environment(\.calendar, CampusClock.calendar)
                 .environment(\.timeZone, CampusClock.timeZone)
         }
+        .sheet(item: $homeworkEditor) { state in
+            LearningAssignmentEditorSheet(
+                store: homeworkStore,
+                state: state,
+                courseSuggestions: courseSuggestions,
+                onDeleted: { deleted in
+                    toastCenter.showUndo("已删除作业「\(deleted.item.title)」") {
+                        _ = homeworkStore.restoreDeleted(deleted)
+                    }
+                }
+            )
+        }
     }
 
     private func moveWeek(_ days: Int) {
@@ -111,6 +159,8 @@ struct PlannerAgenda: View {
     private var todoList: some View {
         let pending = model.todoItems(completed: false)
         let completed = model.todoItems(completed: true)
+        let pendingHomework = homeworkStore.pendingItems
+        let completedHomework = homeworkStore.completedItems
         return LazyVStack(alignment: .leading, spacing: 12) {
             Picker("排序", selection: Binding(
                 get: { model.todoSortMode },
@@ -123,19 +173,74 @@ struct PlannerAgenda: View {
                     Text(mode.title).tag(mode)
                 }
             }.pickerStyle(.segmented)
-            if let issue = model.storageIssue ?? listIssue { Text(issue).foregroundStyle(.red) }
-            if pending.isEmpty && completed.isEmpty {
-                Text("暂无待办，点添加创建。").font(.subheadline).foregroundStyle(.secondary)
+            if let issue = model.storageIssue ?? listIssue ?? homeworkStore.storageIssue { Text(issue).foregroundStyle(.red) }
+            if pending.isEmpty && completed.isEmpty && pendingHomework.isEmpty && completedHomework.isEmpty {
+                Text("暂无待办或作业，点添加创建。").font(.subheadline).foregroundStyle(.secondary)
             }
             todoGroup("未完成", items: pending)
-            if !completed.isEmpty {
+            if !pendingHomework.isEmpty {
+                Text("未完成作业").font(.subheadline.weight(.semibold))
+                ForEach(pendingHomework) { homeworkRow($0) }
+            }
+            if !completed.isEmpty || !completedHomework.isEmpty {
                 DisclosureGroup(isExpanded: $completedExpanded) {
                     todoRows(completed)
+                    if !completedHomework.isEmpty {
+                        ForEach(completedHomework) { homeworkRow($0) }
+                    }
                 } label: {
                     Text("已完成").font(.subheadline.weight(.semibold))
                 }
             }
         }
+    }
+
+    private func homeworkRow(_ item: LearningAssignment) -> some View {
+        let overdue = !item.completed && item.dueAt.map { $0 <= .now } == true
+        return HStack(spacing: 8) {
+            Button {
+                _ = homeworkStore.toggleCompleted(id: item.id)
+                PocketHaptics.selection()
+            } label: {
+                Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
+            }
+            .accessibilityLabel("\(item.completed ? "标记未完成" : "标记完成")：\(item.title)")
+            Button {
+                homeworkEditor = LearningAssignmentEditorState(editing: item, defaultDay: selectedDay)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        Text("作业")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .foregroundStyle(Color.accentColor)
+                        Text(item.title)
+                            .strikethrough(item.completed)
+                            .foregroundStyle(item.completed ? .secondary : .primary)
+                    }
+                    Text(item.metaLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let deadline = item.deadlineLabel() {
+                        Text(deadline)
+                            .font(.caption)
+                            .foregroundStyle(overdue ? Color.red : Color.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                openURL(item.targetURL)
+            } label: {
+                Image(systemName: "arrow.up.right.square")
+            }
+            .accessibilityLabel(item.validatedSourceURL != nil ? "打开所填链接" : "打开\(item.platform.label)")
+        }
+        .accessibilityIdentifier("todo_homework_\(item.id)")
     }
 
     @ViewBuilder private func todoGroup(_ title: String, items: [PlannerItem]) -> some View {

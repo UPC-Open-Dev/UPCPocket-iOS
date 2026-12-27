@@ -69,6 +69,7 @@ private actor FacultyDirectoryStore {
 }
 
 struct FacultyDirectorySection: View {
+    var openCourseEval: ((String, Bool) -> Void)? = nil
     @State private var collegeID = ""
     @State private var keyword = ""
     @State private var results: FacultyDirectoryResults?
@@ -121,10 +122,27 @@ struct FacultyDirectorySection: View {
                     }
                 }
                 .pickerStyle(.menu)
-                TextField("搜索姓名、拼音、部门或职称", text: $keyword)
-                    .textFieldStyle(.roundedBorder)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField("搜索姓名、拼音或职称", text: $keyword)
+                        .lineLimit(1)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .accessibilityLabel("搜索姓名、拼音、部门或职称")
+                    if !keyword.isEmpty {
+                        Button { keyword = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清除搜索")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 42)
+                .background(Color(.tertiarySystemGroupedBackground), in: Capsule())
                 Text("公开教师资料 · 核对于 \(results.checkedOn)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -153,12 +171,23 @@ struct FacultyDirectorySection: View {
                             Text(match.affiliation)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                            if let url = match.officialProfileURL {
-                                Link(destination: url) {
-                                    Label("教师官网主页", systemImage: "arrow.up.right.square")
+                            HStack(spacing: 14) {
+                                if let url = match.officialProfileURL {
+                                    Link(destination: url) {
+                                        Label("教师官网主页", systemImage: "arrow.up.right.square")
+                                    }
+                                    .font(.subheadline)
+                                    .accessibilityLabel("\(match.name)的官网主页")
                                 }
-                                .font(.subheadline)
-                                .accessibilityLabel("\(match.name)的官网主页")
+                                if let openCourseEval {
+                                    Button {
+                                        openCourseEval(match.name, false)
+                                    } label: {
+                                        Label("查课程评价", systemImage: "star.bubble")
+                                    }
+                                    .font(.subheadline)
+                                    .buttonStyle(.borderless)
+                                }
                             }
                         }
                     }

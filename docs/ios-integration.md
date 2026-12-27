@@ -86,7 +86,15 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 唐岛湾图书馆预约
 
-原有选馆入口保留三个馆区。唐岛湾、古镇口东区和求是馆的登录、查询、预约与取消均返回闭源错误。
+原有选馆入口保留三个馆区。唐岛湾、古镇口东区和求是馆的登录、查询、预约与取消在公开版返回闭源错误。共享层 `ChaoxingSeatSummary` 与 `ChaoxingModel` 保留预检验证守卫字段（`guardKnown`、`needVerify`、`verifyReason`）；当 `needVerify` 为 `true` 时，禁止直连确认预约并引导用户在官方页面继续。完整版按字典序计算提交签名 `enc`，并对 `403/404/500` 配置探测失败回退为 `guardKnown = false` 而不误登出。
+
+## 独立社区服务（失物招领、食堂评价、课程评价）与 4/5 底栏
+
+- **统一校园评价账号（`CommunityAuth`）**：直连 `https://dining.upcpocket.cn`，禁用重定向、Cookie 与 `URLCache`，PoW 请求使用 `X-PoW-Token` / `X-PoW-Solution` 请求头。会话仅存于独立 Keychain 项（`kSecAttrService = "com.upcpocket.ios.community-auth"`、`kSecAttrAccount = "session-v1"`、`WhenUnlockedThisDeviceOnly`），**不纳入**学校 CAS `AccountCleanupCoordinator`。
+- **食堂评价（`Dining`）**：直连 `https://dining.upcpocket.cn`（点赞为 `POST`/`DELETE`，目录支持 `If-None-Match` / `304`），收藏与目录缓存分别原子写入 `Library/Application Support/UPCPocketDining/favorites-v1.json` 与 `catalog-cache-v1.json`（均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`），图片复用 `LostFoundImageProcessor` 去 EXIF/GPS 压缩。
+- **课程评价 v1.1（`CourseEval`）**：直连 `https://eval.upcpocket.cn`（写评价附带 `X-Rating-Version: 2`，点赞为 `PUT`/`DELETE`），元数据与首页教师缓存原子写入 `Library/Application Support/UPCPocketCourseEval/meta-cache-v1.json`（启用备份排除与文件保护），复用统一 `CommunityAuth` 会话与 `CommunityPoW`。
+- **学习作业（`Homework`）**：原子写入 `Library/Application Support/UPCPocketHomework/learning-assignments-v1.json`（启用备份排除与文件保护），不随学校账号清理。
+- **4/5 底栏切换**：`CampusRootTabs` 通过 `UserDefaults` 键 `ui.diningBottomTabEnabled`（默认 `true`）控制一级底栏是否包含「食堂」（5 Tab：`home, timetable, services, dining, focus`；关闭时为 4 Tab：`home, timetable, services, focus`），关闭时自动卸载「食堂」分页宿主并在当前选中时回退到首页，服务页仍可打开 pushed `DiningView`。
 
 ## 本科教务考试安排
 
@@ -119,7 +127,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 已有校园课表快照位于 `Library/Application Support/UPCPocketKit`（启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`），并兼容只读读取与迁移/清理旧版 `Library/Caches/UPCPocketKit` 快照。`cachedWeekForDate()` 只读取缓存。导入课表使用单独的本机存储。JVM 运行基于临时目录和合成数据的回归。
 
-SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、引导状态（`GuidePreferencesStore` 的 `guide.onboardingCompleted` 与 `guide.lastSeenRelease`，独立于学校账号清理）、视图偏好、导入课表、本机自建课程、个人日程和专注记录：导入课表存放在 `Library/Application Support/ImportedTimetableV3/`，个人日程/待办与专注快照明文存储在 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`，两者均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`；`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [导入课表存储](../iosApp/Sources/ImportedTimetableStore.swift) · [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
+SwiftUI 使用本机持久化保存置顶服务、外观、首页偏好、引导状态（`GuidePreferencesStore` 的 `guide.onboardingCompleted` 与 `guide.lastSeenRelease`，独立于学校账号清理）、视图偏好、导入课表、本机自建课程、个人日程和专注记录：导入课表存放在 `Library/Application Support/ImportedTimetableV3/`，个人日程/待办与专注快照明文存储在 `Library/Application Support/UPCPocketPlanner/local-planner-v1.json`，两者均启用 `CompleteUntilFirstUserAuthentication` 与 `isExcludedFromBackup`；`AppearanceModel` 通过 SwiftUI 环境传播显示模式、材质、字体（`appearance.fontFamily`，默认系统衬线 `.serif`，零体积增量，可切为 `.system`）、配色及自定义背景（`CustomBackgroundStore` 使用系统 `PhotosPicker` 选取图片并在 `Library/Application Support/UPCPocketAppearance/` 下采样保存 JPEG，自动排除备份并从全局背景提取推荐主题色，不新增相册权限）。`HomePreferencesModel` 保存头图开关、节日诗词/自定义座右铭、纪念日与模块显隐顺序。`DiagnosticSettingsModel` 默认关闭；启用后仅记录固定枚举状态码至 `Library/Application Support/UPCPocketDiagnostics/events.jsonl`（24 小时 / 1 MiB 滚动清理，排除备份），换号/删号或停用时立即清空并在清理未完成前阻止导出。课程、日程和专注均使用上海校园日期。退出课表账号只清理课表会话与课程缓存。 [导入课表存储](../iosApp/Sources/ImportedTimetableStore.swift) · [外观设置](../iosApp/Sources/AppearanceModel.swift) · [首页偏好](../iosApp/Sources/HomePreferences.swift) · [诊断模型](../iosApp/Sources/Diagnostics/DiagnosticSettingsModel.swift) · [本机日程与专注](../iosApp/Sources/PlannerModel.swift)
 
 ## 桌面与锁屏小组件
 

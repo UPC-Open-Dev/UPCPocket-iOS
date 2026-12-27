@@ -265,7 +265,7 @@ struct TimetableGrid: View {
         let shape = PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested)
         return VStack(alignment: .leading, spacing: 2) {
             if course.isCustom {
-                Text("自建")
+                Text("自定义")
                     .font(.system(size: compact ? 8 : 9, weight: .semibold))
                     .foregroundStyle(color)
                     .lineLimit(1)
