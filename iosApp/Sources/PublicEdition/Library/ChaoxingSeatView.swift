@@ -418,6 +418,29 @@ private struct ChaoxingRoomDetailView: View {
             StatePanel(title: "暂无可选时段", detail: reason, icon: "clock.badge.exclamationmark")
         }
 
+        if detail.needVerify {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("该馆当前要求安全验证", systemImage: "exclamationmark.shield.fill")
+                        .font(.headline)
+                        .foregroundStyle(.orange)
+                    Text("学校要求：\(detail.verifyReason)。可在这里查看座位与时段；提交预约请到学校页面完成安全验证，本应用不会绕过验证。")
+                        .font(.subheadline)
+                    Button("去学校页面完成预约") {
+                        if let url = model.officialURL { openOfficial(url) }
+                    }
+                    .pocketSecondaryButton()
+                    .disabled(model.officialURL == nil)
+                }
+            }
+        } else if !detail.guardKnown {
+            PocketCard {
+                Label("未能预判是否需要安全验证；点“确认预约”时仍会校验，不会绕过验证。", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
         if let pending = model.currentPendingUnknown {
             PocketCard {
                 VStack(alignment: .leading, spacing: 8) {
@@ -781,8 +804,9 @@ private struct ChaoxingRoomDetailView: View {
                 }
 
                 let openOfficialOnly = model.reservationUnknown || model.reservationSucceeded || model.interactionRequired
+                let verifyRequired = detail.needVerify
                 Button {
-                    if openOfficialOnly {
+                    if openOfficialOnly || verifyRequired {
                         if let url = model.officialURL { openOfficial(url) }
                     } else {
                         confirmPresented = true
@@ -795,7 +819,11 @@ private struct ChaoxingRoomDetailView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .pocketPrimaryButton()
-                .disabled(!openOfficialOnly && !model.canConfirm())
+                .disabled(
+                    (openOfficialOnly || verifyRequired)
+                        ? (model.officialURL == nil)
+                        : !model.canConfirm()
+                )
                 .accessibilityHint("确认并在选定时间提交超星预约")
                 if !detail.hasCompleteSeats {
                     Text("该区域座位属性或数量不完整，暂不可原位提交。").font(.caption).foregroundStyle(.red)
@@ -808,6 +836,7 @@ private struct ChaoxingRoomDetailView: View {
         if model.reserving { return "提交中…" }
         if model.reservationUnknown || model.reservationSucceeded { return "查看学校记录" }
         if model.interactionRequired { return "完成安全验证" }
+        if model.detail?.needVerify == true { return "去学校页面完成预约" }
         return "确认预约"
     }
 

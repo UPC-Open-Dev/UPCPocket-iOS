@@ -70,6 +70,43 @@ struct ChaoxingSeatRoomDetail: Equatable, Sendable {
     let minDurationMinutes: Int?
     let maxDurationMinutes: Int?
     let closed: Bool
+    let guardKnown: Bool
+    let needVerify: Bool
+    let verifyReason: String
+
+    init(
+        roomId: Int,
+        name: String,
+        capacity: Int,
+        timeUnit: Int,
+        startMinute: Int,
+        endMinute: Int,
+        places: [ChaoxingSeatPlace],
+        disabledSeatNums: Set<String>,
+        seatRulesKnown: Bool,
+        minDurationMinutes: Int?,
+        maxDurationMinutes: Int?,
+        closed: Bool,
+        guardKnown: Bool = false,
+        needVerify: Bool = false,
+        verifyReason: String = ""
+    ) {
+        self.roomId = roomId
+        self.name = name
+        self.capacity = capacity
+        self.timeUnit = timeUnit
+        self.startMinute = startMinute
+        self.endMinute = endMinute
+        self.places = places
+        self.disabledSeatNums = disabledSeatNums
+        self.seatRulesKnown = seatRulesKnown
+        self.minDurationMinutes = minDurationMinutes
+        self.maxDurationMinutes = maxDurationMinutes
+        self.closed = closed
+        self.guardKnown = guardKnown
+        self.needVerify = needVerify
+        self.verifyReason = verifyReason
+    }
 
     var hasCompleteSeats: Bool {
         seatRulesKnown &&
