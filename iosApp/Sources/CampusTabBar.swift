@@ -80,9 +80,9 @@ struct CampusTabBar: View {
     @GestureState private var dragPreview: DragPreview?
 
     private let dragThreshold: CGFloat = 8
-    private let barHeight: CGFloat = 60
+    private let barHeight: CGFloat = 58
     private let horizontalInset: CGFloat = 5
-    private let pillHeight: CGFloat = 48
+    private let pillHeight: CGFloat = 46
 
     var body: some View {
         let destinations = tabs.destinations
@@ -169,7 +169,7 @@ struct CampusTabBar: View {
     @ViewBuilder
     private func restingPill(transparent: Bool, accent: Color, pillWidth: CGFloat) -> some View {
         if transparent {
-            let fill = accent.opacity(scheme == .dark ? 0.24 : 0.16)
+            let fill = scheme == .dark ? Color.black.opacity(0.34) : accent.opacity(0.16)
             Capsule()
                 .fill(fill)
                 .frame(width: pillWidth, height: pillHeight)
@@ -177,22 +177,27 @@ struct CampusTabBar: View {
                     Capsule().strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(scheme == .dark ? 0.55 : 0.85),
-                                accent.opacity(0.28),
+                                Color.white.opacity(scheme == .dark ? 0.10 : 0.80),
+                                (scheme == .dark ? Color.white.opacity(0.04) : accent.opacity(0.24)),
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 0.85
+                        lineWidth: 0.75
                     )
                 }
         } else {
-            let fill = appearance.resolvedSelectionColor.opacity(scheme == .dark ? 0.28 : 0.14)
+            let fill = scheme == .dark
+                ? Color.black.opacity(0.34)
+                : appearance.resolvedSelectionColor.opacity(0.14)
             Capsule()
                 .fill(fill)
                 .frame(width: pillWidth, height: pillHeight)
                 .overlay {
-                    Capsule().strokeBorder(accent.opacity(0.32), lineWidth: 0.85)
+                    Capsule().strokeBorder(
+                        scheme == .dark ? Color.white.opacity(0.10) : accent.opacity(0.30),
+                        lineWidth: 0.75
+                    )
                 }
         }
     }
@@ -259,24 +264,18 @@ struct CampusTabBar: View {
         } else {
             transparent ? Color.primary.opacity(scheme == .dark ? 0.78 : 0.68) : Color.secondary
         }
-        return VStack(spacing: 2) {
-            Image(systemName: selected ? item.selectedIcon : item.icon)
-                .font(.system(size: 19, weight: selected ? .semibold : .medium))
-            Text(item.title)
-                .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(foreground)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : [.isButton])
-        .accessibilityAction {
-            PocketHaptics.selection()
-            select(item)
-        }
+        return Image(systemName: selected ? item.selectedIcon : item.icon)
+            .font(.system(size: 21, weight: selected ? .semibold : .regular))
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : [.isButton])
+            .accessibilityAction {
+                PocketHaptics.selection()
+                select(item)
+            }
     }
 
     private func tabDragGesture(

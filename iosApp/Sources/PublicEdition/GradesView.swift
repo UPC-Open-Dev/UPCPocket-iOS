@@ -2,6 +2,8 @@ import SwiftUI
 import UPCPocketKit
 
 struct GradesView: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(SchoolAccountModel.self) private var account
     let model: GradesModel
@@ -32,8 +34,6 @@ struct GradesView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 cacheHeaderNotice
                 ClosedSourceNotice()
-                Button(account.hasSavedAccount ? "清除缓存" : "清除") { Task { await model.clearCache() } }
-                    .disabled(model.busy || model.restoringCache)
                 if model.saveIssue != nil {
                     PocketCard {
                         Text("本次同步结果已在当前页面显示，但写入本机加密缓存失败，请检查可用存储空间后重试。")
@@ -78,6 +78,16 @@ struct GradesView: View {
                 if model.busy {
                     ProgressView().controlSize(.small)
                         .accessibilityLabel("正在同步成绩")
+                } else {
+                    Menu {
+                        Button(account.hasSavedAccount ? "清除缓存" : "清除", role: .destructive) {
+                            Task { await model.clearCache() }
+                        }
+                        .disabled(model.busy || model.restoringCache)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("更多操作")
                 }
             }
         }
@@ -134,14 +144,33 @@ struct GradesView: View {
 
     @ViewBuilder
     private var cacheHeaderNotice: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("仅使用本机加密快照，切换或删除账号时自动清除。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        let termCount = model.presentedReport?.terms.count ?? 0
+        let courseCount = model.presentedReport?.terms.reduce(0) { $0 + $1.rows.count } ?? 0
+        VStack(alignment: .leading, spacing: 6) {
+            if model.presentedReport != nil {
+                HStack(spacing: 8) {
+                    Text("离线快照")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(scheme == .dark ? Color.white : appearance.resolvedAccentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(
+                            scheme == .dark ? appearance.resolvedSelectionColor.opacity(0.65) : appearance.resolvedAccentColor.opacity(0.14),
+                            in: Capsule()
+                        )
+                    Text("\(termCount) 个学期 · \(courseCount) 门课程")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
             if account.hasSavedAccount, case .ready(let savedAt, let incomplete) = model.cacheStatus {
                 let suffix = (incomplete || model.hasRetainedTerms) ? " · 部分学期未完整同步" : ""
-                Text("离线快照更新于 \(Self.syncDateFormatter.string(from: Date(timeIntervalSince1970: Double(savedAt) / 1000.0)))\(suffix)")
+                Text("更新于 \(Self.syncDateFormatter.string(from: Date(timeIntervalSince1970: Double(savedAt) / 1000.0)))\(suffix)")
                     .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("仅使用本机加密快照，切换或删除账号时自动清除。")
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
@@ -162,6 +191,7 @@ struct GradesView: View {
     @ViewBuilder private func results(_ derived: GradesDerivedData, matching query: GradesPresentationQuery) -> some View {
         let natures = derived.natures ?? []
         let visibleTerms = derived.terms.filter { showEmptyTerms || $0.hasCourses }
+        let emptyCount = derived.terms.filter { !$0.hasCourses }.count
         let incomplete = derived.incomplete
         if incomplete || (!model.presentsWebReport && model.hasRetainedTerms) {
             Text(model.presentsWebReport
@@ -170,18 +200,22 @@ struct GradesView: View {
                 .foregroundStyle(.secondary)
         }
         HStack {
-            Text("学期").font(.headline)
+            PocketSectionLabel("学期")
             Spacer()
-            Button(showEmptyTerms ? "隐藏无记录学期" : "显示无记录学期") {
-                showEmptyTerms.toggle()
-                if !showEmptyTerms, !termKey.isEmpty,
-                   !derived.terms.contains(where: { $0.id == termKey && $0.hasCourses }) {
-                    selectTerm("")
+            if emptyCount > 0 || showEmptyTerms {
+                Button(showEmptyTerms ? "隐藏无记录学期" : "显示无记录学期 (\(emptyCount))") {
+                    showEmptyTerms.toggle()
+                    if !showEmptyTerms, !termKey.isEmpty,
+                       !derived.terms.contains(where: { $0.id == termKey && $0.hasCourses }) {
+                        selectTerm("")
+                    }
                 }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(appearance.resolvedAccentColor)
             }
         }
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack {
+            HStack(spacing: 8) {
                 termButton("全部学期", key: "")
                 ForEach(visibleTerms) { item in
                     termButton(item.title, key: item.id)
@@ -190,47 +224,74 @@ struct GradesView: View {
             .pocketGlassGroup()
         }
         .pocketHorizontalScrollFade()
-        Picker("成绩视图", selection: Binding(get: { showDetails }, set: { details in
-            guard showDetails != details else { return }
-            showDetails = details
-            resetCourseFilters()
-        })) {
-            Text("成绩总览").tag(false)
-            Text("课程明细").tag(true)
-        }
-        .pickerStyle(.segmented)
-        if showDetails {
-            Picker("课程性质", selection: $nature) {
-                Text("全部性质").tag("")
-                ForEach(natures, id: \.self) { Text($0).tag($0) }
-            }
-            .disabled(derived.natures == nil)
-            Picker("分段", selection: $bandKey) {
-                Text("全部分段").tag("")
-                ForEach(GradesDerivedData.bands, id: \.0) { Text($0.0).tag($0.0) }
-            }
-            Toggle("仅看计入统计的课程", isOn: $includedOnly)
-        }
         let current = derivedCache.matching(query)
         let rowCount = current?.gradeRows.count ?? derived.gradeRows.count
-        currentResults(current, rowCount: rowCount, visibleTerms: visibleTerms)
+        currentResults(current, rowCount: rowCount, visibleTerms: visibleTerms, natures: natures, naturesLoaded: derived.natures != nil)
     }
 
     @ViewBuilder
-    private func currentResults(_ current: GradesDerivedData?, rowCount: Int, visibleTerms: [GradeTermRow]) -> some View {
+    private func currentResults(_ current: GradesDerivedData?, rowCount: Int, visibleTerms: [GradeTermRow], natures: [String], naturesLoaded: Bool) -> some View {
         let summary = current?.summary
         if current?.hasSuccessfulScope == false {
             Text("当前范围没有成功同步的学期，无法计算统计。").foregroundStyle(.secondary)
         } else {
             PocketUniformGrid(mode: .fixed(textSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                 metricCard(number(summary?.gpa), title: "总 GPA",
-                           detail: summary.map { "均分 \(number($0.weightedAverage))" } ?? "正在更新成绩")
+                           detail: summary.map { "均分 \(number($0.weightedAverage))" } ?? "正在更新成绩",
+                           emphasize: true)
                 metricCard(number(summary?.earnedCredits), title: "已获学分",
                            detail: summary.map { "修读 \(number($0.attemptedCredits))" } ?? " ")
                 metricCard(number(summary?.requiredGpa), title: "必修 GPA",
-                           detail: summary.map { $0.requiredPending ? "存在待核记录" : "学分加权" } ?? " ")
+                           detail: summary.map { $0.requiredPending ? "存在待核记录" : "学分加权" } ?? " ",
+                           emphasize: true)
                 metricCard(percent(summary?.passRate), title: "通过率",
-                           detail: summary.map { "\($0.passedCount) / \($0.includedCount) 门" } ?? " ")
+                           detail: summary.map { "\($0.passedCount)/\($0.includedCount) 门" } ?? " ")
+            }
+        }
+        PocketSegmentedControl(
+            [
+                .init(option: false, title: "成绩总览"),
+                .init(option: true, title: "课程明细"),
+            ],
+            selection: Binding(get: { showDetails }, set: { details in
+                guard showDetails != details else { return }
+                showDetails = details
+                resetCourseFilters()
+            }),
+            showCheckmark: true
+        )
+        if showDetails {
+            PocketFlowLayout(spacing: 8, lineSpacing: 8) {
+                Menu {
+                    Picker("课程性质", selection: $nature) {
+                        Text("全部性质").tag("")
+                        ForEach(natures, id: \.self) { Text($0).tag($0) }
+                    }
+                } label: {
+                    Text(nature.isEmpty ? "全部性质" : nature)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(nature.isEmpty ? Color.primary : appearance.resolvedAccentColor)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 38)
+                        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.8) }
+                }
+                .disabled(!naturesLoaded)
+                Menu {
+                    Picker("分段", selection: $bandKey) {
+                        Text("全部分段").tag("")
+                        ForEach(GradesDerivedData.bands, id: \.0) { Text($0.0).tag($0.0) }
+                    }
+                } label: {
+                    Text(bandKey.isEmpty ? "全部分段" : bandKey)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(bandKey.isEmpty ? Color.primary : appearance.resolvedAccentColor)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 38)
+                        .overlay { Capsule().strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.8) }
+                }
+                PocketChip(title: "仅看计入统计", selected: includedOnly, horizontalPadding: 14) {
+                    includedOnly.toggle()
+                }
             }
         }
         if showDetails {
@@ -297,18 +358,18 @@ struct GradesView: View {
     private func termButton(_ title: String, key: String) -> some View {
         PocketChip(title: title, selected: termKey == key) { selectTerm(key) }
     }
-    private func metricCard(_ value: String, title: String, detail: String) -> some View {
+    private func metricCard(_ value: String, title: String, detail: String, emphasize: Bool = false) -> some View {
         PocketCard(fillHeight: true, contentAlignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(value)
-                    .font(.title2.bold())
-                    .monospacedDigit()
+                    .font(.system(size: 30, weight: .bold).monospacedDigit())
+                    .foregroundStyle(emphasize ? appearance.resolvedAccentColor : Color.primary)
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                Text(title).font(.subheadline.weight(.semibold))
+                Text(title).font(.subheadline).foregroundStyle(.secondary)
                 Text(detail).font(.caption).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, minHeight: 76, maxHeight: .infinity, alignment: .topLeading)
+            }.frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity, alignment: .topLeading)
         }
     }
     private func number(_ value: Double?) -> String { value.map { String(format: "%.2f", $0) } ?? "—" }

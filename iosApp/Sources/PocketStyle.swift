@@ -23,8 +23,8 @@ enum PocketStyle {
     }
 
     private static let lightBackground = UIColor(red: 0.94, green: 0.97, blue: 0.99, alpha: 1)
-    private static let darkBackground = UIColor(red: 0.085, green: 0.085, blue: 0.09, alpha: 1)
-    private static let darkCard = UIColor(red: 0.14, green: 0.14, blue: 0.145, alpha: 1)
+    private static let darkBackground = UIColor(red: 0.055, green: 0.060, blue: 0.072, alpha: 1)
+    private static let darkCard = UIColor(red: 0.095, green: 0.102, blue: 0.118, alpha: 1)
     private static let lightAccent = UIColor(red: 0.10, green: 0.34, blue: 0.55, alpha: 1)
     private static let darkAccent = UIColor(red: 0.56, green: 0.79, blue: 1, alpha: 1)
 
@@ -71,13 +71,13 @@ struct PocketBackdrop: View {
                 .transition(.opacity)
             } else if transparent {
                 RadialGradient(
-                    colors: [glow.opacity(scheme == .dark ? 0.28 : 0.26), .clear],
+                    colors: [glow.opacity(scheme == .dark ? 0.12 : 0.24), .clear],
                     center: .topTrailing,
                     startRadius: 16,
                     endRadius: 460
                 )
                 RadialGradient(
-                    colors: [secondaryGlow.opacity(scheme == .dark ? 0.20 : 0.18), .clear],
+                    colors: [secondaryGlow.opacity(scheme == .dark ? 0.08 : 0.16), .clear],
                     center: .bottomLeading,
                     startRadius: 16,
                     endRadius: 420
@@ -91,11 +91,11 @@ struct PocketBackdrop: View {
     private func backdropBase(transparent: Bool) -> Color {
         if transparent {
             return scheme == .dark
-                ? Color(red: 0.05, green: 0.07, blue: 0.11)
+                ? Color(red: 0.052, green: 0.058, blue: 0.072)
                 : Color(red: 0.91, green: 0.95, blue: 0.99)
         }
         return scheme == .dark
-            ? Color(red: 0.075, green: 0.078, blue: 0.086)
+            ? Color(red: 0.055, green: 0.060, blue: 0.072)
             : Color(red: 0.945, green: 0.949, blue: 0.962)
     }
 }
@@ -168,7 +168,7 @@ struct CampusIconButton: View {
             action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 19, weight: .semibold))
+                .font(.system(size: 17.5, weight: .semibold))
                 .foregroundStyle(resolvedForeground)
                 .rotationEffect(.degrees(spinningAnim ? 360 : 0))
                 .animation(
@@ -177,7 +177,7 @@ struct CampusIconButton: View {
                         : .easeOut(duration: 0.2),
                     value: spinningAnim
                 )
-                .frame(width: 48, height: 48)
+                .frame(width: 44, height: 44)
                 .modifier(PocketSurface(shape: Circle(), role: .control, tint: tinted, interactive: true, usesGlass: true))
                 .shadow(
                     color: .black.opacity(transparent ? (scheme == .dark ? 0.24 : 0.10) : (scheme == .dark ? 0.16 : 0.05)),
@@ -244,32 +244,33 @@ struct CampusWeekStrip: View {
                         select(day)
                     }
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 4) {
                         Text(Int(day.suffix(2)).map { String($0) } ?? day)
                             .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(selected ? Color.white : Color.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                         Text(CampusClock.weekday(day).dropFirst())
                             .font(.caption.weight(.medium))
+                            .foregroundStyle(selected ? Color.white.opacity(0.92) : Color.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                         Circle()
                             .fill(hasSchedule ? (selected ? Color.white : appearance.resolvedAccentColor) : .clear)
-                            .frame(width: 4, height: 4)
+                            .frame(width: 4.5, height: 4.5)
                     }
-                    .foregroundStyle(selected ? Color.white : Color.primary)
-                    .frame(minWidth: expands ? 32 : 44, maxWidth: expands ? .infinity : nil, minHeight: 52)
+                    .frame(minWidth: expands ? 32 : 44, maxWidth: expands ? .infinity : nil, minHeight: 58)
                     .background {
                         if selected {
-                            PocketStyle.continuous(PocketStyle.Radius.control)
+                            PocketStyle.continuous(14)
                                 .fill(appearance.resolvedSelectionColor)
                                 .matchedGeometryEffect(id: "weekStripSelection", in: selectionNamespace)
                         } else if isToday {
-                            PocketStyle.continuous(PocketStyle.Radius.control)
+                            PocketStyle.continuous(14)
                                 .strokeBorder(appearance.resolvedAccentColor.opacity(0.45), lineWidth: 1)
                         }
                     }
-                    .contentShape(PocketStyle.continuous(PocketStyle.Radius.control))
+                    .contentShape(PocketStyle.continuous(14))
                 }
                 .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96, pressedOpacity: 0.95))
                 .accessibilityLabel(CampusClock.longDate(day))
@@ -401,14 +402,22 @@ struct PocketSurface<Surface: InsettableShape>: ViewModifier {
             switch role {
             case .card:
                 if appearance.hasCustomBackground {
-                    scheme == .dark ? Color.black.opacity(0.32) : Color.white.opacity(0.46)
+                    scheme == .dark
+                        ? Color(red: 0.07, green: 0.08, blue: 0.10).opacity(0.58)
+                        : Color.white.opacity(0.46)
                 } else {
-                    scheme == .dark ? Color.white.opacity(0.06) : Color.white.opacity(0.30)
+                    scheme == .dark
+                        ? Color(red: 0.08, green: 0.09, blue: 0.11).opacity(0.78)
+                        : Color.white.opacity(0.30)
                 }
             case .control:
-                scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.22)
+                scheme == .dark
+                    ? Color(red: 0.10, green: 0.11, blue: 0.14).opacity(0.62)
+                    : Color.white.opacity(0.22)
             case .dock:
-                scheme == .dark ? Color(white: 0.12).opacity(0.42) : Color.white.opacity(0.26)
+                scheme == .dark
+                    ? Color(red: 0.08, green: 0.09, blue: 0.11).opacity(0.76)
+                    : Color.white.opacity(0.26)
             }
         }
         let base = Glass.clear.tint(resolvedTint)
@@ -461,18 +470,18 @@ struct PocketSurface<Surface: InsettableShape>: ViewModifier {
             shape.strokeBorder(
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(scheme == .dark ? 0.38 : 0.85),
-                        Color.white.opacity(scheme == .dark ? 0.08 : 0.18),
-                        (tint ?? appearance.resolvedAccentColor).opacity(scheme == .dark ? 0.24 : 0.16),
+                        Color.white.opacity(scheme == .dark ? 0.14 : 0.85),
+                        Color.white.opacity(scheme == .dark ? 0.04 : 0.18),
+                        (tint ?? appearance.resolvedAccentColor).opacity(scheme == .dark ? 0.08 : 0.16),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 ),
-                lineWidth: 0.9
+                lineWidth: 0.85
             )
         } else {
             shape.strokeBorder(
-                Color.primary.opacity(scheme == .dark ? 0.12 : 0.09),
+                scheme == .dark ? Color.white.opacity(0.09) : Color.primary.opacity(0.09),
                 lineWidth: 0.75
             )
         }
@@ -592,19 +601,226 @@ struct PocketIconBadge: View {
     let icon: String
     var tint: Color? = nil
     @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
     var size: CGFloat = 36
 
     var body: some View {
         let tint = tint ?? appearance.resolvedAccentColor
         return Image(systemName: icon)
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(tint)
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(scheme == .dark ? tint.opacity(0.95) : tint)
             .frame(width: size, height: size)
             .background(
-                tint.opacity(0.13),
-                in: PocketStyle.continuous(size <= 32 ? PocketStyle.Radius.nested : PocketStyle.Radius.control)
+                tint.opacity(scheme == .dark ? 0.22 : 0.12),
+                in: Circle()
             )
             .accessibilityHidden(true)
+    }
+}
+
+struct PocketSectionLabel: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct PocketHeaderPillBar<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 2) {
+            content()
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .modifier(PocketSurface(shape: Capsule(), role: .control, interactive: true, usesGlass: true))
+    }
+}
+
+struct PocketSegmentedControl<Option: Hashable>: View {
+    struct Segment: Identifiable {
+        let option: Option
+        let title: String
+        var id: Option { option }
+    }
+
+    @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var namespace
+
+    let segments: [Segment]
+    @Binding var selection: Option
+    var showCheckmark = false
+
+    init(
+        _ segments: [Segment],
+        selection: Binding<Option>,
+        showCheckmark: Bool = false
+    ) {
+        self.segments = segments
+        self._selection = selection
+        self.showCheckmark = showCheckmark
+    }
+
+    var body: some View {
+        let fillColor = scheme == .dark
+            ? appearance.resolvedSelectionColor.opacity(0.62)
+            : appearance.resolvedAccentColor.opacity(0.18)
+        let borderColor = scheme == .dark
+            ? Color.white.opacity(0.22)
+            : Color.primary.opacity(0.14)
+        HStack(spacing: 0) {
+            ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                let selected = selection == segment.option
+                let isFirst = index == 0
+                let isLast = index == segments.count - 1
+                Button {
+                    guard selection != segment.option else { return }
+                    PocketHaptics.selection()
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        selection = segment.option
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        if showCheckmark && selected {
+                            Image(systemName: "checkmark")
+                                .font(.caption.weight(.bold))
+                        }
+                        Text(segment.title)
+                            .font(.subheadline.weight(selected ? .semibold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(selected ? (scheme == .dark ? Color.white : appearance.resolvedAccentColor) : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background {
+                        if selected {
+                            UnevenRoundedRectangle(
+                                topLeadingRadius: isFirst ? 20 : 0,
+                                bottomLeadingRadius: isFirst ? 20 : 0,
+                                bottomTrailingRadius: isLast ? 20 : 0,
+                                topTrailingRadius: isLast ? 20 : 0,
+                                style: .continuous
+                            )
+                            .fill(fillColor)
+                            .matchedGeometryEffect(id: "pocketSegmentFill", in: namespace)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                if !isLast {
+                    Rectangle()
+                        .fill(borderColor)
+                        .frame(width: 0.75)
+                        .padding(.vertical, 6)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .clipShape(Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(borderColor, lineWidth: 0.85)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+struct PocketProgressBar: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
+    let value: Double
+    let total: Double
+    var tint: Color? = nil
+    var showsEndDot = false
+
+    var body: some View {
+        let ratio = total > 0 ? min(1, max(0, value / total)) : 0
+        let fillTint = tint ?? appearance.resolvedAccentColor
+        let trackTint = scheme == .dark ? Color.white.opacity(0.14) : Color.primary.opacity(0.10)
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let gap: CGFloat = ratio > 0 && ratio < 1 ? 3 : 0
+            let filledWidth = max(ratio > 0 ? height : 0, width * ratio - gap / 2)
+            let remainderWidth = max(0, width - filledWidth - gap)
+            HStack(spacing: gap) {
+                if ratio > 0 {
+                    Capsule()
+                        .fill(fillTint)
+                        .frame(width: min(width, filledWidth), height: height)
+                }
+                if remainderWidth > 0 {
+                    ZStack(alignment: .trailing) {
+                        Capsule()
+                            .fill(trackTint)
+                            .frame(width: remainderWidth, height: height)
+                        if showsEndDot && remainderWidth >= height + 2 {
+                            Circle()
+                                .fill(fillTint.opacity(0.85))
+                                .frame(width: max(3, height - 1), height: max(3, height - 1))
+                                .padding(.trailing, 1)
+                        }
+                    }
+                }
+            }
+        }
+        .frame(height: 5)
+    }
+}
+
+struct PocketFlowLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let frames = frames(for: subviews, width: width)
+        return CGSize(
+            width: frames.map(\.maxX).max() ?? 0,
+            height: frames.map(\.maxY).max() ?? 0
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(for: subviews, width: bounds.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(frame.size)
+            )
+        }
+    }
+
+    private func frames(for subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        return subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            let size = ideal.width <= width ? ideal : subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += lineHeight + lineSpacing
+                lineHeight = 0
+            }
+            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+            return frame
+        }
     }
 }
 
@@ -616,17 +832,22 @@ struct PocketChip: View {
     let title: String
     let selected: Bool
     var expands = false
-    var horizontalPadding: CGFloat = 10
+    var horizontalPadding: CGFloat = 14
     var monospacedDigits = false
     let action: () -> Void
 
     var body: some View {
         let tint = appearance.resolvedAccentColor
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
-        let chipTint: Color? = if transparent {
-            selected ? tint.opacity(scheme == .dark ? 0.36 : 0.24) : nil
+        let chipTint: Color? = if scheme == .dark {
+            selected ? appearance.resolvedSelectionColor.opacity(0.62) : (transparent ? nil : PocketStyle.card)
         } else {
-            selected ? tint.opacity(scheme == .dark ? 0.26 : 0.16) : PocketStyle.card
+            selected ? tint.opacity(0.15) : PocketStyle.card
+        }
+        let foreground: Color = if selected {
+            scheme == .dark ? Color.white.opacity(0.95) : tint
+        } else {
+            Color.primary
         }
         Button {
             PocketHaptics.selection()
@@ -635,41 +856,28 @@ struct PocketChip: View {
             }
         } label: {
             Text(title)
-                .font(monospacedDigits ? .subheadline.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold))
+                .font(monospacedDigits ? .subheadline.weight(.semibold).monospacedDigit() : .subheadline.weight(selected ? .semibold : .medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .allowsTightening(true)
-                .foregroundStyle(selected ? tint : Color.primary)
+                .foregroundStyle(foreground)
                 .padding(.horizontal, horizontalPadding)
-                .frame(maxWidth: expands ? .infinity : nil, minHeight: 44)
+                .frame(maxWidth: expands ? .infinity : nil, minHeight: 38)
                 .modifier(PocketSurface(
                     shape: Capsule(),
                     role: .control,
                     tint: chipTint,
                     interactive: true,
-                    usesGlass: true,
+                    usesGlass: transparent,
                     showsBorder: false
                 ))
                 .overlay {
-                    if transparent {
-                        Capsule().strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    selected ? tint.opacity(0.75) : Color.white.opacity(scheme == .dark ? 0.38 : 0.85),
-                                    Color.white.opacity(scheme == .dark ? 0.08 : 0.18),
-                                    (selected ? tint : Color.primary).opacity(selected ? 0.40 : 0.10),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: selected ? 1.0 : 0.85
-                        )
-                    } else {
-                        Capsule().strokeBorder(
-                            selected ? tint.opacity(0.65) : Color.primary.opacity(0.10),
-                            lineWidth: selected ? 1.1 : 0.75
-                        )
-                    }
+                    Capsule().strokeBorder(
+                        selected
+                            ? (scheme == .dark ? appearance.resolvedAccentColor.opacity(0.35) : tint.opacity(0.55))
+                            : Color.primary.opacity(scheme == .dark ? 0.16 : 0.12),
+                        lineWidth: selected ? 0.9 : 0.75
+                    )
                 }
                 .contentShape(Capsule())
         }

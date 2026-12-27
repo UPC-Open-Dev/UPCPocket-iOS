@@ -11,9 +11,13 @@ struct HomeSettingsView: View {
     var body: some View {
         PageScroll(maxWidth: 680) {
             VStack(alignment: .leading, spacing: 14) {
-                headerBannerAndMottoCard
+                PocketSectionLabel("首页头图")
+                heroBannerCard
+                mottoCard
+                PocketSectionLabel("首页内容")
                 anniversaryEntryCard
-                moduleLayoutCard
+                moduleLayoutSection
+                PocketSectionLabel("拖动排序")
                 reorderSettingCard
             }
         }
@@ -30,30 +34,30 @@ struct HomeSettingsView: View {
         }
     }
 
-    private var headerBannerAndMottoCard: some View {
+    private var heroBannerCard: some View {
         @Bindable var model = prefs
+        let accent = appearance.resolvedAccentColor
+        return PocketCard {
+            Toggle(isOn: $model.heroBannerEnabled) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("时段横幅").font(.subheadline.weight(.semibold))
+                    Text(appearance.hasCustomBackground
+                         ? "当前已启用全局背景图，首页会自动隐藏校园插画横幅"
+                         : "显示随校区和时段变化的校园头图")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(accent)
+        }
+    }
+
+    private var mottoCard: some View {
         let accent = appearance.resolvedAccentColor
         let normalizedDraft = HomeMottoHelper.normalize(customMottoDraft)
         let hasUnsaved = normalizedDraft != prefs.customMotto
-
         return PocketCard {
             VStack(alignment: .leading, spacing: 14) {
-                sectionHeader("首页头图", icon: "photo.artframe", color: accent)
-
-                Toggle(isOn: $model.heroBannerEnabled) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("时段横幅").font(.subheadline.weight(.semibold))
-                        Text(appearance.hasCustomBackground
-                             ? "当前已启用全局背景图，首页会自动隐藏校园插画横幅"
-                             : "显示随校区和早晚时段变化的校园头图")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .tint(accent)
-
-                Divider()
-
                 Toggle(isOn: Binding(
                     get: { prefs.mottoEnabled },
                     set: { value in
@@ -63,9 +67,9 @@ struct HomeSettingsView: View {
                         PocketHaptics.selection()
                     }
                 )) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("座右铭").font(.subheadline.weight(.semibold))
-                        Text("在首页问候语下方展示每日诗句或自定义文案")
+                        Text("在问候语下方显示座右铭")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -73,41 +77,25 @@ struct HomeSettingsView: View {
                 .tint(accent)
 
                 if prefs.mottoEnabled {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Picker("座右铭来源", selection: Binding(
-                            get: { prefs.mottoMode },
-                            set: { mode in
-                                PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                                    prefs.mottoMode = mode
-                                }
-                            }
-                        )) {
-                            ForEach(HomeMottoMode.allCases) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+                    Divider()
+                    VStack(alignment: .leading, spacing: 12) {
+                        mottoRadioRow(.randomPoem, subtitle: "随节日与季节变化")
+                        mottoRadioRow(.custom, subtitle: nil)
 
                         if prefs.mottoMode == .custom {
-                            HStack(spacing: 8) {
+                            HStack(spacing: 10) {
                                 TextField("输入自定义座右铭", text: Binding(
                                     get: { customMottoDraft },
                                     set: { customMottoDraft = HomeMottoHelper.sanitizeDraft($0) }
                                 ), axis: .vertical)
                                 .lineLimit(1...2)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(Color.primary.opacity(0.05), in: PocketStyle.continuous(PocketStyle.Radius.control))
-                                .onSubmit { saveCustomMotto() }
-
-                                if !customMottoDraft.isEmpty {
-                                    Button {
-                                        customMottoDraft = ""
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("清空座右铭")
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .overlay {
+                                    PocketStyle.continuous(12)
+                                        .strokeBorder(Color.primary.opacity(0.24), lineWidth: 0.9)
                                 }
+                                .onSubmit { saveCustomMotto() }
 
                                 Button("保存", action: saveCustomMotto)
                                     .pocketPrimaryButton()
@@ -122,17 +110,50 @@ struct HomeSettingsView: View {
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
-                        } else {
-                            Text("点按首页诗句可切换下一首。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.top, 2)
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
         }
+    }
+
+    private func mottoRadioRow(_ mode: HomeMottoMode, subtitle: String?) -> some View {
+        let selected = prefs.mottoMode == mode
+        let accent = appearance.resolvedAccentColor
+        return Button {
+            PocketHaptics.selection()
+            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                prefs.mottoMode = mode
+            }
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .strokeBorder(selected ? accent : Color.secondary.opacity(0.6), lineWidth: 2)
+                        .frame(width: 20, height: 20)
+                    if selected {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 10, height: 10)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mode.label)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var anniversaryEntryCard: some View {
@@ -143,7 +164,7 @@ struct HomeSettingsView: View {
         } else if !prefs.anniversary.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             "已配置（当前未在首页显示）"
         } else {
-            "设置要显示的纪念日与正/倒计时方式"
+            "设置要显示的纪念日和计数方式"
         }
 
         return PocketCard {
@@ -151,13 +172,13 @@ struct HomeSettingsView: View {
                 HomeAnniversarySettingsView()
             } label: {
                 HStack(spacing: 12) {
-                    PocketIconBadge(icon: "calendar.badge.plus", tint: appearance.resolvedAccentColor)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("首页纪念日").font(.headline).foregroundStyle(.primary)
-                        Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    PocketIconBadge(icon: "calendar", tint: appearance.resolvedAccentColor, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("首页纪念日").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
-                    Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                 }
                 .contentShape(Rectangle())
             }
@@ -165,84 +186,91 @@ struct HomeSettingsView: View {
         }
     }
 
-    private var moduleLayoutCard: some View {
+    private var moduleLayoutSection: some View {
         let accent = appearance.resolvedAccentColor
-        return PocketCard {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    sectionHeader("首页模块", icon: "square.stack.3d.up", color: accent)
-                    Spacer()
-                    Button("恢复默认") {
-                        let oldOrder = prefs.moduleOrder
-                        let oldHidden = prefs.hiddenModules
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                PocketSectionLabel("首页模块")
+                Spacer()
+                Button("恢复默认") {
+                    let oldOrder = prefs.moduleOrder
+                    let oldHidden = prefs.hiddenModules
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        prefs.resetModuleLayout()
+                    }
+                    PocketHaptics.success()
+                    toastCenter.showUndo("已恢复首页默认模块", icon: "arrow.counterclockwise") {
                         PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                            prefs.resetModuleLayout()
-                        }
-                        PocketHaptics.success()
-                        toastCenter.showUndo("已恢复首页默认模块", icon: "arrow.counterclockwise") {
-                            PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                                prefs.moduleOrder = oldOrder
-                                prefs.hiddenModules = oldHidden
-                            }
+                            prefs.moduleOrder = oldOrder
+                            prefs.hiddenModules = oldHidden
                         }
                     }
-                    .font(.subheadline)
                 }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(accent)
+            }
+            Text("隐藏只影响首页显示，不会删除服务固定项、课程或待办数据。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
-                Text("隐藏只影响首页展示，不会删除已置顶服务、课程缓存或本机待办数据。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                ForEach(Array(prefs.moduleOrder.enumerated()), id: \.element) { index, module in
-                    if index > 0 { Divider() }
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(alignment: .top, spacing: 10) {
-                            PocketIconBadge(icon: module.icon, tint: accent, size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(module.label).font(.subheadline.weight(.semibold))
-                                Text(module.subtitle).font(.caption).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        HStack(spacing: 4) {
-                            Button {
-                                PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                                    prefs.moveModule(module, offset: -1)
+            PocketCard {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(prefs.moduleOrder.enumerated()), id: \.element) { index, module in
+                        if index > 0 { Divider() }
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(module.label).font(.subheadline.weight(.semibold))
+                                    Text(module.subtitle).font(.caption).foregroundStyle(.secondary)
                                 }
-                                PocketHaptics.selection()
-                            } label: {
-                                Image(systemName: "chevron.up")
-                                    .frame(width: 30, height: 30)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                Toggle("", isOn: Binding(
+                                    get: { prefs.isModuleVisible(module) },
+                                    set: { visible in
+                                        PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                                            prefs.setModuleVisible(module, visible: visible)
+                                        }
+                                        PocketHaptics.selection()
+                                    }
+                                ))
+                                .labelsHidden()
+                                .tint(accent)
+                                .accessibilityLabel("显示\(module.label)")
                             }
-                            .pocketSecondaryButton()
-                            .disabled(index == 0)
-                            .accessibilityLabel("上移\(module.label)")
-
-                            Button {
-                                PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                                    prefs.moveModule(module, offset: 1)
-                                }
-                                PocketHaptics.selection()
-                            } label: {
-                                Image(systemName: "chevron.down")
-                                    .frame(width: 30, height: 30)
-                            }
-                            .pocketSecondaryButton()
-                            .disabled(index == prefs.moduleOrder.count - 1)
-                            .accessibilityLabel("下移\(module.label)")
-                            Spacer(minLength: 8)
-                            Toggle("", isOn: Binding(
-                                get: { prefs.isModuleVisible(module) },
-                                set: { visible in
+                            HStack(spacing: 6) {
+                                Button {
                                     PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
-                                        prefs.setModuleVisible(module, visible: visible)
+                                        prefs.moveModule(module, offset: -1)
                                     }
                                     PocketHaptics.selection()
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.caption.weight(.semibold))
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Circle())
                                 }
-                            ))
-                            .labelsHidden()
-                            .tint(accent)
-                            .accessibilityLabel("显示\(module.label)")
+                                .buttonStyle(.plain)
+                                .foregroundStyle(index == 0 ? Color.secondary.opacity(0.4) : accent)
+                                .disabled(index == 0)
+                                .accessibilityLabel("上移\(module.label)")
+
+                                Button {
+                                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                                        prefs.moveModule(module, offset: 1)
+                                    }
+                                    PocketHaptics.selection()
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.caption.weight(.semibold))
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(index == prefs.moduleOrder.count - 1 ? Color.secondary.opacity(0.4) : accent)
+                                .disabled(index == prefs.moduleOrder.count - 1)
+                                .accessibilityLabel("下移\(module.label)")
+                                Spacer()
+                            }
                         }
                     }
                 }
@@ -254,8 +282,8 @@ struct HomeSettingsView: View {
         @Bindable var model = prefs
         return PocketCard {
             Toggle(isOn: $model.moduleReorderEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("允许在首页直接调整顺序").font(.subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("允许拖动首页与课表卡片").font(.subheadline.weight(.semibold))
                     Text("开启后，首页顶部栏将显示排序开关，可长按拖动或点按箭头重排模块")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -270,13 +298,6 @@ struct HomeSettingsView: View {
         customMottoDraft = normalized
         prefs.customMotto = normalized
         PocketHaptics.success()
-    }
-
-    private func sectionHeader(_ title: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 10) {
-            PocketIconBadge(icon: icon, tint: color, size: 32)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-        }
     }
 }
 

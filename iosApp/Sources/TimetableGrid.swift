@@ -60,15 +60,15 @@ struct TimetableDayLabel: View {
     var body: some View {
         VStack(spacing: 3) {
             Text(CampusClock.weekday(day))
-                .font(.subheadline.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
             Text(CampusClock.shortDate(day))
-                .font(.caption.monospacedDigit())
+                .font(.caption2.monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
         }
-        .foregroundStyle(selected ? appearance.resolvedAccentColor : Color.primary)
+        .foregroundStyle(selected ? Color.white : Color.primary)
         .accessibilityElement(children: .combine)
     }
 }
@@ -85,13 +85,13 @@ struct TimetableGrid: View {
     let showDetails: (TimetableGridBlock) -> Void
 
     @Environment(\.colorScheme) private var scheme
-    @ScaledMetric(relativeTo: .caption) private var regularAxisWidth: CGFloat = 47
-    @ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 56
-    @ScaledMetric(relativeTo: .subheadline) private var headerHeight: CGFloat = 54
+    @ScaledMetric(relativeTo: .caption) private var regularAxisWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 62
+    @ScaledMetric(relativeTo: .subheadline) private var headerHeight: CGFloat = 52
 
     var body: some View {
         let compact = availableWidth < 560
-        let axisWidth = min(compact ? 33 : regularAxisWidth, availableWidth / 8)
+        let axisWidth = min(compact ? 38 : regularAxisWidth, availableWidth / 7.5)
         let columnWidth = (availableWidth - axisWidth) / CGFloat(max(1, week.days.count))
         let gridHeight = CGFloat(WeekLayout.periods.count) * rowHeight
         let blocksByDay = week.gridBlocks
@@ -116,40 +116,40 @@ struct TimetableGrid: View {
         .frame(width: availableWidth)
         .background(Color.clear, in: PocketStyle.continuous(PocketStyle.Radius.nested))
         .clipShape(PocketStyle.continuous(PocketStyle.Radius.nested))
-        .overlay { PocketStyle.continuous(PocketStyle.Radius.nested).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5) }
     }
 
     private func axis(width: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Text("节次")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
+            Color.clear
                 .frame(height: headerHeight)
+                .accessibilityHidden(true)
             ForEach(WeekLayout.periods, id: \.self) { period in
                 let bellTime = time(period)
-                VStack(spacing: 3) {
+                VStack(spacing: 1.5) {
                     Text("\(period)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Text(bellTime?.startsAt ?? "待定")
-                        .font(.caption2.monospacedDigit())
+                        .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.76)
+                        .minimumScaleFactor(0.75)
+                    Text(bellTime?.startsAt ?? "")
+                        .font(.system(size: 9.5).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Text(bellTime?.endsAt ?? "")
+                        .font(.system(size: 9.5).monospacedDigit())
+                        .foregroundStyle(.secondary.opacity(0.82))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: rowHeight)
-                .overlay(alignment: .top) { separator }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("第 \(period) 节，\(bellTime?.label ?? "时间待确认")")
                 .accessibilityIdentifier("timetable.period.\(period)")
             }
         }
         .frame(width: width)
-        .background(appearance.resolvedAccentColor.opacity(0.06))
     }
 
     private func dayColumn(
@@ -178,7 +178,7 @@ struct TimetableGrid: View {
                 columnWidth: width,
                 gridHeight: gridHeight,
                 rowHeight: rowHeight,
-                horizontalInset: compact ? 1 : 3
+                horizontalInset: compact ? 1.5 : 3
             ) {
                 // Merged ranges cannot overlap within a day. Preserve the slot across weeks.
                 ForEach(blocks, id: \.firstPeriod) { block in
@@ -193,27 +193,29 @@ struct TimetableGrid: View {
 
     private func gridCanvas(columnWidth: CGFloat, gridHeight: CGFloat) -> some View {
         let accent = appearance.resolvedAccentColor
+        let selectionFill = appearance.resolvedSelectionColor
         let days = week.days
         return Canvas { context, size in
             for (dayIndex, day) in days.enumerated() {
-                let opacity = selectedDay == day ? 0.19 : (day == today ? 0.07 : 0)
-                if opacity > 0 {
-                    let rect = CGRect(x: CGFloat(dayIndex) * columnWidth, y: 0, width: columnWidth, height: headerHeight)
-                    context.fill(Path(rect), with: .color(accent.opacity(opacity)))
-                }
-            }
-            let stripeColor = accent.opacity(0.025)
-            let lineColor = Color.primary.opacity(0.07)
-            for (index, period) in WeekLayout.periods.enumerated() {
-                let y = headerHeight + CGFloat(index) * rowHeight
-                if period.isMultiple(of: 2) {
-                    context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: rowHeight)), with: .color(stripeColor))
-                }
-                context.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(lineColor))
-            }
-            for dayIndex in days.indices {
                 let x = CGFloat(dayIndex) * columnWidth
-                context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(lineColor))
+                if selectedDay == day || day == today {
+                    let columnRect = CGRect(x: x, y: headerHeight, width: columnWidth, height: gridHeight)
+                    context.fill(Path(columnRect), with: .color(accent.opacity(0.06)))
+                    let headerRect = CGRect(x: x, y: 0, width: columnWidth, height: headerHeight)
+                    let headerPath = UnevenRoundedRectangle(
+                        topLeadingRadius: 10,
+                        bottomLeadingRadius: 0,
+                        bottomTrailingRadius: 0,
+                        topTrailingRadius: 10,
+                        style: .continuous
+                    ).path(in: headerRect)
+                    context.fill(headerPath, with: .color(selectionFill.opacity(selectedDay == day ? 0.92 : 0.72)))
+                }
+            }
+            let lineColor = Color.primary.opacity(scheme == .dark ? 0.08 : 0.06)
+            for dayIndex in days.indices where dayIndex > 0 {
+                let x = CGFloat(dayIndex) * columnWidth
+                context.fill(Path(CGRect(x: x, y: headerHeight, width: 0.75, height: gridHeight)), with: .color(lineColor))
             }
         }
         .frame(width: columnWidth * CGFloat(days.count), height: headerHeight + gridHeight)
@@ -221,9 +223,9 @@ struct TimetableGrid: View {
     }
 
     private func courseButton(_ block: TimetableGridBlock, width: CGFloat, compact: Bool) -> some View {
-        let totalWidth = max(0, width - (compact ? 2 : 6))
+        let totalWidth = max(0, width - (compact ? 3 : 6))
         let height = CGFloat(block.lastPeriod - block.firstPeriod + 1) * rowHeight - 4
-        let shape = PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested)
+        let shape = PocketStyle.continuous(10)
         return Button {
             showDetails(block)
         } label: {
@@ -261,38 +263,66 @@ struct TimetableGrid: View {
         compact: Bool,
         extraCount: Int
     ) -> some View {
-        let color = CoursePalette.color(for: course, palette: appearance.palette)
-        let shape = PocketStyle.continuous(compact ? 6 : PocketStyle.Radius.nested)
-        return VStack(alignment: .leading, spacing: 2) {
+        let tile = WidgetCoursePalette.tile(
+            for: CoursePalette.index(for: course.name),
+            paletteRawValue: appearance.palette.rawValue,
+            dark: false
+        )
+        let fill = tile.fill.color
+        let ink = tile.text.color
+        let startBell = time(course.firstPeriod)?.startsAt
+        let endBell = time(course.lastPeriod)?.endsAt
+        let span = course.lastPeriod - course.firstPeriod + 1
+        let shape = PocketStyle.continuous(10)
+        return VStack(spacing: 4) {
             if course.isCustom {
                 Text("自定义")
-                    .font(.system(size: compact ? 8 : 9, weight: .semibold))
-                    .foregroundStyle(color)
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(ink.opacity(0.85))
                     .lineLimit(1)
             }
             Text(course.name)
-                .font((compact ? Font.caption2 : .caption).weight(.semibold))
-                .minimumScaleFactor(0.8)
-                .foregroundStyle(.primary)
-                .lineLimit(height >= rowHeight * 2 ? 3 : 2)
+                .font((compact ? Font.system(size: 10.5) : .caption).weight(.semibold))
+                .foregroundStyle(ink)
+                .multilineTextAlignment(.center)
+                .lineLimit(span >= 2 ? 3 : 2)
+                .minimumScaleFactor(0.78)
             if extraCount > 0 {
                 Text("+\(extraCount)")
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.primary)
-            } else if let location = course.location, height >= rowHeight, !compact {
-                Text(location).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(ink)
+            } else {
+                if let startBell, let endBell, span >= 2 {
+                    Text("\(startBell)\n\(endBell)")
+                        .font(.system(size: 9).monospacedDigit())
+                        .foregroundStyle(ink.opacity(0.84))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
+                } else if let startBell {
+                    Text(startBell)
+                        .font(.system(size: 9).monospacedDigit())
+                        .foregroundStyle(ink.opacity(0.84))
+                        .lineLimit(1)
+                }
+                if let location = course.location, !location.isEmpty, height >= rowHeight {
+                    Text(location)
+                        .font(.system(size: 9))
+                        .foregroundStyle(ink.opacity(0.82))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.72)
+                }
             }
         }
-        .padding(.horizontal, compact ? 2.5 : 5)
-        .frame(width: max(0, width), height: height, alignment: .leading)
-        .background(color.opacity(scheme == .dark ? 0.32 : 0.19), in: shape)
-        .overlay(alignment: .leading) {
-            Capsule().fill(color).frame(width: 2).padding(.vertical, 5).allowsHitTesting(false)
-        }
+        .padding(.horizontal, compact ? 2 : 4)
+        .padding(.vertical, 4)
+        .frame(width: max(0, width), height: height, alignment: .center)
+        .background(fill, in: shape)
         .overlay {
             if course.isCustom {
                 shape.strokeBorder(
-                    color.opacity(0.65),
+                    ink.opacity(0.45),
                     style: StrokeStyle(lineWidth: 1, dash: [3, 2])
                 )
                 .allowsHitTesting(false)

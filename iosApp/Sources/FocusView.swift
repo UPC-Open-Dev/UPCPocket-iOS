@@ -30,6 +30,7 @@ struct FocusTabTimer<Panel: View>: View {
 
 struct FocusView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.toastCenter) private var toastCenter
     let model: LocalPlanner
@@ -43,6 +44,7 @@ struct FocusView: View {
     @State private var showTags = false
     @State private var showTagsFromPage = false
     @State private var showManual = false
+    @State private var showManualFromPage = false
     @State private var tagText = ""
     @State private var editingTag: FocusTag?
     @State private var manualMinutes = "25"
@@ -55,28 +57,41 @@ struct FocusView: View {
                 HStack {
                     CampusPageTitle("专注")
                     Spacer()
-                    CampusIconButton(icon: "chart.xyaxis.line", label: "统计") { showStats = true }
-                    CampusIconButton(icon: "slider.horizontal.3", label: "设置") { showSettings = true }
+                    PocketHeaderPillBar {
+                        Button {
+                            PocketHaptics.impactLight()
+                            showStats = true
+                        } label: {
+                            Image(systemName: "chart.xyaxis.line")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.90))
+                        .accessibilityLabel("统计")
+
+                        Button {
+                            PocketHaptics.impactLight()
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(PocketPressButtonStyle(pressedScale: 0.90))
+                        .accessibilityLabel("设置")
+                    }
                 }
-                .pocketGlassGroup()
                 if let issue = model.storageIssue { Text(issue).foregroundStyle(.red) }
                 FocusTabTimer(model: model, panel: timerPanel)
                 PocketCard {
                     PlannerAgenda(model: model, day: today) { showTodos = true }
                 }
-                PocketCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("标签").font(.headline)
-                            Spacer()
-                            Button("管理") { showTagsFromPage = true }
-                        }
-                        Picker("专注标签", selection: Binding(get: { model.selectedTagID }, set: { model.selectTag($0) })) {
-                            Text("未分类").tag(Optional<UUID>.none)
-                            ForEach(model.activeTags) { tag in Text(tag.name).tag(Optional(tag.id)) }
-                        }
-                    }
-                }
+                tagsSection
+                todaySummarySection(today: today)
             }
         }
         .sheet(isPresented: $showTodos) {
@@ -147,34 +162,148 @@ struct FocusView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showStats = false } } }
                 .pocketToastOverlay()
             }
-            .sheet(isPresented: $showManual) {
-                NavigationStack {
-                    Form {
-                        Picker("日期", selection: $daysBack) {
-                            Text("今天").tag(0); Text("昨天").tag(1); Text("前天").tag(2)
-                        }.pickerStyle(.segmented)
-                        TextField("分钟（1–9999）", text: $manualMinutes).keyboardType(.numberPad)
-                        Text("标签：\(model.selectedTagName ?? "未分类")").foregroundStyle(.secondary)
-                    }
-                    .navigationTitle("补录专注")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("取消") { showManual = false } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("补录") {
-                                if let minutes = Int(manualMinutes), model.addManualFocus(minutes: minutes, daysBack: daysBack) { showManual = false }
-                            }.disabled(!(Int(manualMinutes).map { (1...9999).contains($0) } ?? false) || !model.canEdit)
-                        }
-                    }
-                }
-            }
+            .sheet(isPresented: $showManual) { manualEntrySheet(isPresented: $showManual) }
         }
         .sheet(isPresented: $showTagsFromPage) { tagManager(isPresented: $showTagsFromPage) }
+        .sheet(isPresented: $showManualFromPage) { manualEntrySheet(isPresented: $showManualFromPage) }
         .onChange(of: model.completedPhase) { _, completed in
             guard let completed, model.timer == nil else { return }
             toastCenter.showStatus(completed == .work ? "专注完成，已保存记录" : "休息结束")
         }
         .environment(\.calendar, CampusClock.calendar)
         .environment(\.timeZone, CampusClock.timeZone)
+    }
+
+    private var tagsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                PocketSectionLabel("标签")
+                Spacer()
+                Button("管理") { showTagsFromPage = true }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(appearance.resolvedAccentColor)
+            }
+            PocketFlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(model.activeTags) { tag in
+                    PocketChip(
+                        title: tag.name,
+                        selected: model.selectedTagID == tag.id,
+                        horizontalPadding: 14
+                    ) {
+                        model.selectTag(model.selectedTagID == tag.id ? nil : tag.id)
+                    }
+                }
+                Button {
+                    PocketHaptics.selection()
+                    showTagsFromPage = true
+                } label: {
+                    Label("新建", systemImage: "plus")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 38)
+                        .overlay {
+                            Capsule().strokeBorder(Color.primary.opacity(scheme == .dark ? 0.18 : 0.14), lineWidth: 0.8)
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.96))
+            }
+        }
+    }
+
+    private func todaySummarySection(today: String) -> some View {
+        let todayRecords = model.records.filter { CampusClock.day($0.finishedAt) == today }
+        let todayMinutes = model.focusedMinutes(on: today)
+        let weekDays = Set(HomeDateWindow.days(containing: today))
+        let weekMinutes = model.records
+            .filter { weekDays.contains(CampusClock.day($0.finishedAt)) }
+            .reduce(0) { $0 + $1.minutes }
+        let sortedToday = todayRecords.sorted { $0.finishedAt > $1.finishedAt }
+        return VStack(alignment: .leading, spacing: 12) {
+            PocketCard {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 14) {
+                        Text("今天").font(.headline)
+                        Spacer()
+                        Button { showStats = true } label: {
+                            Label("统计", systemImage: "chart.xyaxis.line")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(appearance.resolvedAccentColor)
+                        }
+                        .buttonStyle(.plain)
+                        Button { showManualFromPage = true } label: {
+                            Label("补录", systemImage: "square.and.pencil")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(appearance.resolvedAccentColor)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!model.canEdit)
+                    }
+                    HStack(alignment: .top, spacing: 12) {
+                        summaryMetric("专注时长", value: todayMinutes > 0 ? "\(todayMinutes) 分钟" : "—")
+                        summaryMetric("番茄", value: "\(todayRecords.count) 个")
+                        summaryMetric("本周", value: weekMinutes > 0 ? "\(weekMinutes) 分钟" : "—")
+                    }
+                }
+            }
+            if sortedToday.isEmpty {
+                Text("今天还没有记录。")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(sortedToday) { record in
+                    PocketCard(usesGlass: false) {
+                        HStack {
+                            Text(CampusClock.clockLabel(record.finishedAt))
+                                .font(.subheadline.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text(record.tagName ?? "未分类")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Text("\(record.minutes) 分钟")
+                                .font(.subheadline.monospacedDigit())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func summaryMetric(_ label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func manualEntrySheet(isPresented: Binding<Bool>) -> some View {
+        NavigationStack {
+            Form {
+                Picker("日期", selection: $daysBack) {
+                    Text("今天").tag(0); Text("昨天").tag(1); Text("前天").tag(2)
+                }.pickerStyle(.segmented)
+                TextField("分钟（1–9999）", text: $manualMinutes).keyboardType(.numberPad)
+                Text("标签：\(model.selectedTagName ?? "未分类")").foregroundStyle(.secondary)
+            }
+            .navigationTitle("补录专注")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { isPresented.wrappedValue = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("补录") {
+                        if let minutes = Int(manualMinutes), model.addManualFocus(minutes: minutes, daysBack: daysBack) {
+                            isPresented.wrappedValue = false
+                        }
+                    }.disabled(!(Int(manualMinutes).map { (1...9999).contains($0) } ?? false) || !model.canEdit)
+                }
+            }
+        }
     }
 
     private func timerPanel(now: Date) -> some View {
@@ -198,9 +327,15 @@ struct FocusView: View {
                 Label(timer == nil ? "开始\(phase.label)" : (timer?.pausedSeconds != nil ? "继续" : "暂停"),
                       systemImage: timer?.pausedSeconds == nil && timer != nil ? "pause.fill" : "play.fill")
                     .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .foregroundStyle(scheme == .dark ? Color(red: 0.08, green: 0.16, blue: 0.28) : .white)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(
+                        scheme == .dark ? appearance.resolvedAccentColor : appearance.resolvedSelectionColor,
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
             }
-            .pocketPrimaryButton(tint: appearance.resolvedSelectionColor)
+            .buttonStyle(PocketPressButtonStyle(pressedScale: 0.98))
             .disabled(!model.canEdit || model.pendingCompletion != nil)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
@@ -210,7 +345,6 @@ struct FocusView: View {
                     timerActions
                 }
             }
-            .pocketSecondaryButton()
             .disabled(timer == nil || !model.canEdit)
             if let completed = model.completedPhase, timer == nil {
                 Text(completed == .work ? "专注完成，已保存记录" : "休息结束")
@@ -220,34 +354,48 @@ struct FocusView: View {
     }
 
     @ViewBuilder private var timerActions: some View {
+        let disabled = model.timer == nil || !model.canEdit
+        let pillFill = scheme == .dark ? Color.white.opacity(0.05) : Color.primary.opacity(0.05)
         Button {
             PocketHaptics.selection()
             model.skipFocus(workMinutes: workMinutes, restMinutes: restMinutes)
         } label: {
             Label("跳过", systemImage: "forward.end.fill")
+                .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity)
+                .foregroundStyle(disabled ? Color.secondary.opacity(0.55) : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(pillFill, in: Capsule())
         }
+        .buttonStyle(.plain)
         Button {
             PocketHaptics.selection()
             model.extendFocus()
         } label: {
             Text("+5 分钟")
+                .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity)
+                .foregroundStyle(disabled ? Color.secondary.opacity(0.55) : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(pillFill, in: Capsule())
         }
+        .buttonStyle(.plain)
         Button {
             PocketHaptics.warning()
             if let current = model.timer { phase = current.phase == .work ? .rest : .work }
             model.stopFocus()
         } label: {
             Label("结束", systemImage: "stop.fill")
+                .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity)
+                .foregroundStyle(disabled ? Color.secondary.opacity(0.55) : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(pillFill, in: Capsule())
         }
+        .buttonStyle(.plain)
     }
 
     private func deleteFocusRecord(_ record: FocusRecord) {
@@ -292,7 +440,7 @@ struct FocusView: View {
     private func dial(label: String, seconds: Int, total: Int, color: Color, tag: String) -> some View {
         let progress = total > 0 ? min(1, max(0, Double(seconds) / Double(total))) : 0
         return ZStack {
-            Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 14)
+            Circle().stroke(Color.primary.opacity(scheme == .dark ? 0.16 : 0.12), lineWidth: 14)
             if model.timer != nil {
                 Circle()
                     .trim(from: 0, to: CGFloat(progress))
@@ -301,14 +449,14 @@ struct FocusView: View {
                     .animation(PocketMotion.animation(PocketMotion.snappy, reduceMotion: reduceMotion), value: progress)
             }
             VStack(spacing: 6) {
-                Text(label).font(.headline).foregroundStyle(color)
+                Text(label).font(.subheadline.weight(.medium)).foregroundStyle(color)
                 Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
-                    .font(.system(size: 44, weight: .bold).monospacedDigit())
+                    .font(.system(size: 48, weight: .bold).monospacedDigit())
                     .contentTransition(.numericText(countsDown: true))
-                Text(tag).font(.subheadline).foregroundStyle(.secondary)
+                Text(tag).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .frame(width: 230, height: 230)
+        .frame(width: 232, height: 232)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
