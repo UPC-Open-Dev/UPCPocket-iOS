@@ -81,6 +81,8 @@ private struct PeriodFrames: PreferenceKey {
 }
 
 struct ClassroomPeriodGrid: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     let selected: Set<Int>
     let toggle: (Int) -> Void
@@ -94,18 +96,40 @@ struct ClassroomPeriodGrid: View {
     @GestureState private var tracking = false
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 60 : 42), spacing: 5)], spacing: 5) {
+        let columns = typeSize.isAccessibilitySize
+            ? [GridItem(.adaptive(minimum: 56), spacing: 6)]
+            : Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+        let activeSet = preview ?? selected
+        LazyVGrid(columns: columns, spacing: 6) {
             ForEach(1...13, id: \.self) { period in
-                PocketChip(
-                    title: "\(period)",
-                    selected: (preview ?? selected).contains(period),
-                    expands: true,
-                    horizontalPadding: 4,
-                    monospacedDigits: true
-                ) {
-                    if anchor == nil { toggle(period) }
+                let isSelected = activeSet.contains(period)
+                let shape = PocketStyle.continuous(12)
+                Button {
+                    if anchor == nil {
+                        PocketHaptics.selection()
+                        toggle(period)
+                    }
+                } label: {
+                    Text("\(period)")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(isSelected ? (scheme == .dark ? Color.white : appearance.resolvedAccentColor) : Color.primary)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(
+                            isSelected
+                                ? (scheme == .dark ? appearance.resolvedSelectionColor.opacity(0.68) : appearance.resolvedAccentColor.opacity(0.16))
+                                : (scheme == .dark ? Color.white.opacity(0.06) : Color.primary.opacity(0.05)),
+                            in: shape
+                        )
+                        .overlay {
+                            if isSelected {
+                                shape.strokeBorder(appearance.resolvedAccentColor, lineWidth: 1.4)
+                            }
+                        }
+                        .contentShape(shape)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("第 \(period) 节")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .accessibilityIdentifier("classroom.period.\(period)")
                 .background {
                     GeometryReader { proxy in
@@ -115,7 +139,6 @@ struct ClassroomPeriodGrid: View {
                 }
             }
         }
-        .pocketGlassGroup()
         .coordinateSpace(name: "classroom.periods")
         .onPreferenceChange(PeriodFrames.self) { frames = $0 }
         .simultaneousGesture(

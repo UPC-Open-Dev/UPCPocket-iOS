@@ -27,12 +27,19 @@ struct AboutSettingsView: View {
         PageScroll(maxWidth: 680) {
             VStack(alignment: .leading, spacing: 14) {
                 heroCard
-                usageGuideCard
-                capabilitiesCard
-                privacyCard
-                diagnosticsCard
-                sourcesAndBoundariesCard
+                PocketSectionLabel("社区交流")
                 communityCard
+                PocketSectionLabel("使用指南")
+                usageGuideCard
+                PocketSectionLabel("现在能用")
+                capabilitiesCard
+                PocketSectionLabel("数据与隐私")
+                privacyCard
+                PocketSectionLabel("诊断")
+                diagnosticsCard
+                PocketSectionLabel("数据来源与使用边界")
+                sourcesAndBoundariesCard
+                PocketSectionLabel("开源与致谢")
                 openSourceCard
                 IcpFilingFooter(showLabel: true)
             }
@@ -50,40 +57,44 @@ struct AboutSettingsView: View {
         }
     }
 
+    @Environment(\.colorScheme) private var scheme
+
     private var heroCard: some View {
-        let accent = appearance.resolvedAccentColor
-        return PocketCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    PocketIconBadge(icon: "graduationcap.fill", tint: accent, size: 46)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("UPC Pocket")
-                            .font(.title3.weight(.bold))
-                        Text("中国石油大学（华东）非官方校园工具")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                HStack(spacing: 8) {
-                    infoPill("版本 \(appVersionText)", tint: accent)
-                    infoPill("iPhone · iPad", tint: .teal)
-                }
-            }
+        let shape = PocketStyle.continuous(PocketStyle.Radius.card)
+        let bg = scheme == .dark
+            ? appearance.resolvedSelectionColor.opacity(0.55)
+            : appearance.resolvedAccentColor.opacity(0.14)
+        return VStack(alignment: .leading, spacing: 12) {
+            PocketIconBadge(icon: "info.circle", tint: scheme == .dark ? .white : appearance.resolvedAccentColor, size: 38)
+            Text("UPC Pocket")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(scheme == .dark ? .white : .primary)
+            Text("中国石油大学（华东）的校园日常工具。非学校官方应用。")
+                .font(.subheadline)
+                .foregroundStyle(scheme == .dark ? Color.white.opacity(0.82) : .secondary)
+            Text("版本 \(appVersionText)")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(scheme == .dark ? Color.white.opacity(0.72) : .secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(18)
+        .background(bg, in: shape)
+        .overlay {
+            shape.strokeBorder(
+                scheme == .dark ? Color.white.opacity(0.12) : appearance.resolvedAccentColor.opacity(0.20),
+                lineWidth: 0.8
+            )
         }
     }
 
     private var usageGuideCard: some View {
         PocketCard {
-            VStack(alignment: .leading, spacing: 10) {
-                sectionHeader("使用指南", icon: "book.pages", color: appearance.resolvedAccentColor)
-                VStack(spacing: 10) {
-                    guideNavRow("使用说明书", subtitle: "离线可搜索操作说明与功能直达", icon: "book.pages", color: appearance.resolvedAccentColor, action: onOpenUserGuide)
-                    Divider()
-                    guideNavRow("本版更新亮点", subtitle: "查看 v\(GuideEdition.currentRelease.versionLabel) 主要变化", icon: "sparkles", color: .indigo, action: onOpenWhatsNew)
-                    Divider()
-                    guideNavRow("重新查看新手引导", subtitle: "重温常用校区与外观风格设置", icon: "graduationcap.fill", color: .teal, action: onOpenOnboarding)
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                guideNavRow("使用说明书", subtitle: "按场景查阅全部功能与常见问题", icon: "book.pages", color: appearance.resolvedAccentColor, action: onOpenUserGuide)
+                Divider()
+                guideNavRow("版本更新亮点", subtitle: "查看 v\(GuideEdition.currentRelease.versionLabel) 新变化", icon: "sparkles", color: appearance.resolvedAccentColor, action: onOpenWhatsNew)
+                Divider()
+                guideNavRow("重新查看新手引导", subtitle: "调整常用校区与界面风格", icon: "graduationcap.fill", color: appearance.resolvedAccentColor, action: onOpenOnboarding)
                 Divider()
                 bullet(EditionViews.online ? "学校账号：在设置保存学号与密码；首次或改密、换号后请重新同步课表。" : "学校账号可在设置中管理，用于读取已有的本机账号快照。公开版已抽离 CAS 校园认证。")
                 bullet("在课表页导入 V3 文件或粘贴文本，选学期和周次后可查看课程详情。已有校园课表缓存也可离线查看。")
@@ -119,7 +130,6 @@ struct AboutSettingsView: View {
     private var capabilitiesCard: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
-                sectionHeader("当前可用能力", icon: "checkmark.seal", color: .teal)
                 bullet("首页个性化：支持模块显示与排序、时段校园横幅、节日诗词或自定义座右铭、纪念日计时及隐私遮罩。")
                 bullet("外观与背景：支持浅/深色、液态玻璃/质感表面、8 组强调色与取色卡、全局及校园卡背景图与透明度。")
                 bullet("可离线查看导入课表、已有课表缓存及 AES-GCM 加密成绩快照，并结合公开培养方案估算学分进度。")
@@ -132,7 +142,6 @@ struct AboutSettingsView: View {
     private var privacyCard: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
-                sectionHeader("数据与隐私", icon: "lock.shield", color: .indigo)
                 bullet("学校账号保存在系统钥匙串并标记仅本机可用，不参与系统备份；切换、改密或删除账号后会立即清理各个人业务缓存。")
                 bullet("成绩离线快照使用 AES-GCM 与钥匙串随机密钥加密；背景图、个人日程与课表快照仅保存在本机沙盒。")
                 bullet("失物招领直连独立社区服务（lostfound.upcpocket.cn），不发送学校账号或 Cookie；发布凭证独立保存在本机且不参与备份，更换或删除学校账号不会清除。")
@@ -146,8 +155,6 @@ struct AboutSettingsView: View {
         let accent = appearance.resolvedAccentColor
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                sectionHeader("本机脱敏诊断", icon: "waveform.path.ecg", color: accent)
-
                 Toggle(isOn: Binding(
                     get: { diagnostics.enabled },
                     set: { value in
@@ -247,7 +254,6 @@ struct AboutSettingsView: View {
     private var sourcesAndBoundariesCard: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 8) {
-                sectionHeader("数据来源与使用边界", icon: "exclamationmark.triangle", color: .orange)
                 bullet(EditionViews.online ? "校方服务受网络与认证策略影响，请以校方页面为准。" : "自 2026 年 12 月 8 日起，校内网络接口与 CAS 认证已按安全要求闭源抽离。公开版保留接口骨架。")
                 bullet(EditionViews.online ? "校园地图与楼层图仅供参考，请留意现场标识。" : "校园地图和古镇口教学楼平面图数据已按安全要求抽离，相关入口显示闭源提示。")
                 bullet("培养方案进度仅根据随包公开培养方案 JSON 与本机成绩快照本地估算，不作为官方毕业资格审核依据。")
@@ -258,17 +264,21 @@ struct AboutSettingsView: View {
     private var communityCard: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 10) {
-                sectionHeader("社区交流", icon: "bubble.left.and.bubble.right", color: .teal)
-                Text("在 QQ 搜索群号 \(communityGroupNumber) 加入 UPC Pocket 交流群。")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Button("复制群号") {
-                    UIPasteboard.general.string = communityGroupNumber
-                    PocketHaptics.success()
-                    toastCenter.showStatus("已复制交流群号", icon: "doc.on.doc")
-                }
-                .pocketSecondaryButton()
-                Link(destination: URL(string: "https://github.com/UPC-Open-Dev/UPCPocket-iOS/issues")!) {
-                    linkRow("在 GitHub 反馈 iOS 问题", icon: "exclamationmark.bubble")
+                Text("UPC Pocket 交流群").font(.subheadline.weight(.semibold))
+                Text("QQ群 \(communityGroupNumber)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 16) {
+                    Button("复制群号") {
+                        UIPasteboard.general.string = communityGroupNumber
+                        PocketHaptics.success()
+                        toastCenter.showStatus("已复制交流群号", icon: "doc.on.doc")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(appearance.resolvedAccentColor)
+                    Link("在 GitHub 反馈 iOS 问题", destination: URL(string: "https://github.com/UPC-Open-Dev/UPCPocket-iOS/issues")!)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(appearance.resolvedAccentColor)
                 }
             }
         }
@@ -277,7 +287,6 @@ struct AboutSettingsView: View {
     private var openSourceCard: some View {
         PocketCard {
             VStack(alignment: .leading, spacing: 10) {
-                sectionHeader("开源与致谢", icon: "chevron.left.forwardslash.chevron.right", color: .purple)
                 Text("Copyright © UPCPocket 开发团队")
                     .font(.subheadline.weight(.medium))
                 bullet("分发衍生作品时须保留版权与署名及原项目链接，并按 AGPL-3.0 提供完整对应源码。修改版支持远程交互时，须向远程用户显著提供免费获取完整对应源码的途径。")

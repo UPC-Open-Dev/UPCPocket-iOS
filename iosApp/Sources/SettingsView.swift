@@ -36,10 +36,10 @@ struct SettingsView: View {
                     openAccount()
                 } label: {
                     PocketCard {
-                        HStack(spacing: 10) {
-                            PocketIconBadge(icon: "person.badge.key", tint: appearance.resolvedAccentColor)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("学校账号").font(.headline)
+                        HStack(spacing: 12) {
+                            PocketIconBadge(icon: "person.badge.key", tint: appearance.resolvedAccentColor, size: 38)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("学校账号").font(.headline).foregroundStyle(.primary)
                                 Text(accountSummary).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 0)
@@ -61,10 +61,10 @@ struct SettingsView: View {
                         }
                     } label: {
                         PocketCard {
-                            HStack(spacing: 10) {
-                                PocketIconBadge(icon: "envelope.badge.shield.half.filled", tint: .orange)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("校园评价账号").font(.headline)
+                            HStack(spacing: 12) {
+                                PocketIconBadge(icon: "envelope.badge.shield.half.filled", tint: appearance.resolvedAccentColor, size: 38)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("校园评价账号").font(.headline).foregroundStyle(.primary)
                                     Text(communityAccountSummary(communityAuth))
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
@@ -78,15 +78,23 @@ struct SettingsView: View {
                     .accessibilityLabel("校园评价账号")
                 }
 
-                Text("校园").font(.headline).accessibilityAddTraits(.isHeader)
+                PocketSectionLabel("校园")
                 PocketCard {
                     VStack(alignment: .leading, spacing: 12) {
-                        heading("常用校区", icon: "mappin", color: .indigo)
-                        Picker("常用校区", selection: Binding(
-                            get: { preferences.preferredCampus }, set: setPreferredCampus
-                        )) {
-                            ForEach(CampusChoice.allCases) { Text($0.name).tag($0) }
-                        }.pickerStyle(.segmented)
+                        Text("常用校区")
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        PocketFlowLayout(spacing: 8, lineSpacing: 8) {
+                            ForEach(CampusChoice.allCases) { campus in
+                                PocketChip(
+                                    title: campus.name,
+                                    selected: preferences.preferredCampus == campus,
+                                    horizontalPadding: 16
+                                ) {
+                                    setPreferredCampus(campus)
+                                }
+                            }
+                        }
                     }
                 }
                 PocketCard {
@@ -148,7 +156,25 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("应用").font(.headline).accessibilityAddTraits(.isHeader)
+                PocketSectionLabel("应用")
+                if let tabs {
+                    PocketCard {
+                        Toggle(
+                            isOn: Binding(
+                                get: { tabs.diningBottomTabEnabled },
+                                set: { tabs.setDiningBottomTabEnabled($0) }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("底栏显示食堂评价").font(.subheadline.weight(.semibold))
+                                Text("关闭后底栏恢复 4 项，仍可从「服务 → 校园生活」进入")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .tint(appearance.resolvedAccentColor)
+                    }
+                }
                 PocketCard {
                     VStack(spacing: 12) {
                         NavigationLink { HomeSettingsView() } label: {
@@ -168,22 +194,11 @@ struct SettingsView: View {
                         NavigationLink {
                             WidgetSettingsView(syncSnapshots: syncWidgetSnapshots)
                         } label: {
-                            settingsRow("桌面与锁屏小组件", subtitle: "添加方法与同步状态", icon: "square.grid.2x2", color: .indigo)
+                            settingsRow("桌面与锁屏小组件", subtitle: "添加方法与同步状态", icon: "square.grid.2x2", color: appearance.resolvedAccentColor)
                         }
                         .buttonStyle(.plain)
 
                         Divider()
-
-                        if let tabs {
-                            Toggle(
-                                "底栏显示「食堂」",
-                                isOn: Binding(
-                                    get: { tabs.diningBottomTabEnabled },
-                                    set: { tabs.setDiningBottomTabEnabled($0) }
-                                )
-                            )
-                            Divider()
-                        }
 
                         NavigationLink {
                             AboutSettingsView(
@@ -192,7 +207,7 @@ struct SettingsView: View {
                                 onOpenOnboarding: onOpenOnboarding
                             )
                         } label: {
-                            settingsRow("关于 UPC Pocket", subtitle: appVersionSummary, icon: "info.circle", color: .teal)
+                            settingsRow("关于 UPC Pocket", subtitle: appVersionSummary, icon: "info.circle", color: appearance.resolvedAccentColor)
                         }
                         .buttonStyle(.plain)
                     }
@@ -250,16 +265,16 @@ struct SettingsView: View {
     }
 
     private func settingsRow(_ title: String, subtitle: String? = nil, icon: String, color: Color) -> some View {
-        HStack(spacing: 10) {
-            PocketIconBadge(icon: icon, tint: color)
+        HStack(spacing: 12) {
+            PocketIconBadge(icon: icon, tint: color, size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).foregroundStyle(.primary)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 if let subtitle {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer()
-            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+            Image(systemName: "chevron.forward").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
     }

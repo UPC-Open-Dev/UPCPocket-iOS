@@ -241,7 +241,7 @@ struct ServicesView: View {
                 ))
             PageScroll(maxWidth: 800, isRootTab: true) {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    ServiceFilterLayout(spacing: 8) {
+                    PocketFlowLayout(spacing: 8, lineSpacing: 8) {
                         ForEach(ServiceCategory.allCases) { item in
                             filterButton(item)
                         }
@@ -321,17 +321,32 @@ struct ServicesView: View {
 
     private func serviceGroup(_ group: ServiceCategory, items: [CampusService]) -> some View {
         Section {
-            LazyVStack(spacing: 8) {
-                ForEach(items) { service in
-                    CampusServiceRow(service: service, directory: directory) {
-                        searchFocused = false
-                        open(service)
+            if group == .official {
+                PocketCard(usesGlass: false) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, service in
+                            if index > 0 {
+                                Divider().padding(.vertical, 4)
+                            }
+                            CampusServiceRow(service: service, directory: directory, grouped: true) {
+                                searchFocused = false
+                                open(service)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyVStack(spacing: 8) {
+                    ForEach(items) { service in
+                        CampusServiceRow(service: service, directory: directory) {
+                            searchFocused = false
+                            open(service)
+                        }
                     }
                 }
             }
         } header: {
-            Text(group.rawValue).font(.headline).foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
+            PocketSectionLabel(group.rawValue)
         }
     }
 }
@@ -363,30 +378,30 @@ private struct CampusServiceRow: View {
     @Environment(\.dynamicTypeSize) private var textSize
     let service: CampusService
     let directory: ServiceDirectory
+    var grouped = false
     let open: () -> Void
 
     var body: some View {
         let pinned = directory.isPinned(service)
         let accent = appearance.resolvedAccentColor
-        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
         let shape = PocketStyle.continuous(PocketStyle.Radius.card)
-        HStack(spacing: 6) {
+        let row = HStack(spacing: 6) {
             Button {
                 PocketHaptics.impactLight()
                 open()
             } label: {
                 HStack(spacing: 12) {
                     PocketIconBadge(icon: service.icon, tint: accent, size: 40)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(service.title).font(.headline).foregroundStyle(.primary)
-                        Text(service.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(service.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(service.subtitle).font(.caption).foregroundStyle(.secondary)
                             .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 12)
-                .padding(.vertical, 9)
-                .frame(minHeight: 62)
+                .padding(.leading, grouped ? 0 : 12)
+                .padding(.vertical, grouped ? 6 : 9)
+                .frame(minHeight: grouped ? 54 : 62)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
@@ -398,21 +413,19 @@ private struct CampusServiceRow: View {
                     directory.togglePin(service)
                 } label: {
                     Image(systemName: pinned ? "pin.fill" : "pin")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(pinned ? accent : Color.secondary)
-                        .frame(width: 44, height: 44)
-                        .background(
-                            pinned
-                                ? accent.opacity(transparent ? 0.22 : 0.14)
-                                : Color.primary.opacity(scheme == .dark ? 0.08 : 0.06),
-                            in: Circle()
-                        )
-                        .overlay {
-                            Circle().strokeBorder(
-                                pinned ? accent.opacity(0.42) : Color.primary.opacity(scheme == .dark ? 0.16 : 0.10),
-                                lineWidth: 0.75
-                            )
+                        .font(.system(size: 16, weight: pinned ? .semibold : .regular))
+                        .foregroundStyle(pinned ? (scheme == .dark ? Color.white : accent) : Color.secondary)
+                        .frame(width: 40, height: 40)
+                        .background {
+                            if pinned {
+                                Circle().fill(
+                                    scheme == .dark
+                                        ? appearance.resolvedSelectionColor.opacity(0.68)
+                                        : accent.opacity(0.16)
+                                )
+                            }
                         }
+                        .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
                 .buttonStyle(PocketPressButtonStyle(pressedScale: 0.92))
@@ -420,48 +433,18 @@ private struct CampusServiceRow: View {
                 .accessibilityAddTraits(pinned ? .isSelected : [])
             }
         }
-        .padding(.trailing, 8)
-        .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: false))
-        .shadow(
-            color: .black.opacity(scheme == .dark ? 0.14 : 0.04),
-            radius: 4,
-            x: 0,
-            y: 1
-        )
-    }
-}
-
-private struct ServiceFilterLayout: Layout {
-    let spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let frames = frames(for: subviews, width: proposal.width ?? .infinity)
-        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, frame) in zip(subviews, frames(for: subviews, width: bounds.width)) {
-            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
-        }
-    }
-
-    private func frames(for subviews: Subviews, width: CGFloat) -> [CGRect] {
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        return subviews.map { subview in
-            let ideal = subview.sizeThatFits(.unspecified)
-            let size = ideal.width <= width ? ideal : subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0 && x + size.width > width {
-                x = 0
-                y += lineHeight + spacing
-                lineHeight = 0
-            }
-            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-            return frame
+        if grouped {
+            row
+        } else {
+            row
+                .padding(.trailing, 8)
+                .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: false))
+                .shadow(
+                    color: .black.opacity(scheme == .dark ? 0.14 : 0.04),
+                    radius: 4,
+                    x: 0,
+                    y: 1
+                )
         }
     }
 }

@@ -138,7 +138,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "house.fill"
         case .timetable: "calendar"
         case .services: "square.grid.3x3.fill"
-        case .dining: "fork.knife.circle.fill"
+        case .dining: "fork.knife"
         case .focus: "timer"
         }
     }

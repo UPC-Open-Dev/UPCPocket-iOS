@@ -3,6 +3,8 @@ import SwiftUI
 import UIKit
 
 struct PlannerAgenda: View {
+    @Environment(\.appearance) private var appearance
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.toastCenter) private var toastCenter
     @Environment(\.homeworkStore) private var homeworkStore
     @Environment(\.openURL) private var openURL
@@ -46,14 +48,15 @@ struct PlannerAgenda: View {
         let overdue = selectedDay == CampusClock.day(.now) ? model.overdueItems(before: selectedDay) : []
         let unscheduled = model.unscheduledItems
         return LazyVStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("日程待办").font(.headline)
                 Spacer()
                 Button(showTodos ? "当天安排" : "全部待办") {
                     if let openTodos { openTodos() }
                     else { showTodos.toggle() }
                 }
-                .pocketSecondaryButton()
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(appearance.resolvedAccentColor)
                 Menu {
                     Button("新增日程", systemImage: "calendar") {
                         editor = PlannerEditorState(day: selectedDay, newTodo: false)
@@ -66,26 +69,45 @@ struct PlannerAgenda: View {
                     }
                 } label: {
                     Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 48, height: 48)
-                        .modifier(PocketSurface(shape: Circle(), role: .control, interactive: true, usesGlass: true))
+                        .font(.system(size: 19, weight: .regular))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
                 .accessibilityLabel("添加")
             }
+            .padding(.trailing, -8)
             if !showTodos {
                 HStack {
-                    CampusIconButton(icon: "chevron.left", label: "上一周") { moveWeek(-7) }
+                    Button { moveWeek(-7) } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("上一周")
                     Spacer()
-                    Text(CampusClock.longDate(selectedDay)).font(.subheadline.weight(.semibold))
+                    VStack(spacing: 2) {
+                        Text(weekMonthRangeTitle)
+                            .font(.subheadline.weight(.semibold))
+                        Text("今天 · \(CampusClock.shortDate(CampusClock.day(.now)).replacingOccurrences(of: "/", with: "月"))日")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
-                    CampusIconButton(icon: "chevron.right", label: "下一周") { moveWeek(7) }
+                    Button { moveWeek(7) } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("下一周")
                 }
-                CampusWeekStrip(
-                    days: weekDays,
-                    selection: selectedDay,
-                    marked: Set(weekDays.filter { !model.items(on: $0).isEmpty || !homeworkStore.itemsDue(on: $0).isEmpty })
-                ) { selectedDay = $0 }
+                agendaWeekStrip
             }
             if !model.hasRestored {
                 PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
@@ -97,15 +119,9 @@ struct PlannerAgenda: View {
                 }
                 Text("日程").font(.subheadline.weight(.semibold))
                 if scheduled.isEmpty && dueHomework.isEmpty {
-                    StatePanel(
-                        title: "这天没有日程",
-                        detail: "",
-                        icon: "calendar",
-                        style: .row,
-                        actionLabel: model.canEdit ? "新增" : nil
-                    ) {
-                        editor = PlannerEditorState(day: selectedDay, newTodo: false)
-                    }
+                    Text("这天没有日程。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
                 if !scheduled.isEmpty {
                     ForEach(scheduled) { row($0) }
@@ -127,7 +143,8 @@ struct PlannerAgenda: View {
                         Text("暂无待办").foregroundStyle(.secondary)
                         Spacer()
                         Button("添加一条") { editor = PlannerEditorState(day: selectedDay, newTodo: true) }
-                            .pocketSecondaryButton()
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(appearance.resolvedAccentColor)
                     }.font(.subheadline)
                 }
             }
@@ -149,6 +166,70 @@ struct PlannerAgenda: View {
                     }
                 }
             )
+        }
+    }
+
+    private var weekMonthRangeTitle: String {
+        guard let firstRaw = weekDays.first, let lastRaw = weekDays.last,
+              let firstDate = CampusClock.date(firstRaw), let lastDate = CampusClock.date(lastRaw) else {
+            return CampusClock.longDate(selectedDay)
+        }
+        let firstComps = CampusClock.calendar.dateComponents([.year, .month], from: firstDate)
+        let lastComps = CampusClock.calendar.dateComponents([.year, .month], from: lastDate)
+        let fy = firstComps.year ?? 0, fm = firstComps.month ?? 0
+        let ly = lastComps.year ?? 0, lm = lastComps.month ?? 0
+        if fy == ly && fm == lm {
+            return "\(fy)年\(fm)月"
+        }
+        if fy == ly {
+            return "\(fy)年\(fm)–\(lm)月"
+        }
+        return "\(fy)年\(fm)月–\(ly)年\(lm)月"
+    }
+
+    private var agendaWeekStrip: some View {
+        let marked = Set(weekDays.filter { !model.items(on: $0).isEmpty || !homeworkStore.itemsDue(on: $0).isEmpty })
+        let todayDay = CampusClock.day(.now)
+        return HStack(spacing: 2) {
+            ForEach(weekDays, id: \.self) { day in
+                let selected = day == selectedDay
+                let isToday = day == todayDay
+                let hasItem = marked.contains(day)
+                Button {
+                    PocketHaptics.selection()
+                    selectedDay = day
+                } label: {
+                    VStack(spacing: 4) {
+                        Text(CampusClock.weekday(day).dropFirst())
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(selected || isToday ? appearance.resolvedAccentColor : Color.secondary)
+                        ZStack {
+                            if selected {
+                                Circle()
+                                    .fill(scheme == .dark ? appearance.resolvedAccentColor : appearance.resolvedSelectionColor)
+                                    .frame(width: 34, height: 34)
+                            } else if isToday {
+                                Circle()
+                                    .strokeBorder(appearance.resolvedAccentColor.opacity(0.5), lineWidth: 1)
+                                    .frame(width: 34, height: 34)
+                            }
+                            Text(Int(day.suffix(2)).map(String.init) ?? day)
+                                .font(.subheadline.weight(selected ? .semibold : .medium).monospacedDigit())
+                                .foregroundStyle(selected ? (scheme == .dark ? Color(red: 0.08, green: 0.16, blue: 0.28) : Color.white) : Color.primary)
+                        }
+                        .frame(width: 34, height: 34)
+                        Circle()
+                            .fill(hasItem ? appearance.resolvedAccentColor : .clear)
+                            .frame(width: 4, height: 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(CampusClock.longDate(day))
+                .accessibilityValue(hasItem ? "有安排" : "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 

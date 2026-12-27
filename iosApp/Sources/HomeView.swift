@@ -332,12 +332,12 @@ struct HomeView: View {
         let motto = homePreferences.resolvedMotto(forDay: today, period: period, seed: poemSalt)
         let anniversaryLine = homePreferences.anniversaryLine(forDay: today)
 
-        return VStack(alignment: .leading, spacing: showIllustration ? 16 : 10) {
+        return VStack(alignment: .leading, spacing: showIllustration ? 14 : 10) {
             Text("UPC POCKET")
-                .font(.subheadline.weight(.bold))
-                .tracking(2)
+                .font(.caption.weight(.semibold))
+                .tracking(2.4)
             Text(period.greeting)
-                .font((showIllustration ? Font.largeTitle : Font.title).weight(.bold))
+                .font(showIllustration ? .system(size: 34, weight: .bold) : .title.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
 
             if let motto {
@@ -467,10 +467,10 @@ struct HomeView: View {
             PocketCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 10) {
-                        PocketIconBadge(icon: "calendar", tint: appearance.resolvedAccentColor)
+                        PocketIconBadge(icon: "calendar", tint: appearance.resolvedAccentColor, size: 36)
                         Text("教学周").font(.headline).accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 4)
-                        Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                        Image(systemName: "chevron.forward").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     }
                     if let official, let officialTerm, let date {
                         if officialTerm.isTeaching, let week = officialTerm.week(on: date) {
@@ -500,10 +500,10 @@ struct HomeView: View {
     }
 
     private func weekProgress(_ week: Int, total: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             Text("第 \(week) 周 / 共 \(total) 周")
-                .font(.title3.weight(.semibold).monospacedDigit())
-            ProgressView(value: Double(week), total: Double(total))
+                .font(.title2.weight(.bold).monospacedDigit())
+            PocketProgressBar(value: Double(week), total: Double(total), showsEndDot: true)
                 .accessibilityLabel("教学周进度")
                 .accessibilityValue("第 \(week) 周，共 \(total) 周")
         }
@@ -562,8 +562,10 @@ struct HomeView: View {
         }
         return PocketCard {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: PocketStyle.Space.xs) {
-                    Text(CampusClock.longDate(day)).font(.headline).accessibilityAddTraits(.isHeader)
+                HStack(spacing: 4) {
+                    Text(CampusClock.longDate(day))
+                        .font(.title3.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
                     Button("回今天") {
                         PocketHaptics.selection()
                         PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
@@ -579,23 +581,47 @@ struct HomeView: View {
                     .disabled(day == realToday)
                     .accessibilityHidden(day == realToday)
                     Spacer(minLength: 4)
-                    CampusIconButton(icon: "plus", label: "新增本机日程") {
+                    Button {
+                        PocketHaptics.impactLight()
                         plannerEditorHost.state = PlannerEditorState(day: day)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 19, weight: .regular))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
                     }
-                    CampusIconButton(icon: "calendar", label: "打开课表") { openTimetable(day) }
+                    .buttonStyle(PocketPressButtonStyle(pressedScale: 0.90))
+                    .accessibilityLabel("新增本机日程")
+                    Button {
+                        PocketHaptics.impactLight()
+                        openTimetable(day)
+                    } label: {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 18, weight: .regular))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PocketPressButtonStyle(pressedScale: 0.90))
+                    .accessibilityLabel("打开课表")
                 }
+                .padding(.trailing, -8)
                 CampusWeekStrip(days: agenda.days, selection: day, marked: agenda.marked, today: realToday) { selectedDay = $0 }
-                HStack {
+                HStack(spacing: 6) {
                     if let week {
-                        Label("\(week.isImported ? "手动导入" : "课表缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))", systemImage: "internaldrive")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("\(week.isImported ? "手动导入" : "课表缓存") · \(CampusClock.shortDate(CampusClock.day(week.fetchedAt))) \(CampusClock.clockLabel(week.fetchedAt))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     } else if !customOnDay.isEmpty {
-                        Label("仅显示本机自建课程", systemImage: "internaldrive")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("仅显示本机自建课程")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     } else {
-                        Text(useImported ? "手动导入" : "课表缓存").font(.caption).foregroundStyle(.secondary)
+                        Text(useImported ? "手动导入" : "课表缓存")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Spacer(minLength: 4)
                     if !useImported {
                         Button {
                             courseDetail = nil
@@ -604,10 +630,18 @@ struct HomeView: View {
                                 guard !useImported, (selectedDay ?? realToday) == day else { return }
                                 await timetable.refreshHome(on: day)
                             }
-                        } label: { Image(systemName: "arrow.clockwise") }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("刷新课表缓存")
                         .disabled(timetable.session.isChanging || timetable.session == .cleanupRequired || timetable.index.isLoading)
                     }
+                    Spacer(minLength: 0)
                 }
                 if useImported && !imported.hasRestored {
                     PocketDelayedLoader(isLoading: true) { PocketAgendaSkeleton() }
@@ -624,15 +658,10 @@ struct HomeView: View {
                     StatePanel(title: "本机日程", detail: issue, icon: "exclamationmark.circle", style: .embedded)
                 }
                 if agenda.rows.isEmpty && planner.canEdit {
-                    StatePanel(
-                        title: week == nil ? "暂无本机个人日程" : "当天没有安排",
-                        detail: "",
-                        icon: "calendar",
-                        style: .row,
-                        actionLabel: "新增日程"
-                    ) {
-                        plannerEditorHost.state = PlannerEditorState(day: day)
-                    }
+                    Text(week == nil ? "暂无本机个人日程。" : "当天没有安排。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 2)
                 } else if !agenda.rows.isEmpty {
                     HomeAgendaRowsView(
                         agenda: agenda,
@@ -663,29 +692,39 @@ struct HomeView: View {
     }
 
     private var favorites: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeading("常用服务", action: "全部服务") { navigate(.services) }
+        let shape = PocketStyle.continuous(20)
+        let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                PocketSectionLabel("常用服务")
+                Spacer(minLength: 6)
+                Button("全部服务") { navigate(.services) }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(appearance.resolvedAccentColor)
+            }
             if services.pinned.isEmpty {
                 StatePanel(title: "还没有置顶服务", detail: "在校园服务中点图钉，将常用服务放到首页。",
                            icon: "pin", actionLabel: "添加常用服务") { navigate(.services) }
             } else {
-                PocketUniformGrid(mode: .adaptive(minimum: textSize.isAccessibilitySize ? 210 : 152), spacing: 9) {
+                PocketUniformGrid(mode: .adaptive(minimum: textSize.isAccessibilitySize ? 210 : 152), spacing: 10) {
                     ForEach(services.pinned) { service in
                         Button {
                             PocketHaptics.impactLight()
                             openService(service)
                         } label: {
-                            PocketCard(fillHeight: true, contentAlignment: .leading) {
-                                HStack(spacing: 7) {
-                                    PocketIconBadge(icon: service.icon, tint: service.tint, size: 30)
-                                    Text(service.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                .frame(minHeight: 32)
+                            HStack(spacing: 10) {
+                                PocketIconBadge(icon: service.icon, tint: appearance.resolvedAccentColor, size: 36)
+                                Text(service.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity, alignment: .leading)
+                            .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: transparent))
                         }
                         .buttonStyle(PocketPressButtonStyle(pressedScale: 0.97))
                     }
@@ -701,22 +740,33 @@ struct HomeView: View {
         let todos = planner.todoItems(completed: false).count
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                CampusPageTitle("校园账户")
+                Text("校园账户")
+                    .font(.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-                CampusIconButton(icon: overviewMasked ? "eye.slash" : "eye", label: overviewMasked ? "显示账户数值" : "隐藏账户数值") {
+                Button {
+                    PocketHaptics.impactLight()
                     PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
                         overviewMasked.toggle()
                     }
+                } label: {
+                    Image(systemName: overviewMasked ? "eye.slash" : "eye")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
+                .buttonStyle(PocketPressButtonStyle(pressedScale: 0.90))
+                .accessibilityLabel(overviewMasked ? "显示账户数值" : "隐藏账户数值")
             }
             PocketUniformGrid(mode: .fixed(textSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
                 if let card {
                     let snap = schoolAccount.hasSavedAccount && !schoolAccount.isChanging ? cardBalance.snapshot : nil
                     let masked = overviewMasked && snap != nil
                     accountTile("校园卡余额",
-                                value: masked ? "••••" : (snap.map { "¥\($0.totalBalanceText)" } ?? "--"),
+                                value: masked ? "••••" : (snap.map { "¥ \($0.totalBalanceText)" } ?? "--"),
                                 detail: masked ? "已隐藏" : (schoolAccount.cleanupRequired ? "账号数据待清理" : cardBalance.homeCacheDetail),
-                                icon: "creditcard", color: card.tint) { openService(card) }
+                                icon: "creditcard", chevronColor: .green) { openService(card) }
                 }
                 if let powerService {
                     let reading = power.entry(for: preferences.preferredCampus)
@@ -729,46 +779,52 @@ struct HomeView: View {
                     }()
                     accountTile("宿舍剩余电量", value: masked ? "••••" : reading.map { "\($0.kwh) 度" } ?? "--",
                                 detail: powerDetail,
-                                icon: "bolt.fill", color: powerService.tint) { openService(powerService) }
+                                icon: "bolt.fill", chevronColor: .orange) { openService(powerService) }
                 }
                 let todoDetail = overviewMasked ? "已隐藏" : (todos == 0 ? "全部已完成" : "查看全部待办")
                 accountTile("待办事项", value: planner.canEdit ? (overviewMasked ? "••••" : "\(todos) 项") : "--",
-                            detail: !planner.hasRestored ? "正在读取" : (planner.storageIssue ?? todoDetail), icon: "checklist", color: .blue) {
+                            detail: !planner.hasRestored ? "正在读取" : (planner.storageIssue ?? todoDetail),
+                            icon: "checklist", chevronColor: appearance.resolvedAccentColor) {
                     agendaDay = HomeAgendaDay(day: day, initialTodos: true)
                 }
             }
         }
     }
 
-    private func accountTile(_ title: String, value: String, detail: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+    private func accountTile(_ title: String, value: String, detail: String, icon: String, chevronColor: Color, action: @escaping () -> Void) -> some View {
         Button {
             PocketHaptics.impactLight()
             action()
         } label: {
             PocketCard(fillHeight: true, contentAlignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        PocketIconBadge(icon: icon, tint: color, size: 30)
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        PocketIconBadge(icon: icon, tint: appearance.resolvedAccentColor, size: 34)
                         Text(title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                         Spacer(minLength: 0)
                     }
                     Text(value)
-                        .font(.title2.weight(.semibold))
-                        .monospacedDigit()
+                        .font(.title2.weight(.bold).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .contentTransition(.numericText())
                     Spacer(minLength: 0)
-                    HStack {
-                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.forward").font(.caption).foregroundStyle(color)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(chevronColor)
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 108, maxHeight: .infinity, alignment: .topLeading)
                 .foregroundStyle(.primary)
                 .contentShape(Rectangle())
             }

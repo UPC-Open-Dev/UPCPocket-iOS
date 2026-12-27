@@ -54,8 +54,8 @@ struct CurriculumProgressSummaryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("仅基于本机已同步成绩缓存与公开培养方案估算，非教务系统官方毕业审核结论，请以教务系统执行计划为准")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.orange)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
 
             if let storageIssue = targetStore.storageIssue {
                 Text(storageIssue)
@@ -215,7 +215,7 @@ struct CurriculumProgressSummaryView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(progress.categories) { line in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     let requiredText = line.required.map { CurriculumCreditFormat.format($0) } ?? "待核对"
                     let remainingText = line.remaining.map { CurriculumCreditFormat.format($0) } ?? "待核对"
                     Text("\(line.name)：已修 \(CurriculumCreditFormat.format(line.earned)) / 要求 \(requiredText) / 还需修读 \(remainingText) 学分")
@@ -223,7 +223,7 @@ struct CurriculumProgressSummaryView: View {
                     if let required = line.required, required > .zero {
                         let earnedDouble = NSDecimalNumber(decimal: line.earned).doubleValue
                         let requiredDouble = NSDecimalNumber(decimal: required).doubleValue
-                        ProgressView(value: min(1.0, max(0.0, earnedDouble / requiredDouble)))
+                        PocketProgressBar(value: earnedDouble, total: requiredDouble)
                     }
                 }
             }
