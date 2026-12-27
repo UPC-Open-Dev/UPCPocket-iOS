@@ -9,6 +9,7 @@ struct UPCPocketApp: App {
     @State private var schoolAccount: SchoolAccountModel
     @State private var services = ServiceDirectory()
     @State private var planner = LocalPlanner(focusNotifications: .live, backgroundFileStorage: true)
+    @State private var homework = LearningAssignmentStore()
     @State private var imported: ImportedTimetableStore
     @State private var customCourses = CustomTimetableCourseStore()
     @State private var power: PowerModel
@@ -88,7 +89,9 @@ struct UPCPocketApp: App {
             .environment(\.homePreferences, homePreferences)
             .environment(\.diagnostics, diagnostics)
             .environment(\.toastCenter, toastCenter)
+            .environment(\.homeworkStore, homework)
             .environment(schoolAccount)
+            .task { homework.restore() }
             .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
             .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)

@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct TimetableCustomCourseSheet: View {
-    private static let periodPresets: [(Int, Int)] = [(1, 2), (3, 4), (5, 6), (7, 8), (9, 10), (11, 12)]
-
     let editing: CustomTimetableCourse?
     let availableTerms: [SchoolTerm]
     let initialTerm: SchoolTerm?
@@ -13,13 +11,14 @@ struct TimetableCustomCourseSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appearance) private var appearance
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var courseName: String
-    @State private var selectedTermID: TermID
     @State private var weekday: Int
     @State private var startPeriod: Int
     @State private var endPeriod: Int
     @State private var selectedWeeks: Set<Int>
+    @State private var weeksGridExpanded: Bool
     @State private var teacher: String
     @State private var location: String
     @State private var note: String
@@ -27,35 +26,56 @@ struct TimetableCustomCourseSheet: View {
     @State private var weeksError: String?
     @State private var confirmDelete = false
 
-    private let terms: [SchoolTerm]
+    private let selectedTerm: SchoolTerm
+    private let currentTermWeek: Int?
 
     init(
         editing: CustomTimetableCourse?,
         availableTerms: [SchoolTerm],
         initialTerm: SchoolTerm?,
         initialWeek: Int?,
+        today: String = CampusClock.day(.now),
         bellTime: @escaping (Int) -> BellTime?,
         onSave: @escaping (CustomTimetableCourseDraft) -> Void,
         onDelete: ((String) -> Void)? = nil
     ) {
         let resolvedTerms = availableTerms.isEmpty ? BuiltInTimetableTerms.defaultTerms : availableTerms
         let defaultTerm: SchoolTerm = {
-            if let editing, let match = resolvedTerms.first(where: { $0.id == editing.termID }) {
-                return match
+            if let editing {
+                return resolvedTerms.first(where: { $0.id == editing.termID })
+                    ?? SchoolTerm(
+                        id: editing.termID,
+                        label: "\(editing.termYear) 第\(editing.term)学期",
+                        startDate: today,
+                        totalWeeks: max(editing.weeks.max() ?? 19, 19)
+                    )
             }
-            if let initialTerm, let match = resolvedTerms.first(where: { $0.id == initialTerm.id }) {
-                return match
-            }
-            return resolvedTerms[0]
+            return resolveRealCurrentTerm(today: today, terms: resolvedTerms) ?? resolvedTerms[0]
         }()
         let clampedTotal = max(1, defaultTerm.totalWeeks)
-        let defaultWeeks: Set<Int> = {
+        let allWeeks = Set(1...clampedTotal)
+        let oddWeeks = allWeeks.filter { $0 % 2 == 1 }
+        let evenWeeks = allWeeks.filter { $0 % 2 == 0 }
+        let resolvedCurrentWeek: Int? = {
+            if let match = BuiltInTimetableTerms.resolveTermWeek(on: today, in: [defaultTerm]) {
+                return match.week
+            }
+            if let initialWeek, let initialTerm, initialTerm.id == defaultTerm.id, (1...clampedTotal).contains(initialWeek) {
+                return initialWeek
+            }
+            return nil
+        }()
+        let initialSelectedWeeks: Set<Int> = {
             if let editing {
                 let filtered = Set(editing.weeks.filter { (1...clampedTotal).contains($0) })
-                return filtered.isEmpty ? Set(1...clampedTotal) : filtered
+                return filtered.isEmpty ? allWeeks : filtered
             }
-            return Set(1...clampedTotal)
+            return allWeeks
         }()
+        let isPreset = initialSelectedWeeks == allWeeks ||
+            (!oddWeeks.isEmpty && initialSelectedWeeks == oddWeeks) ||
+            (!evenWeeks.isEmpty && initialSelectedWeeks == evenWeeks) ||
+            (resolvedCurrentWeek.map { initialSelectedWeeks == [$0] } ?? false)
 
         self.editing = editing
         self.availableTerms = availableTerms
@@ -64,21 +84,18 @@ struct TimetableCustomCourseSheet: View {
         self.bellTime = bellTime
         self.onSave = onSave
         self.onDelete = onDelete
-        self.terms = resolvedTerms
+        self.selectedTerm = defaultTerm
+        self.currentTermWeek = resolvedCurrentWeek
 
         _courseName = State(initialValue: editing?.courseName ?? "")
-        _selectedTermID = State(initialValue: defaultTerm.id)
         _weekday = State(initialValue: editing?.weekday ?? 1)
         _startPeriod = State(initialValue: min(max(editing?.startPeriod ?? 1, 1), 12))
         _endPeriod = State(initialValue: min(max(editing?.endPeriod ?? 2, editing?.startPeriod ?? 1), 12))
-        _selectedWeeks = State(initialValue: defaultWeeks)
+        _selectedWeeks = State(initialValue: initialSelectedWeeks)
+        _weeksGridExpanded = State(initialValue: editing != nil && !isPreset)
         _teacher = State(initialValue: editing?.teacher ?? "")
         _location = State(initialValue: editing?.location ?? "")
         _note = State(initialValue: editing?.note ?? "")
-    }
-
-    private var selectedTerm: SchoolTerm {
-        terms.first { $0.id == selectedTermID } ?? terms[0]
     }
 
     private var bellPreview: String {
@@ -101,7 +118,7 @@ struct TimetableCustomCourseSheet: View {
                         Button(role: .destructive) {
                             confirmDelete = true
                         } label: {
-                            Label("删除自建课程", systemImage: "trash")
+                            Label("删除自定义日程", systemImage: "trash")
                                 .frame(maxWidth: .infinity)
                         }
                         .pocketSecondaryButton(tint: .red)
@@ -109,7 +126,7 @@ struct TimetableCustomCourseSheet: View {
                     }
                 }
             }
-            .navigationTitle(editing == nil ? "添加自定义课程" : "编辑自定义课程")
+            .navigationTitle(editing == nil ? "添加自定义日程" : "编辑自定义日程")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -121,7 +138,7 @@ struct TimetableCustomCourseSheet: View {
                         .accessibilityIdentifier("custom_course_save_button")
                 }
             }
-            .alert("删除自建课程？", isPresented: $confirmDelete) {
+            .alert("删除自定义日程？", isPresented: $confirmDelete) {
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) {
                     guard let editing else { return }
@@ -161,10 +178,10 @@ struct TimetableCustomCourseSheet: View {
         PocketCard {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("课程名称 *")
+                    Text("名称 *")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
-                    TextField("例如：高等数学答疑", text: $courseName)
+                    TextField("例如：高等数学答疑、社团例会", text: $courseName)
                         .textFieldStyle(.roundedBorder)
                         .onChange(of: courseName) { _, newValue in
                             if newValue.count > 60 { courseName = String(newValue.prefix(60)) }
@@ -183,19 +200,10 @@ struct TimetableCustomCourseSheet: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Picker("所属学期", selection: $selectedTermID) {
-                        ForEach(terms) { term in
-                            Text("\(term.label)（\(term.totalWeeks) 周）").tag(term.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .onChange(of: selectedTermID) { _, newID in
-                        guard let term = terms.first(where: { $0.id == newID }) else { return }
-                        let all = Set(1...max(1, term.totalWeeks))
-                        let clamped = selectedWeeks.intersection(all)
-                        selectedWeeks = clamped.isEmpty ? all : clamped
-                        weeksError = nil
-                    }
+                    Text("\(selectedTerm.label)（共 \(selectedTerm.totalWeeks) 周）")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("custom_course_term_readonly")
                 }
             }
         }
@@ -225,27 +233,13 @@ struct TimetableCustomCourseSheet: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("上课节次")
+                        Text("节次")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(bellPreview)
                             .font(.caption.monospacedDigit().weight(.medium))
                             .foregroundStyle(appearance.resolvedAccentColor)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Self.periodPresets, id: \.0) { preset in
-                                PocketChip(
-                                    title: "\(preset.0)–\(preset.1)",
-                                    selected: startPeriod == preset.0 && endPeriod == preset.1,
-                                    horizontalPadding: 12
-                                ) {
-                                    startPeriod = preset.0
-                                    endPeriod = preset.1
-                                }
-                            }
-                        }
                     }
                     HStack(spacing: 12) {
                         Picker("起始节次", selection: $startPeriod) {
@@ -302,37 +296,61 @@ struct TimetableCustomCourseSheet: View {
                             selectedWeeks = evenWeeks
                             weeksError = nil
                         }
-                        if let initialWeek, allWeeks.contains(initialWeek) {
-                            PocketChip(title: "仅第 \(initialWeek) 周", selected: selectedWeeks == [initialWeek], horizontalPadding: 12) {
-                                selectedWeeks = [initialWeek]
+                        if let currentTermWeek, allWeeks.contains(currentTermWeek) {
+                            PocketChip(title: "仅第 \(currentTermWeek) 周", selected: selectedWeeks == [currentTermWeek], horizontalPadding: 12) {
+                                selectedWeeks = [currentTermWeek]
                                 weeksError = nil
                             }
                         }
                     }
                 }
-                LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 46, maximum: 64), spacing: 6)],
-                    spacing: 6
-                ) {
-                    ForEach(1...total, id: \.self) { week in
-                        let active = selectedWeeks.contains(week)
-                        Button {
-                            if active { selectedWeeks.remove(week) } else { selectedWeeks.insert(week) }
-                            weeksError = nil
-                        } label: {
-                            Text("\(week)")
-                                .font(.caption.monospacedDigit().weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 34)
-                                .foregroundStyle(active ? Color.white : Color.primary)
-                                .background(
-                                    active ? appearance.resolvedSelectionColor : Color.primary.opacity(0.06),
-                                    in: PocketStyle.continuous(PocketStyle.Radius.nested)
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("第 \(week) 周")
-                        .accessibilityAddTraits(active ? .isSelected : [])
+                Button {
+                    PocketMotion.withMotion(PocketMotion.snappy, reduceMotion: reduceMotion) {
+                        weeksGridExpanded.toggle()
                     }
+                } label: {
+                    HStack {
+                        Text(weeksGridExpanded ? "收起周次选择" : "自定义周次")
+                            .font(.subheadline.weight(.medium))
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(weeksGridExpanded ? 180 : 0))
+                    }
+                    .foregroundStyle(appearance.resolvedAccentColor)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("custom_course_weeks_toggle")
+
+                if weeksGridExpanded {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7),
+                        spacing: 6
+                    ) {
+                        ForEach(1...total, id: \.self) { week in
+                            let active = selectedWeeks.contains(week)
+                            Button {
+                                if active { selectedWeeks.remove(week) } else { selectedWeeks.insert(week) }
+                                weeksError = nil
+                            } label: {
+                                Text("\(week)")
+                                    .font(.caption.monospacedDigit().weight(.semibold))
+                                    .frame(maxWidth: .infinity, minHeight: 34)
+                                    .foregroundStyle(active ? Color.white : Color.primary)
+                                    .background(
+                                        active ? appearance.resolvedSelectionColor : Color.primary.opacity(0.06),
+                                        in: PocketStyle.continuous(PocketStyle.Radius.nested)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("第 \(week) 周")
+                            .accessibilityIdentifier("custom_course_week_\(week)")
+                            .accessibilityAddTraits(active ? .isSelected : [])
+                        }
+                    }
+                    .accessibilityIdentifier("custom_course_weeks_grid")
                 }
                 if let weeksError {
                     Text(weeksError)
@@ -456,7 +474,7 @@ struct TimetableConflictBanner: View {
                         .foregroundStyle(.primary)
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
-                                Button("删除自建课", role: .destructive) {
+                                Button("删除自定义日程", role: .destructive) {
                                     onDeleteCourse(conflict.customCourseId)
                                 }
                                 .font(.footnote.weight(.medium))

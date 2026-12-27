@@ -12,6 +12,7 @@ private struct CustomCourseSheetState: Identifiable {
 struct TimetableView: View {
     @Environment(\.appearance) private var appearance
     @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.homeworkStore) private var homeworkStore
     @Environment(SchoolAccountModel.self) private var account
     let model: TimetableModel
     let planner: LocalPlanner
@@ -33,6 +34,7 @@ struct TimetableView: View {
     @State private var showAgenda = false
     @State private var agendaDay: String?
     @State private var editor: PlannerEditorState?
+    @State private var homeworkEditor: LearningAssignmentEditorState?
     @State private var customSheet: CustomCourseSheetState?
     @State private var pendingDeleteCustom: CustomTimetableCourse?
     @State private var fallbackSelection: WeekSelection?
@@ -111,7 +113,7 @@ struct TimetableView: View {
                     Picker("显示范围", selection: $displayMode) {
                         Text("全部").tag("all")
                         Text("仅看课程").tag("courses")
-                        Text("仅自建").tag("custom")
+                        Text("仅自定义").tag("custom")
                     }.pickerStyle(.segmented)
                     if displayMode == "all" { agendaCard(day: agendaDay ?? focusedDay ?? today) }
                     controls(index: currentIndex, selected: currentSelection, showControls: shownSelection != nil || customCourses.hasCourses || displayMode == "custom")
@@ -202,6 +204,18 @@ struct TimetableView: View {
             PlannerEditor(model: planner, state: state)
                 .environment(\.calendar, CampusClock.calendar)
                 .environment(\.timeZone, CampusClock.timeZone)
+        }
+        .sheet(item: $homeworkEditor) { state in
+            LearningAssignmentEditorSheet(
+                store: homeworkStore,
+                state: state,
+                courseSuggestions: baseWeek?.courses.filter { !$0.isCustom }.map(\.name) ?? [],
+                onDeleted: { deleted in
+                    toastCenter.showUndo("已删除作业「\(deleted.item.title)」") {
+                        _ = homeworkStore.restoreDeleted(deleted)
+                    }
+                }
+            )
         }
         .sheet(item: $customSheet) { state in
             TimetableCustomCourseSheet(
@@ -370,7 +384,8 @@ struct TimetableView: View {
             Text(issue).font(.footnote).foregroundStyle(.secondary)
         }
         let items = planner.items(on: day)
-        if items.isEmpty {
+        let dueHomework = homeworkStore.itemsDue(on: day)
+        if items.isEmpty && dueHomework.isEmpty {
             if planner.storageIssue == nil {
                 StatePanel(
                     title: "这一天没有个人日程",
@@ -397,8 +412,20 @@ struct TimetableView: View {
                     }
                 }.buttonStyle(.plain)
             }
+            ForEach(dueHomework) { item in
+                Button { homeworkEditor = LearningAssignmentEditorState(editing: item, defaultDay: day) } label: {
+                    HStack {
+                        Image(systemName: item.completed ? "checkmark.circle.fill" : "circle")
+                        VStack(alignment: .leading) {
+                            Text(item.title).strikethrough(item.completed)
+                            Text("作业 · \(item.metaLabel)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                }.buttonStyle(.plain)
+            }
         }
-        if !items.isEmpty || !planner.unscheduledItems.isEmpty {
+        if !items.isEmpty || !dueHomework.isEmpty || !planner.unscheduledItems.isEmpty || !homeworkStore.pendingItems.isEmpty {
             Button("查看日程与待办") { showAgenda = true }.font(.footnote)
         }
     }

@@ -38,6 +38,8 @@ private struct HomeTimetableRefresh: ViewModifier {
 
 struct HomeView: View {
     @Environment(\.appearance) private var appearance
+    @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.homeworkStore) private var homeworkStore
     @Environment(SchoolAccountModel.self) private var schoolAccount
     @Environment(\.homePreferences) private var homePreferences
     @Environment(\.colorScheme) private var scheme
@@ -69,6 +71,7 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var courseDetail: CourseMeeting?
     @State private var agendaDay: HomeAgendaDay?
+    @State private var homeworkEditor: LearningAssignmentEditorState?
     @State private var plannerEditorHost = HomePlannerEditorHost()
     @SceneStorage("home.selectedDay") private var selectedDay: String?
     @AppStorage("home.overviewMasked") private var overviewMasked = false
@@ -143,6 +146,17 @@ struct HomeView: View {
         }
         .sheet(item: $agendaDay) { selection in
             PlannerAgendaSheet(planner: planner, day: selection.day, initialTodos: selection.initialTodos)
+        }
+        .sheet(item: $homeworkEditor) { state in
+            LearningAssignmentEditorSheet(
+                store: homeworkStore,
+                state: state,
+                onDeleted: { deleted in
+                    toastCenter.showUndo("已删除作业「\(deleted.item.title)」") {
+                        _ = homeworkStore.restoreDeleted(deleted)
+                    }
+                }
+            )
         }
         .modifier(HomePlannerEditorPresenter(planner: planner, host: plannerEditorHost))
         .sheet(item: $courseDetail) { course in
@@ -509,7 +523,7 @@ struct HomeView: View {
             day: day, today: realToday, week: week?.presentationID, todayWeek: todayWeek?.presentationID,
             importedRevision: useImported ? imported.revision : nil,
             itemsRevision: planner.itemsRevision,
-            customRevision: customCourses.revision
+            customRevision: customCourses.revision &+ (homeworkStore.revision &* 31)
         )
         let customOnDay = projectCustomCoursesForDate(customCourses.courses, day: day, terms: mergedTerms)
         let agenda: HomeAgendaPresentation
@@ -524,7 +538,7 @@ struct HomeView: View {
             let marked = Set(days.filter { date in
                 let dateWeek = useImported ? imported.week(on: date) : (week?.days.contains(date) == true ? week : todayWeek)
                 let dateCustom = projectCustomCoursesForDate(customCourses.courses, day: date, terms: mergedTerms)
-                return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true) || !dateCustom.isEmpty
+                return !planner.items(on: date).isEmpty || !(dateWeek?.courses(on: date).isEmpty ?? true) || !dateCustom.isEmpty || !homeworkStore.itemsDue(on: date).isEmpty
             })
             let timedCourses = courses.compactMap { course -> (String, Int)? in
                 guard let time = timetable.time(for: course), let start = time.startMinute else { return nil }
@@ -532,6 +546,7 @@ struct HomeView: View {
             }
             let computed = HomeAgendaPresentation(
                 rows: HomeAgendaRow.sorted(courses: courses, items: planner.items(on: day),
+                                           homework: homeworkStore.itemsDue(on: day),
                                            day: day, time: timetable.time(for:)),
                 days: days, marked: marked, timedCourses: timedCourses
             )
@@ -619,7 +634,8 @@ struct HomeView: View {
                         clock: clock,
                         timetable: timetable,
                         courseDetail: $courseDetail,
-                        openPlannerEditor: { plannerEditorHost.state = $0 }
+                        openPlannerEditor: { plannerEditorHost.state = $0 },
+                        openHomeworkEditor: { homeworkEditor = LearningAssignmentEditorState(editing: $0, defaultDay: day) }
                     )
                 }
             }
@@ -818,21 +834,27 @@ enum HomeDateWindow {
 enum HomeAgendaRow: Identifiable {
     case course(CourseMeeting, Int)
     case item(PlannerItem, Int)
+    case homework(LearningAssignment, Int)
     var id: String {
         switch self {
         case .course(let course, _): return "course-\(course.id)"
         case .item(let item, _): return "item-\(item.id)"
+        case .homework(let hw, _): return "homework-\(hw.id)"
         }
     }
     var minute: Int {
-        switch self { case .course(_, let value), .item(_, let value): return value }
+        switch self { case .course(_, let value), .item(_, let value), .homework(_, let value): return value }
     }
-    static func sorted(courses: [CourseMeeting], items: [PlannerItem], day: String, time: (CourseMeeting) -> BellTime?) -> [Self] {
+    static func sorted(courses: [CourseMeeting], items: [PlannerItem], homework: [LearningAssignment] = [], day: String, time: (CourseMeeting) -> BellTime?) -> [Self] {
         let dayStart = CampusClock.date(day)
         let rows = courses.map { Self.course($0, time($0)?.startMinute ?? Int.max) }
             + items.map { item in
                 let minute = item.scheduledAt.map { CampusClock.minuteOfDay(max($0, dayStart ?? $0)) }
                 return Self.item(item, minute ?? Int.max)
+            }
+            + homework.map { hw in
+                let minute = hw.dueAt.map(CampusClock.minuteOfDay) ?? Int.max
+                return Self.homework(hw, minute)
             }
         return rows.sorted { ($0.minute, $0.id) < ($1.minute, $1.id) }
     }
@@ -860,6 +882,7 @@ private struct HomeAgendaRowsView: View {
     let timetable: TimetableModel
     @Binding var courseDetail: CourseMeeting?
     let openPlannerEditor: (PlannerEditorState) -> Void
+    let openHomeworkEditor: (LearningAssignment) -> Void
 
     var body: some View {
         let minute: Int? = if day == realToday && !agenda.timedCourses.isEmpty {
@@ -904,6 +927,23 @@ private struct HomeAgendaRowsView: View {
                             Spacer()
                         }.contentShape(Rectangle())
                     }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                case .homework(let hw, _):
+                    Button {
+                        PocketHaptics.impactLight()
+                        openHomeworkEditor(hw)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("作业").font(.caption).foregroundStyle(appearance.resolvedAccentColor)
+                                Text(hw.title).strikethrough(hw.completed)
+                                Text("\(hw.metaLabel)\(hw.deadlineLabel().map { " · \($0)" } ?? "")")
+                                    .font(.caption)
+                                    .foregroundStyle(!hw.completed && (hw.dueAt.map { $0 <= .now } == true) ? Color.red : Color.secondary)
+                            }
+                            Spacer()
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(PocketPressButtonStyle(pressedScale: 0.99))
+                    .accessibilityIdentifier("home_timetable_homework_\(hw.id)")
                 }
             }
         }

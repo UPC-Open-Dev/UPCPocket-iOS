@@ -252,6 +252,19 @@ enum BuiltInTimetableTerms {
     }
 }
 
+/**
+ * Returns the term containing `today`, or the next upcoming term during vacation,
+ * falling back to the last term if all terms have ended.
+ */
+func resolveRealCurrentTerm(today: String, terms: [SchoolTerm]) -> SchoolTerm? {
+    guard !terms.isEmpty else { return nil }
+    if let match = BuiltInTimetableTerms.resolveTermWeek(on: today, in: terms) {
+        return match.term
+    }
+    let sorted = terms.sorted { $0.startDate < $1.startDate }
+    return sorted.first { $0.startDate >= today } ?? sorted.last
+}
+
 func formatCustomWeeksLabel(_ weeks: [Int]) -> String {
     let sorted = Array(Set(weeks.filter { (1...30).contains($0) })).sorted()
     guard let first = sorted.first else { return "" }

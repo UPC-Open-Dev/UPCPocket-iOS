@@ -7,6 +7,7 @@ struct CampusTabPager<Screen: View>: View {
     @Environment(\.homePreferences) private var homePreferences
     @Environment(\.diagnostics) private var diagnostics
     @Environment(\.toastCenter) private var toastCenter
+    @Environment(\.homeworkStore) private var homeworkStore
     @Environment(SchoolAccountModel.self) private var schoolAccount
 
     let tabs: CampusRootTabs
@@ -24,6 +25,7 @@ struct CampusTabPager<Screen: View>: View {
             homePreferences: homePreferences,
             diagnostics: diagnostics,
             toastCenter: toastCenter,
+            homeworkStore: homeworkStore,
             schoolAccount: schoolAccount,
             selection: tabs.selection,
             visited: tabs.visited,
@@ -56,6 +58,7 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
     let toastCenter: PocketToastCenter
+    let homeworkStore: LearningAssignmentStore
     let schoolAccount: SchoolAccountModel
     let selection: CampusDestination
     let visited: [CampusDestination]
@@ -75,6 +78,7 @@ private struct CampusTabPagerRepresentable<Screen: View>: UIViewControllerRepres
             homePreferences: homePreferences,
             diagnostics: diagnostics,
             toastCenter: toastCenter,
+            homeworkStore: homeworkStore,
             schoolAccount: schoolAccount,
             userInterfaceStyle: userInterfaceStyle,
             onSelect: onSelect,
@@ -113,6 +117,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
     private let homePreferences: HomePreferencesModel
     private let diagnostics: DiagnosticSettingsModel
     private let toastCenter: PocketToastCenter
+    private let homeworkStore: LearningAssignmentStore
     private let schoolAccount: SchoolAccountModel
     private let onSelect: (CampusDestination) -> Void
     private let screen: (CampusDestination) -> Screen
@@ -141,6 +146,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         homePreferences: HomePreferencesModel,
         diagnostics: DiagnosticSettingsModel,
         toastCenter: PocketToastCenter,
+        homeworkStore: LearningAssignmentStore? = nil,
         schoolAccount: SchoolAccountModel,
         userInterfaceStyle: UIUserInterfaceStyle = .unspecified,
         onSelect: @escaping (CampusDestination) -> Void,
@@ -153,6 +159,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
         self.homePreferences = homePreferences
         self.diagnostics = diagnostics
         self.toastCenter = toastCenter
+        self.homeworkStore = homeworkStore ?? .inMemory()
         self.schoolAccount = schoolAccount
         self.onSelect = onSelect
         self.screen = screen
@@ -299,6 +306,7 @@ final class CampusTabPagerController<Screen: View>: UIViewController, UIScrollVi
                 homePreferences: homePreferences,
                 diagnostics: diagnostics,
                 toastCenter: toastCenter,
+                homeworkStore: homeworkStore,
                 schoolAccount: schoolAccount,
                 item: item,
                 screen: screen
@@ -485,6 +493,7 @@ private struct TabPagerPage<Screen: View>: View {
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
     let toastCenter: PocketToastCenter
+    let homeworkStore: LearningAssignmentStore
     let schoolAccount: SchoolAccountModel
     let item: CampusDestination
     @ViewBuilder let screen: (CampusDestination) -> Screen
@@ -496,6 +505,7 @@ private struct TabPagerPage<Screen: View>: View {
                 homePreferences: homePreferences,
                 diagnostics: diagnostics,
                 toastCenter: toastCenter,
+                homeworkStore: homeworkStore,
                 schoolAccount: schoolAccount
             ))
             .modifier(TabPagerVisibility(
@@ -512,6 +522,7 @@ private struct TabPageEnvironment: ViewModifier {
     let homePreferences: HomePreferencesModel
     let diagnostics: DiagnosticSettingsModel
     let toastCenter: PocketToastCenter
+    let homeworkStore: LearningAssignmentStore
     let schoolAccount: SchoolAccountModel
 
     func body(content: Content) -> some View {
@@ -523,6 +534,7 @@ private struct TabPageEnvironment: ViewModifier {
             .environment(\.homePreferences, homePreferences)
             .environment(\.diagnostics, diagnostics)
             .environment(\.toastCenter, toastCenter)
+            .environment(\.homeworkStore, homeworkStore)
             .environment(schoolAccount)
     }
 }
