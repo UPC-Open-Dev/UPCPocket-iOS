@@ -133,7 +133,7 @@ struct DirectoryView: View {
             TextField("搜索单位、地址或电话", text: $keyword)
                 .lineLimit(1)
                 .submitLabel(.search)
-                .accessibilityLabel("搜索单位、地址或电话")
+                .accessibilityLabel("搜索单位、事项、地址或电话")
             if !keyword.isEmpty {
                 Button { keyword = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)

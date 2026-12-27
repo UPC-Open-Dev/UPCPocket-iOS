@@ -131,7 +131,7 @@ struct FacultyDirectorySection: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
-                        .accessibilityLabel("搜索姓名、拼音或职称")
+                        .accessibilityLabel("搜索姓名、拼音、部门或职称")
                     if !keyword.isEmpty {
                         Button { keyword = "" } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
