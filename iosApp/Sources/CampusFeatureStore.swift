@@ -40,6 +40,7 @@ final class CampusFeatureStore {
     private var _lostFound: LostFoundModel?
     private var _communityAuth: CommunityAuthModel?
     private var _dining: DiningModel?
+    private var _courseEval: CourseEvalModel?
 
     var hasLoadedClassrooms: Bool { _classrooms != nil }
     var hasLoadedLibrary: Bool { _library != nil }
@@ -49,6 +50,7 @@ final class CampusFeatureStore {
     var hasLoadedLostFound: Bool { _lostFound != nil }
     var hasLoadedCommunityAuth: Bool { _communityAuth != nil }
     var hasLoadedDining: Bool { _dining != nil }
+    var hasLoadedCourseEval: Bool { _courseEval != nil }
 
     init(
         preferences: CampusPreferenceStore? = nil,
@@ -131,6 +133,13 @@ final class CampusFeatureStore {
         if let _dining { return _dining }
         let model = DiningModel(communityAuth: communityAuth())
         _dining = model
+        return model
+    }
+
+    func courseEval() -> CourseEvalModel {
+        if let _courseEval { return _courseEval }
+        let model = CourseEvalModel(communityAuth: communityAuth())
+        _courseEval = model
         return model
     }
 

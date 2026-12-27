@@ -144,12 +144,17 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+struct CourseEvalLaunchRequest: Hashable, Sendable {
+    let query: String?
+    let courseOnly: Bool
+}
+
 enum CampusPage: Hashable {
     case settings, homeSettings, appearance, widgets, about, userGuide, schoolAccount, classrooms, directory, floorPlan, curriculum, academicCalendar
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
-    case cardBalance, lostFound, dining
+    case cardBalance, lostFound, dining, courseEval(CourseEvalLaunchRequest?)
 }
 
 private enum ActiveGuidePresentation: String, Identifiable {
@@ -714,6 +719,8 @@ struct CampusRootView: View {
             } else {
                 router.push(.dining)
             }
+        case .courseEval:
+            router.push(.courseEval(nil))
         case .learningPlatforms:
             router.push(.learningPlatforms)
         case .web(let url):
@@ -787,6 +794,9 @@ private struct CampusNavigationHost: View {
                 openOfficial: openOfficial,
                 openHomeSettings: { router.push(.homeSettings) },
                 openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                },
                 onReorderModeChange: { tabs.setPagingLocked($0, reason: "home.reorder") },
                 customCourses: customCourses
             )
@@ -799,6 +809,9 @@ private struct CampusNavigationHost: View {
                 openAccount: { router.push(.schoolAccount) },
                 focusState: timetableFocus,
                 openLocationOnMap: { router.push(.campusMap(.timetableText($0))) },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                },
                 customCourses: customCourses
             )
         case .services:
@@ -863,9 +876,15 @@ private struct CampusNavigationHost: View {
         case .classrooms:
             ClassroomView(model: featureStore.classrooms())
         case .directory:
-            DirectoryView(preferredCampus: featureStore.preferences.preferredCampus) { campus, placeID, name in
-                router.push(.campusMap(.exact(campus: campus, placeId: placeID, label: name)))
-            }
+            DirectoryView(
+                preferredCampus: featureStore.preferences.preferredCampus,
+                openMapTarget: { campus, placeID, name in
+                    router.push(.campusMap(.exact(campus: campus, placeId: placeID, label: name)))
+                },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                }
+            )
         case .campusMap(let request):
             CampusMapView(preferredCampus: featureStore.preferences.preferredCampus, initialRequest: request)
         case .floorPlan:
@@ -876,7 +895,10 @@ private struct CampusNavigationHost: View {
             CurriculumView(
                 grades: featureStore.grades(),
                 curriculumTarget: featureStore.curriculumTarget(),
-                openGrades: { router.push(.grades) }
+                openGrades: { router.push(.grades) },
+                openCourseEval: { query, courseOnly in
+                    router.push(.courseEval(CourseEvalLaunchRequest(query: query, courseOnly: courseOnly)))
+                }
             )
         case .sportsVenue(let venue):
             SportsVenueView(venue: venue)
@@ -896,6 +918,12 @@ private struct CampusNavigationHost: View {
             LostFoundView(model: featureStore.lostFound())
         case .dining:
             DiningView(model: featureStore.dining(), isRootTab: false)
+        case .courseEval(let request):
+            CourseEvalView(
+                model: featureStore.courseEval(),
+                initialQuery: request?.query,
+                initialCourseOnly: request?.courseOnly ?? false
+            )
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }

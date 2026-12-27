@@ -5,6 +5,7 @@ struct CurriculumView: View {
     let grades: GradesModel
     let curriculumTarget: CurriculumTargetStore
     let openGrades: () -> Void
+    let openCourseEval: ((String, Bool) -> Void)?
     @State private var catalog: CurriculumCatalog?
     @State private var loadFailed = false
     @State private var cohort = ""
@@ -35,11 +36,13 @@ struct CurriculumView: View {
     init(
         grades: GradesModel? = nil,
         curriculumTarget: CurriculumTargetStore? = nil,
-        openGrades: @escaping () -> Void = {}
+        openGrades: @escaping () -> Void = {},
+        openCourseEval: ((String, Bool) -> Void)? = nil
     ) {
         self.grades = grades ?? GradesModel()
         self.curriculumTarget = curriculumTarget ?? CurriculumTargetStore()
         self.openGrades = openGrades
+        self.openCourseEval = openCourseEval
     }
 
     var body: some View {
@@ -142,7 +145,8 @@ struct CurriculumView: View {
                 entry: entry,
                 grades: grades,
                 curriculumTarget: curriculumTarget,
-                openGrades: openGrades
+                openGrades: openGrades,
+                openCourseEval: openCourseEval
             )
         } label: {
             PocketCard(usesGlass: false) {
@@ -207,6 +211,7 @@ struct CurriculumMajorView: View {
     let grades: GradesModel
     let curriculumTarget: CurriculumTargetStore
     let openGrades: (() -> Void)?
+    let openCourseEval: ((String, Bool) -> Void)?
     @State private var detail: CurriculumCatalog.Detail?
     @State private var availableSemesters: [String] = []
     @State private var names: CurriculumCatalog.CourseNames?
@@ -223,13 +228,15 @@ struct CurriculumMajorView: View {
         entry: CurriculumCatalog.Entry,
         grades: GradesModel,
         curriculumTarget: CurriculumTargetStore,
-        openGrades: (() -> Void)? = nil
+        openGrades: (() -> Void)? = nil,
+        openCourseEval: ((String, Bool) -> Void)? = nil
     ) {
         self.catalog = catalog
         self.entry = entry
         self.grades = grades
         self.curriculumTarget = curriculumTarget
         self.openGrades = openGrades
+        self.openCourseEval = openCourseEval
         _selectedDirection = State(initialValue: curriculumTarget.target.flatMap { $0.matches(entry) ? $0.directionCode : nil })
     }
 
@@ -458,6 +465,15 @@ struct CurriculumMajorView: View {
                                     if let note = item.note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                                     if let url = source?.pageURL(item.pdfPage) {
                                         Link("核对 PDF 第 \(item.pdfPage) 页", destination: url).font(.footnote)
+                                    }
+                                    if let openCourseEval, !title.isEmpty, title != "原表未标注课程名" {
+                                        Button {
+                                            openCourseEval(title, true)
+                                        } label: {
+                                            Label("查课程评价", systemImage: "star.bubble")
+                                                .font(.footnote)
+                                        }
+                                        .buttonStyle(.borderless)
                                     }
                                 }
                             }

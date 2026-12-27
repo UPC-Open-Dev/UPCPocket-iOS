@@ -64,6 +64,7 @@ struct HomeView: View {
     let openOfficial: (URL) -> Void
     var openHomeSettings: () -> Void = {}
     var openLocationOnMap: ((String) -> Void)? = nil
+    var openCourseEval: ((String, Bool) -> Void)? = nil
     var onReorderModeChange: (Bool) -> Void = { _ in }
     var customCourses: CustomTimetableCourseStore = .inMemory()
 
@@ -167,6 +168,12 @@ struct HomeView: View {
                     { location in
                         courseDetail = nil
                         handler(location)
+                    }
+                },
+                onOpenCourseEval: openCourseEval.map { handler in
+                    { query, courseOnly in
+                        courseDetail = nil
+                        handler(query, courseOnly)
                     }
                 },
                 onManageCustomInTimetable: course.isCustom ? {

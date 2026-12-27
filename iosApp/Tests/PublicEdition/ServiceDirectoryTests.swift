@@ -154,6 +154,24 @@ final class ServiceDirectoryTests: XCTestCase {
         XCTAssertTrue(ServiceDirectory(defaults: defaults).pinned.contains { $0.id == "dining" })
     }
 
+    func testCourseEvalEntryIsPinnableSearchableAndUsesNativeRoute() throws {
+        let suite = "ServiceDirectoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = ServiceDirectory(defaults: defaults)
+
+        for query in ["课程评价", "评教", "雷达图"] {
+            let matches = directory.filtered(category: .study, query: query)
+            XCTAssertEqual(matches.map(\.id), ["course-eval"], "Query '\(query)' should match course-eval")
+        }
+        let item = try XCTUnwrap(directory.services.first { $0.id == "course-eval" })
+        XCTAssertTrue(item.canPin)
+        XCTAssertEqual(item.icon, "star.bubble")
+        guard case .courseEval = item.route else { return XCTFail("课程评价应使用原生路由") }
+        directory.togglePin(item)
+        XCTAssertTrue(ServiceDirectory(defaults: defaults).pinned.contains { $0.id == "course-eval" })
+    }
+
     func testServiceDirectoryAndLearningPlatformIconsAreUniqueAndValid() {
         let directory = ServiceDirectory()
         func duplicates(in items: [CampusService]) -> [String: [String]] {

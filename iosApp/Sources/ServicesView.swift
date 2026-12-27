@@ -6,7 +6,7 @@ import SafariServices
 enum CampusServiceRoute {
     case classrooms, directory, campusMap, floorPlan, curriculum, academicCalendar, sportsVenue(SportsVenue), library, power(CampusChoice), web(URL)
     case grades, eStation, learningPlatforms, jwxtExams, shiguang
-    case cardBalance, lostFound, dining
+    case cardBalance, lostFound, dining, courseEval
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -114,7 +114,25 @@ final class ServiceDirectory {
         CampusService(id: "classrooms", title: "空闲教室", subtitle: (EditionViews.online ? "按日期与节次 · 两校区" : "唐岛湾与古镇口 · 在线查询已闭源"), icon: "door.left.hand.open", tint: .teal, route: .classrooms, category: .study),
         CampusService(id: "library", title: "图书馆座位预约", subtitle: (EditionViews.online ? "唐岛湾、古镇口东区、求是馆" : "唐岛湾、古镇口东区、求是馆 · 在线预约已闭源"),
                       icon: "books.vertical", tint: .blue, route: .library, category: .study),
-        CampusService(id: "curriculum", title: "公开培养方案", subtitle: "免登录查阅各专业课程目录与学分", icon: "book.closed", tint: .indigo, route: .curriculum, category: .study),
+        CampusService(
+            id: "curriculum",
+            title: "公开培养方案",
+            subtitle: "免登录查阅各专业课程目录与学分",
+            icon: "book.closed",
+            tint: .indigo,
+            route: .curriculum,
+            category: .study
+        ),
+        CampusService(
+            id: "course-eval",
+            title: "课程评价",
+            subtitle: "查教师与课程六维评分、考核方式与同学评价",
+            icon: "star.bubble",
+            tint: .indigo,
+            route: .courseEval,
+            category: .study,
+            keywords: "课程评价 评教 选课 教师 老师 给分 考勤 雷达图"
+        ),
         CampusService(id: "grades", title: "成绩与学分", subtitle: (EditionViews.online ? "成绩查询 · 教务同步、学分与绩点" : "本机成绩、学分与绩点"), icon: "chart.line.uptrend.xyaxis", tint: .blue, route: .grades, category: .study),
         CampusService(
             id: "floorplan",

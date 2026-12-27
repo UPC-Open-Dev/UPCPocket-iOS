@@ -21,6 +21,7 @@ struct TimetableView: View {
     let openAccount: () -> Void
     @Bindable var focusState: TimetableFocusState
     var openLocationOnMap: ((String) -> Void)? = nil
+    var openCourseEval: ((String, Bool) -> Void)? = nil
     var customCourses: CustomTimetableCourseStore = .inMemory()
 
     private var focusedDay: String? {
@@ -285,6 +286,12 @@ struct TimetableView: View {
                     course: course,
                     time: model.time(for: course),
                     onOpenMap: openMapHandler,
+                    onOpenCourseEval: openCourseEval.map { handler in
+                        { query, courseOnly in
+                            courseDetail = nil
+                            handler(query, courseOnly)
+                        }
+                    },
                     lookupCustomCourse: lookupHandler,
                     onEditCustom: editHandler,
                     onDeleteCustom: deleteHandler
@@ -294,6 +301,12 @@ struct TimetableView: View {
                     courses: block.courses,
                     time: model.time(for:),
                     onOpenMap: openMapHandler,
+                    onOpenCourseEval: openCourseEval.map { handler in
+                        { query, courseOnly in
+                            courseDetail = nil
+                            handler(query, courseOnly)
+                        }
+                    },
                     lookupCustomCourse: lookupHandler,
                     onEditCustom: editHandler,
                     onDeleteCustom: deleteHandler
@@ -835,6 +848,7 @@ struct CourseDetailView: View {
     let course: CourseMeeting
     let time: BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var onOpenCourseEval: ((String, Bool) -> Void)? = nil
     var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
     var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
     var onDeleteCustom: ((String) -> Void)? = nil
@@ -849,6 +863,7 @@ struct CourseDetailView: View {
                     course: course,
                     time: time,
                     onOpenMap: onOpenMap,
+                    onOpenCourseEval: onOpenCourseEval,
                     lookupCustomCourse: lookupCustomCourse,
                     onEditCustom: onEditCustom,
                     onDeleteCustom: onDeleteCustom,
@@ -870,6 +885,7 @@ private struct CourseGroupView: View {
     let courses: [CourseMeeting]
     let time: (CourseMeeting) -> BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var onOpenCourseEval: ((String, Bool) -> Void)? = nil
     var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
     var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
     var onDeleteCustom: ((String) -> Void)? = nil
@@ -885,6 +901,7 @@ private struct CourseGroupView: View {
                             course: $0,
                             time: time($0),
                             onOpenMap: onOpenMap,
+                            onOpenCourseEval: onOpenCourseEval,
                             lookupCustomCourse: lookupCustomCourse,
                             onEditCustom: onEditCustom,
                             onDeleteCustom: onDeleteCustom
@@ -909,6 +926,7 @@ private struct CourseDetailCard: View {
     let course: CourseMeeting
     let time: BellTime?
     var onOpenMap: ((String) -> Void)? = nil
+    var onOpenCourseEval: ((String, Bool) -> Void)? = nil
     var lookupCustomCourse: ((String) -> CustomTimetableCourse?)? = nil
     var onEditCustom: ((CustomTimetableCourse) -> Void)? = nil
     var onDeleteCustom: ((String) -> Void)? = nil
@@ -979,6 +997,20 @@ private struct CourseDetailCard: View {
                             Label("在校园地图查看", systemImage: "map")
                         }
                         .pocketSecondaryButton()
+                    }
+                    if !course.isCustom, let onOpenCourseEval {
+                        let teacherQuery = course.teacher?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let targetQuery = teacherQuery.isEmpty ? course.name : teacherQuery
+                        let courseOnly = teacherQuery.isEmpty
+                        if !targetQuery.isEmpty {
+                            Button {
+                                dismiss()
+                                onOpenCourseEval(targetQuery, courseOnly)
+                            } label: {
+                                Label("查课程评价", systemImage: "star.bubble")
+                            }
+                            .pocketSecondaryButton()
+                        }
                     }
                 }
                 if course.isCustom && (customModel != nil || onManageCustomInTimetable != nil) {
