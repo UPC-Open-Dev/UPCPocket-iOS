@@ -6,7 +6,7 @@ import SafariServices
 enum CampusServiceRoute {
     case classrooms, directory, campusMap, floorPlan, curriculum, academicCalendar, sportsVenue(SportsVenue), library, power(CampusChoice), web(URL)
     case grades, eStation, learningPlatforms, jwxtExams, shiguang
-    case cardBalance, lostFound
+    case cardBalance, lostFound, dining
 }
 
 enum ServiceCategory: String, CaseIterable, Identifiable {
@@ -142,6 +142,16 @@ final class ServiceDirectory {
             route: .lostFound,
             category: .life,
             keywords: "失物招领 寻物 拾物 丢东西 捡到 校园卡"
+        ),
+        CampusService(
+            id: "dining",
+            title: "食堂评价",
+            subtitle: "竹山餐厅平面图、档口菜单与同学食评",
+            icon: "fork.knife",
+            tint: .orange,
+            route: .dining,
+            category: .life,
+            keywords: "食堂 餐厅 干饭 竹山 档口 美食 评价"
         ),
         CampusService(id: "calendar", title: "校历", subtitle: "2026–2027 学年 · 离线校历", icon: "calendar", tint: .blue, route: .academicCalendar, category: .study),
         web("calendar-official", "教务处校历列表", "教务处官网", "calendar.badge.clock", .study, CampusGuideBridge.shared.academicCalendar),

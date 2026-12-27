@@ -100,7 +100,7 @@ struct UPCPocketApp: App {
 }
 
 enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
-    case home, timetable, services, focus
+    case home, timetable, services, dining, focus
 
     var id: Self { self }
 
@@ -109,6 +109,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "首页"
         case .timetable: "课表"
         case .services: "服务"
+        case .dining: "食堂"
         case .focus: "专注"
         }
     }
@@ -116,6 +117,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
     var navigationTitle: String {
         switch self {
         case .services: "校园服务"
+        case .dining: "食堂评价"
         case .focus: ""
         default: title
         }
@@ -126,6 +128,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "house"
         case .timetable: "calendar"
         case .services: "square.grid.3x3"
+        case .dining: "fork.knife"
         case .focus: "timer"
         }
     }
@@ -135,6 +138,7 @@ enum CampusDestination: String, CaseIterable, Identifiable, Sendable {
         case .home: "house.fill"
         case .timetable: "calendar"
         case .services: "square.grid.3x3.fill"
+        case .dining: "fork.knife.circle.fill"
         case .focus: "timer"
         }
     }
@@ -145,7 +149,7 @@ enum CampusPage: Hashable {
     case campusMap(CampusMapRequest?)
     case sportsVenue(SportsVenue), library, power(CampusChoice), learningPlatforms
     case grades, eStation, jwxtExams, shiguang
-    case cardBalance, lostFound
+    case cardBalance, lostFound, dining
 }
 
 private enum ActiveGuidePresentation: String, Identifiable {
@@ -704,6 +708,12 @@ struct CampusRootView: View {
             router.push(.cardBalance)
         case .lostFound:
             router.push(.lostFound)
+        case .dining:
+            if tabs.diningBottomTabEnabled {
+                select(.dining)
+            } else {
+                router.push(.dining)
+            }
         case .learningPlatforms:
             router.push(.learningPlatforms)
         case .web(let url):
@@ -798,6 +808,8 @@ private struct CampusNavigationHost: View {
                 filter: servicesFilter,
                 onSearchFocusChange: { tabs.setPagingLocked($0, reason: "services.search") }
             )
+        case .dining:
+            DiningView(model: featureStore.dining(), isRootTab: true)
         case .focus:
             FocusView(model: planner, clock: clock)
         }
@@ -815,7 +827,9 @@ private struct CampusNavigationHost: View {
                 syncWidgetSnapshots: syncWidgetSnapshots,
                 onOpenUserGuide: onOpenUserGuide,
                 onOpenWhatsNew: onOpenWhatsNew,
-                onOpenOnboarding: onOpenOnboarding
+                onOpenOnboarding: onOpenOnboarding,
+                communityAuth: featureStore.communityAuth(),
+                tabs: tabs
             )
         case .homeSettings:
             HomeSettingsView()
@@ -880,6 +894,8 @@ private struct CampusNavigationHost: View {
             EditionViews.card(model: cardBalance, openAccount: { router.push(.schoolAccount) }, open: openOfficial)
         case .lostFound:
             LostFoundView(model: featureStore.lostFound())
+        case .dining:
+            DiningView(model: featureStore.dining(), isRootTab: false)
         case .learningPlatforms:
             LearningPlatformsView(directory: services, open: openService)
         }

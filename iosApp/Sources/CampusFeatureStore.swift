@@ -38,6 +38,8 @@ final class CampusFeatureStore {
     private var _grades: GradesModel?
     private var _curriculumTarget: CurriculumTargetStore?
     private var _lostFound: LostFoundModel?
+    private var _communityAuth: CommunityAuthModel?
+    private var _dining: DiningModel?
 
     var hasLoadedClassrooms: Bool { _classrooms != nil }
     var hasLoadedLibrary: Bool { _library != nil }
@@ -45,6 +47,8 @@ final class CampusFeatureStore {
     var hasLoadedGrades: Bool { _grades != nil }
     var hasLoadedCurriculumTarget: Bool { _curriculumTarget != nil }
     var hasLoadedLostFound: Bool { _lostFound != nil }
+    var hasLoadedCommunityAuth: Bool { _communityAuth != nil }
+    var hasLoadedDining: Bool { _dining != nil }
 
     init(
         preferences: CampusPreferenceStore? = nil,
@@ -111,6 +115,22 @@ final class CampusFeatureStore {
             }
         )
         _lostFound = model
+        return model
+    }
+
+    /// Isolated community campus-email session shared by Dining and Course Eval.
+    /// Deliberately NOT registered in AccountCleanupCoordinator.
+    func communityAuth() -> CommunityAuthModel {
+        if let _communityAuth { return _communityAuth }
+        let model = CommunityAuthModel()
+        _communityAuth = model
+        return model
+    }
+
+    func dining() -> DiningModel {
+        if let _dining { return _dining }
+        let model = DiningModel(communityAuth: communityAuth())
+        _dining = model
         return model
     }
 

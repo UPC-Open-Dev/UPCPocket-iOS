@@ -13,7 +13,11 @@ struct SettingsView: View {
     var onOpenUserGuide: () -> Void = {}
     var onOpenWhatsNew: () -> Void = {}
     var onOpenOnboarding: () -> Void = {}
+    var communityAuth: CommunityAuthModel? = nil
+    var tabs: CampusRootTabs? = nil
     @State private var confirmSignOut = false
+    @State private var showCommunityAuthSheet = false
+    @State private var showCommunityAccountSheet = false
     @AppStorage("timetable.syncFullSemester") private var syncFullSemester = false
 
     private var appVersionSummary: String {
@@ -46,6 +50,33 @@ struct SettingsView: View {
                 .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
                 .accessibilityLabel("学校账号")
                 .accessibilityValue(accountSummary)
+
+                if let communityAuth {
+                    Button {
+                        PocketHaptics.impactLight()
+                        if communityAuth.user == nil {
+                            showCommunityAuthSheet = true
+                        } else {
+                            showCommunityAccountSheet = true
+                        }
+                    } label: {
+                        PocketCard {
+                            HStack(spacing: 10) {
+                                PocketIconBadge(icon: "envelope.badge.shield.half.filled", tint: .orange)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("校园评价账号").font(.headline)
+                                    Text(communityAccountSummary(communityAuth))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                            }
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(PocketPressButtonStyle(pressedScale: 0.985))
+                    .accessibilityLabel("校园评价账号")
+                }
 
                 Text("校园").font(.headline).accessibilityAddTraits(.isHeader)
                 PocketCard {
@@ -143,6 +174,17 @@ struct SettingsView: View {
 
                         Divider()
 
+                        if let tabs {
+                            Toggle(
+                                "底栏显示「食堂」",
+                                isOn: Binding(
+                                    get: { tabs.diningBottomTabEnabled },
+                                    set: { tabs.setDiningBottomTabEnabled($0) }
+                                )
+                            )
+                            Divider()
+                        }
+
                         NavigationLink {
                             AboutSettingsView(
                                 onOpenUserGuide: onOpenUserGuide,
@@ -164,6 +206,26 @@ struct SettingsView: View {
             Button("退出并清除", role: .destructive) { Task { await timetable.signOut() } }
             Button("取消", role: .cancel) {}
         } message: { Text("此操作会删除已有校园课表缓存，本机导入的课表可以继续查看。") }
+        .onAppear {
+            communityAuth?.loadLocalSessionIfNeeded()
+        }
+        .sheet(isPresented: $showCommunityAuthSheet) {
+            if let communityAuth {
+                CommunityAuthSheet(auth: communityAuth)
+            }
+        }
+        .sheet(isPresented: $showCommunityAccountSheet) {
+            if let communityAuth {
+                CommunityAccountSheet(auth: communityAuth)
+            }
+        }
+    }
+
+    private func communityAccountSummary(_ auth: CommunityAuthModel) -> String {
+        guard let user = auth.user else {
+            return "未登录 · 食堂评价与课程评价共用"
+        }
+        return "\(user.nickname) · \(user.accountKind.label)"
     }
 
     private var accountSummary: String {
