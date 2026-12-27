@@ -517,6 +517,7 @@ private struct TabPageEnvironment: ViewModifier {
     func body(content: Content) -> some View {
         content
             .preferredColorScheme(appearance.mode.colorScheme)
+            .fontDesign(appearance.fontFamily.fontDesign)
             .tint(appearance.resolvedAccentColor)
             .environment(\.appearance, appearance)
             .environment(\.homePreferences, homePreferences)

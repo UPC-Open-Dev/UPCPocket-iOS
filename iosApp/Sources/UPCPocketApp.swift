@@ -90,6 +90,7 @@ struct UPCPocketApp: App {
             .environment(\.toastCenter, toastCenter)
             .environment(schoolAccount)
             .modifier(AppearanceTextSizeModifier(preference: appearance.textSize))
+            .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
     }
@@ -341,6 +342,7 @@ struct CampusRootView: View {
                 isReplay: presentation == .onboardingReplay
             )
             .environment(\.appearance, appearance)
+            .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
         .sheet(isPresented: whatsNewBinding, onDismiss: flushPendingGuideAction) {
@@ -355,6 +357,7 @@ struct CampusRootView: View {
                 onDismiss: { dismissActiveGuide(markSeen: true) }
             )
             .environment(\.appearance, appearance)
+            .fontDesign(appearance.fontFamily.fontDesign)
             .preferredColorScheme(appearance.mode.colorScheme)
         }
     }

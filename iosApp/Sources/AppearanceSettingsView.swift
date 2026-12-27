@@ -196,6 +196,7 @@ struct AppearanceSettingsView: View {
         }
         .frame(minHeight: 168)
         .clipShape(tintShape)
+        .fontDesign(appearance.fontFamily.fontDesign)
         .overlay { tintShape.strokeBorder(Color.primary.opacity(0.08)) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("外观效果实时预览")
@@ -210,6 +211,16 @@ struct AppearanceSettingsView: View {
                     ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+
+                Divider()
+
+                sectionTitle("字体风格", icon: "textformat", color: appearance.resolvedAccentColor)
+                Picker("字体风格", selection: $settings.fontFamily) {
+                    ForEach(AppearanceFontFamily.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("默认使用系统衬线字体（宋体），可随时切换为系统默认字体；不额外增加安装包体积。")
+                    .font(.caption).foregroundStyle(.secondary)
 
                 Divider()
 
