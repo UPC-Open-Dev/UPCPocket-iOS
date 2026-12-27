@@ -22,6 +22,8 @@ enum GuideTarget: Equatable, Hashable, Sendable {
     case shiguang
     case cardBalance
     case lostFound
+    case dining
+    case courseEval
     case powerTangdaowan
     case learningPlatforms
 }

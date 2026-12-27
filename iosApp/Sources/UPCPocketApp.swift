@@ -489,6 +489,14 @@ struct CampusRootView: View {
             router.push(.cardBalance)
         case .lostFound:
             router.push(.lostFound)
+        case .dining:
+            if tabs.diningBottomTabEnabled {
+                select(.dining)
+            } else {
+                router.push(.dining)
+            }
+        case .courseEval:
+            router.push(.courseEval(nil))
         case .powerTangdaowan:
             router.push(.power(.tangdaowan))
         case .learningPlatforms:
