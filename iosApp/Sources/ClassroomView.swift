@@ -17,7 +17,7 @@ struct ClassroomView: View {
     }
 
     var body: some View {
-        PageScroll(maxWidth: 820) {
+        PageScroll(maxWidth: 820, horizontalPadding: 14) {
             LazyVStack(alignment: .leading, spacing: 12) {
                 filters
                 resultsMeta
@@ -68,7 +68,7 @@ struct ClassroomView: View {
     }
 
     private var filters: some View {
-        PocketCard(usesGlass: false) {
+        PocketCard(usesGlass: false, horizontalPadding: 14, verticalPadding: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 ViewThatFits(in: .horizontal) {
                     HStack { campus; Spacer(minLength: 8); freeToggle }
@@ -261,42 +261,69 @@ struct ClassroomView: View {
                 }
                 ClassroomRoomGrid(accessibility: typeSize.isAccessibilitySize) {
                     ForEach(group.rooms) { room in
-                        let isFree = !directory && room.available
-                        let displayRoomName = (group.building == "卓越教学楼" && room.name.hasPrefix("卓越"))
-                            ? String(room.name.dropFirst(2))
-                            : room.name
-                        let roomBG: Color = if isFree {
-                            scheme == .dark ? Color(red: 0.13, green: 0.21, blue: 0.16) : Color.green.opacity(0.11)
-                        } else {
-                            scheme == .dark ? Color.white.opacity(0.06) : Color.secondary.opacity(0.10)
-                        }
-                        Button {
-                            roomDetail = RoomDetailSelection(room: room, query: model.filters)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(displayRoomName)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                if let capacity = room.capacity {
-                                    Text("\(capacity) 人")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 4)
-                                Text(directory ? "查看课表" : (room.available ? "空闲" : "占用"))
-                                    .font(.caption)
-                                    .foregroundStyle(isFree ? (scheme == .dark ? Color(red: 0.72, green: 0.88, blue: 0.76) : Color.green) : Color.secondary)
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity, alignment: .topLeading)
-                            .background(roomBG, in: PocketStyle.continuous(14))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                        roomTile(room, building: group.building, directory: directory)
                     }
                 }
             }
         }
+    }
+
+    private func roomTile(_ room: AvailableClassroom, building: String, directory: Bool) -> some View {
+        let isFree = !directory && room.available
+        let parts = ClassroomPresentation.splitRoomTitle(name: room.name, building: building)
+        let statusLabel = directory ? "查看课表" : (room.available ? "空闲" : "占用")
+        let shape = PocketStyle.continuous(12)
+        let roomBG: Color = if isFree {
+            scheme == .dark ? Color(red: 0.13, green: 0.21, blue: 0.16) : Color(red: 0.84, green: 0.89, blue: 0.85)
+        } else {
+            scheme == .dark ? Color.white.opacity(0.06) : Color.primary.opacity(0.055)
+        }
+        let roomBorder: Color = if isFree {
+            scheme == .dark
+                ? Color(red: 0.42, green: 0.68, blue: 0.48).opacity(0.20)
+                : Color(red: 0.20, green: 0.44, blue: 0.26).opacity(0.10)
+        } else {
+            Color.primary.opacity(scheme == .dark ? 0.08 : 0.06)
+        }
+        let freeStatusColor = scheme == .dark
+            ? Color(red: 0.68, green: 0.87, blue: 0.72)
+            : Color(red: 0.22, green: 0.45, blue: 0.27)
+        var accessibilityParts = [parts.code]
+        if let note = parts.note { accessibilityParts.append(note) }
+        if let capacity = room.capacity { accessibilityParts.append("\(capacity) 人") }
+        accessibilityParts.append(statusLabel)
+
+        return Button {
+            roomDetail = RoomDetailSelection(room: room, query: model.filters)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(parts.code)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let note = parts.note {
+                    Text(note)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Text(statusLabel)
+                    .font(.caption)
+                    .foregroundStyle(isFree ? freeStatusColor : Color.secondary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 82, maxHeight: .infinity, alignment: .topLeading)
+            .background(roomBG, in: shape)
+            .overlay {
+                shape.strokeBorder(roomBorder, lineWidth: 0.75)
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityParts.joined(separator: "，"))
     }
 }

@@ -106,9 +106,9 @@ struct TimetableView: View {
             )
         }()
         GeometryReader { geometry in
-            let width = max(0, min(1120, geometry.size.width - 40))
+            let width = max(0, min(1120, geometry.size.width - 24))
             let selectedDay = mergedWeek.flatMap { day(in: $0, today: today) }
-            PageScroll(isRootTab: true) {
+            PageScroll(horizontalPadding: 12, isRootTab: true) {
                 VStack(spacing: 14) {
                     pageHeader
                     PocketSegmentedControl(
@@ -158,7 +158,7 @@ struct TimetableView: View {
                         )
                     }
                     content(
-                        width: max(0, width - 32),
+                        width: max(0, width - 12),
                         today: today,
                         selectedDay: selectedDay,
                         mergedWeek: mergedWeek,
@@ -510,11 +510,14 @@ struct TimetableView: View {
             }.pickerStyle(.segmented)
         }
         if showControls, let selected, let term = index.term(selected.term) {
-            PocketCard {
+            PocketCard(horizontalPadding: 12, verticalPadding: 10) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        termPicker(index, selected, term).frame(minWidth: 108)
-                        weekControls(selected, term).fixedSize(horizontal: true, vertical: false)
+                    HStack(spacing: 4) {
+                        termPicker(index, selected, term).layoutPriority(0)
+                        Spacer(minLength: 4)
+                        weekControls(selected, term)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         termPicker(index, selected, term)
@@ -531,23 +534,25 @@ struct TimetableView: View {
                 ForEach(info.terms) { Text($0.label).tag($0.id) }
             }
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(term.label)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(appearance.resolvedAccentColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Text("共 \(term.totalWeeks) 周")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 4)
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(appearance.resolvedAccentColor)
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.horizontal, 4)
+            .frame(minHeight: 40, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .contentShape(Rectangle())
         }
         .accessibilityLabel("学期")
@@ -556,7 +561,7 @@ struct TimetableView: View {
     }
 
     private func weekControls(_ selected: WeekSelection, _ term: SchoolTerm) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             weekArrow("chevron.left", label: "上一周", number: selected.number - 1, term: term)
             Menu {
                 Picker("教学周", selection: weekSelection(selected)) {
@@ -571,15 +576,15 @@ struct TimetableView: View {
                         .minimumScaleFactor(0.85)
                     if let first = CampusClock.addingDays((selected.number - 1) * 7, to: term.startDate),
                        let last = CampusClock.addingDays(6, to: first) {
-                        Text("\(CampusClock.shortDate(first)) – \(CampusClock.shortDate(last))")
-                            .font(.caption.monospacedDigit())
+                        Text("\(CampusClock.compactDate(first))–\(CampusClock.compactDate(last))")
+                            .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     }
                 }
-                .padding(.horizontal, 8)
-                .frame(minHeight: 44)
+                .padding(.horizontal, 4)
+                .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("教学周")
@@ -622,9 +627,9 @@ struct TimetableView: View {
             select(WeekSelection(term: term.id, number: number))
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(disabled ? Color.secondary.opacity(0.4) : Color.primary)
-                .frame(width: 36, height: 40)
+                .frame(width: 30, height: 40)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -680,8 +685,8 @@ struct TimetableView: View {
                     }
                 }
             }
-            PocketCard {
-              VStack(alignment: .leading, spacing: 12) {
+            PocketCard(horizontalPadding: 6, verticalPadding: 12) {
+              VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     cacheCaption(week, customOnly: showingCustomOnly && baseWeekMissing)
                     Button {
@@ -697,27 +702,34 @@ struct TimetableView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(choice.wrappedValue == .grid ? "切换到日列表" : "切换到周网格")
                 }
+                .padding(.horizontal, 10)
                 if !week.hasCourses {
-                    dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
-                    if displayMode == "custom" {
-                        StatePanel(
-                            title: "本周无自建课程",
-                            detail: "点右上角「＋」添加仅保存于本机的自定义课程。",
-                            icon: "calendar.badge.plus",
-                            style: .embedded,
-                            actionLabel: "添加自定义课程"
-                        ) {
-                            customSheet = CustomCourseSheetState(editing: nil)
+                    VStack(alignment: .leading, spacing: 10) {
+                        dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
+                        if displayMode == "custom" {
+                            StatePanel(
+                                title: "本周无自建课程",
+                                detail: "点右上角「＋」添加仅保存于本机的自定义课程。",
+                                icon: "calendar.badge.plus",
+                                style: .embedded,
+                                actionLabel: "添加自定义课程"
+                            ) {
+                                customSheet = CustomCourseSheetState(editing: nil)
+                            }
+                        } else {
+                            StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark", style: .embedded)
                         }
-                    } else {
-                        StatePanel(title: "本周无课", detail: "本机已保存本周完整的七天。", icon: "calendar.badge.checkmark", style: .embedded)
                     }
+                    .padding(.horizontal, 10)
                 } else if choice.wrappedValue == .grid {
                     TimetableGrid(week: week, availableWidth: width, today: today, selectedDay: selectedDay,
                                   time: model.time(for:), selectDay: { selectDay($0) }, showDetails: { courseDetail = $0 })
                 } else {
-                    dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
-                    dayList(week, selectedDay: selectedDay)
+                    VStack(alignment: .leading, spacing: 10) {
+                        dayPicker(week.days, selectedDay: selectedDay, marked: markedDays, today: today)
+                        dayList(week, selectedDay: selectedDay)
+                    }
+                    .padding(.horizontal, 10)
                 }
               }
             }

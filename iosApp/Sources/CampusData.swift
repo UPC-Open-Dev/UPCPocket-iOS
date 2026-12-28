@@ -171,6 +171,14 @@ enum CampusClock {
         String(day.dropFirst(5)).replacingOccurrences(of: "-", with: "/")
     }
 
+    static func compactDate(_ day: String) -> String {
+        let parts = day.split(separator: "-")
+        guard parts.count == 3, let month = Int(parts[1]), let dayOfMonth = Int(parts[2]) else {
+            return shortDate(day)
+        }
+        return "\(month)/\(dayOfMonth)"
+    }
+
     static func longDate(_ day: String) -> String {
         fields(for: day)?.longDate ?? day
     }
