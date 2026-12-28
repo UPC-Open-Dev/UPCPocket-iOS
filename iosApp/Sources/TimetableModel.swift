@@ -547,9 +547,16 @@ final class TimetableModel {
                 case .success(let info):
                     await acceptLogin(info, sessionID: attemptSession)
                 case .failure(.authRequired):
+                    diagnostics?.record(module: .timetable, action: .authComplete, result: .blocked, reason: .auth)
                     login = attempt
                     session = .awaiting
                 case .failure(let issue):
+                    diagnostics?.record(
+                        module: .timetable,
+                        action: .authComplete,
+                        result: issue == .timeout ? .timeout : .fail,
+                        reason: DiagnosticReason(issue: issue)
+                    )
                     loginAuthorization = nil
                     await attempt.cancel()
                     guard attemptSession == sessionID else { return }

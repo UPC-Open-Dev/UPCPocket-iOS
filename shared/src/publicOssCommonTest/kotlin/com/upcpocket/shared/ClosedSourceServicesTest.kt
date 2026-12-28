@@ -64,9 +64,14 @@ class ClosedSourceServicesTest {
         val examLogin = exams.beginLogin()
         assertClosed(
             exams.completeSavedLogin(examLogin, "example", "example", authorization),
+            exams.completeWebCallback(examLogin, "", authorization),
             exams.query(examLogin, "", ""),
             exams.loadClassroomOptions(examLogin, null, null, null),
         )
+        assertEquals("", examLogin.loginUrl)
+        assertFalse(examLogin.canContinueOfficial())
+        assertFalse(examLogin.isWebCallback("https://example.invalid/sso.jsp?ticket=ST-fixture"))
+        assertFalse(examLogin.allowsWebNavigation("https://example.invalid/cas/login"))
 
         val card = UpcPocket.createCardHistoryRepository()
         val cardLogin = card.beginLogin()

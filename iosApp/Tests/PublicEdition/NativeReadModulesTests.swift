@@ -153,6 +153,89 @@ import UPCPocketKit
         let url = URL(string: "https://example.invalid/")!
         XCTAssertFalse(ShiguangWebPolicy.allowsCAS(url))
         XCTAssertFalse(ShiguangWebPolicy.callback(url, method: "GET", mainFrame: true))
+        XCTAssertFalse(JwxtWebPolicy.allowsCAS(url))
+        XCTAssertFalse(JwxtWebPolicy.callback(url, method: "GET", mainFrame: true))
+    }
+    func testExamWebVerificationFlowAndDiagnostics() async throws {
+        let suite = "NativeReadModulesTests.JWXT.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("jwxt-diag-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let diagnostics = DiagnosticSettingsModel(defaults: defaults, rootDirectory: base, exportDirectory: base)
+        await diagnostics.setEnabled(true)
+
+        let service = ExamFake()
+        service.authResult = .failure(.authRequired)
+        service.canContinue = true
+        service.webEntryURL = URL(string: "https://example.invalid/cas/login")
+        service.academicResult = .failure(.network)
+        let model = JwxtExamsModel(service: service)
+        await model.openArea(.plan)
+        let acc = account()
+        await model.sync(account: acc, diagnostics: diagnostics)
+        let firstWeb = try XCTUnwrap(model.web)
+        XCTAssertNil(model.issue)
+        XCTAssertEqual(service.cancelCount, 0)
+
+        let stale = JwxtWebAttempt(id: UUID(), generation: firstWeb.generation)
+        await model.callback("stale", webAttempt: stale)
+        XCTAssertEqual(service.callbackCount, 0)
+
+        await model.callback("valid", webAttempt: firstWeb)
+        XCTAssertEqual(service.callbackCount, 1)
+        XCTAssertNil(model.web)
+        XCTAssertTrue(model.isAuthorized)
+        XCTAssertEqual(service.academicSectionsRequested, [.completion])
+        XCTAssertEqual(model.issue, .network)
+
+        await model.callback("duplicate", webAttempt: firstWeb)
+        XCTAssertEqual(service.callbackCount, 1)
+
+        await model.openArea(.exams)
+        await model.query()
+        XCTAssertEqual(model.visibleRows, [])
+
+        service.canContinue = false
+        await model.sync(account: acc, diagnostics: diagnostics)
+        XCTAssertNil(model.web)
+        XCTAssertEqual(model.issue, .authRequired)
+
+        service.canContinue = true
+        await model.sync(account: acc, diagnostics: diagnostics)
+        XCTAssertNotNil(model.web)
+        model.cancelWebVerification()
+        XCTAssertNil(model.web)
+
+        service.authResult = .failure(.timeout)
+        await model.sync(account: acc, diagnostics: diagnostics)
+        XCTAssertNil(model.web)
+        XCTAssertEqual(model.issue, .timeout)
+
+        service.authResult = .failure(.network)
+        await model.sync(account: acc, diagnostics: diagnostics)
+        XCTAssertNil(model.web)
+        XCTAssertEqual(model.issue, .network)
+
+        await diagnostics.flushPendingWrites()
+        let reportText = await diagnostics.buildSanitizedReport()
+        let report = try XCTUnwrap(reportText)
+        let jsonl = report.components(separatedBy: "--- EVENTS (JSONL) ---\n").last ?? ""
+        let events = try jsonl.split(separator: "\n").map { line in
+            try JSONDecoder().decode(DiagnosticEvent.self, from: Data(line.utf8))
+        }
+        func has(_ action: DiagnosticAction, _ result: DiagnosticResult, _ reason: DiagnosticReason? = nil) -> Bool {
+            events.contains { $0.module == .jwxt && $0.action == action && $0.result == result && $0.reason == reason }
+        }
+        XCTAssertTrue(has(.authStart, .ok))
+        XCTAssertTrue(has(.authComplete, .blocked, .auth))
+        XCTAssertTrue(has(.authComplete, .ok))
+        XCTAssertTrue(has(.queryComplete, .ok))
+        XCTAssertTrue(has(.queryFail, .fail, .network))
+        XCTAssertTrue(has(.authComplete, .fail, .auth))
+        XCTAssertTrue(has(.authComplete, .cancelled, .auth))
+        XCTAssertTrue(has(.authComplete, .timeout, .network))
+        XCTAssertTrue(has(.authComplete, .fail, .network))
     }
     func testAccountRevisionImmediatelyHidesBothModules() async {
         let vault = NativeReadVault()
@@ -181,22 +264,34 @@ import UPCPocketKit
 }
 @MainActor private final class ExamFake: ExamService {
     var options = ExamOptions(terms: [ExamChoice(id: "1", title: "学期")], categories: [ExamChoice(id: "1", title: "类别")])
+    var authResult: Result<ExamOptions, PocketIssue>?
+    var callbackResult: Result<ExamOptions, PocketIssue>?
     var queryResult: Result<[ExamRow], PocketIssue> = .success([])
+    var academicResult: Result<JwxtAcademicPage, PocketIssue> = .failure(.unexpected)
+    var canContinue = false
+    var webEntryURL: URL?
     var loadedSections: [ExamSection] = []
+    var academicSectionsRequested: [AcademicSection] = []
     var queries: [(ExamSection, String, String)] = []
-    var delay = false, cancelCount = 0
+    var delay = false, cancelCount = 0, callbackCount = 0
     var pending: CheckedContinuation<Result<ExamOptions, PocketIssue>, Never>?
     func begin() async -> Result<ExamAttempt, PocketIssue> {
         .success(ExamAttempt(authenticate: { _, _ in
             if self.delay { return await withCheckedContinuation { self.pending = $0 } }
-            return .success(self.options)
+            return self.authResult ?? .success(self.options)
         }, loadOptions: { section in
             self.loadedSections.append(section)
             return .success(self.options)
         }, query: { section, term, category in
             self.queries.append((section, term, category))
             return self.queryResult
-        }, makeupStatus: { .success("当前不在补考报名时间") }, cancel: { self.cancelCount += 1 }, end: {}))
+        }, makeupStatus: { .success("当前不在补考报名时间") }, cancel: { self.cancelCount += 1 }, end: {}, callback: { _, _ in
+            self.callbackCount += 1
+            return self.callbackResult ?? .success(self.options)
+        }, canContinueOfficial: { self.canContinue }, webURL: { self.webEntryURL }, allowsWeb: { _ in true }, isWebCallback: { _ in true }, academic: { section, _, _, _ in
+            self.academicSectionsRequested.append(section)
+            return self.academicResult
+        }))
     }
 }
 @MainActor private final class ActivityFake: ActivityService {

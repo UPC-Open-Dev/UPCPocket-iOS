@@ -74,6 +74,11 @@ struct ExamOptions {
     }
 }
 
+struct JwxtWebAttempt: Identifiable, Equatable {
+    let id: UUID
+    let generation: UUID
+}
+
 struct ExamAttempt {
     let authenticate: @MainActor (SchoolAccountCredential, SchoolAccountAuthorizationToken) async -> Result<ExamOptions, PocketIssue>
     let loadOptions: @MainActor (ExamSection) async -> Result<ExamOptions, PocketIssue>
@@ -81,6 +86,13 @@ struct ExamAttempt {
     let makeupStatus: @MainActor () async -> Result<String, PocketIssue>
     let cancel: @MainActor () -> Void
     let end: @MainActor () async -> Void
+    var callback: @MainActor (String, SchoolAccountAuthorizationToken) async -> Result<ExamOptions, PocketIssue> = { _, _ in
+        .failure(.unexpected)
+    }
+    var canContinueOfficial: @MainActor () -> Bool = { false }
+    var webURL: @MainActor () -> URL? = { nil }
+    var allowsWeb: @MainActor (String) -> Bool = { _ in false }
+    var isWebCallback: @MainActor (String) -> Bool = { _ in false }
     var academic: @MainActor (AcademicSection, String?, String?, Int32) async -> Result<JwxtAcademicPage, PocketIssue> = { _, _, _, _ in
         .failure(.unexpected)
     }
@@ -162,7 +174,14 @@ struct ExamAttempt {
                 await read { try await repo.queryMakeupStatus(login: login) }.map { status in
                     status == .outsideRegistrationPeriod ? "当前不在补考报名时间" : "补考报名页可访问。如需办理，请使用教务官网。"
                 }
-            }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) }, academic: { section, term, secondary, page in
+            }, cancel: { login.cancelRequests() }, end: { try? await repo.end(login: login) }, callback: { raw, token in
+                guard let gate = token.timetableAuthorization() else { return .failure(.superseded) }
+                return await read {
+                    try await repo.completeWebCallback(login: login, rawCallback: raw, authorization: gate)
+                }.map(ExamOptions.init)
+            }, canContinueOfficial: { login.canContinueOfficial() }, webURL: {
+                URL(string: login.loginUrl)
+            }, allowsWeb: { login.allowsWebNavigation(url: $0) }, isWebCallback: { login.isWebCallback(url: $0) }, academic: { section, term, secondary, page in
                 await read { try await repo.queryAcademic(login: login, kind: section.kind, term: term, secondary: secondary, page: page) }
             }, gradeDetail: { row in
                 await read { try await repo.queryGradeDetail(login: login, row: row) }
@@ -200,9 +219,11 @@ struct ExamAttempt {
     }
 
     private let service: any ExamService
+    @ObservationIgnored private var diagnostics: DiagnosticSettingsModel?
     private var generation = UUID()
     private var token: SchoolAccountAuthorizationToken?
     private var active: ExamAttempt?
+    private(set) var web: JwxtWebAttempt?
     private var sections: [ExamSection: SectionData] = [:]
     private var makeupStatus: String?
     private var academicSections: [AcademicSection: AcademicSectionData] = [:]
@@ -232,41 +253,146 @@ struct ExamAttempt {
     var visibleClassroomOptions: JwxtClassroomOptions? { isAuthorized ? classroomOptions : nil }
     var visibleClassroomGrid: JwxtAcademicPage? { isAuthorized ? classroomGrid : nil }
 
-    init(service: (any ExamService)? = nil) { self.service = service ?? ExamKitService() }
+    init(service: (any ExamService)? = nil, diagnostics: DiagnosticSettingsModel? = nil) {
+        self.service = service ?? ExamKitService()
+        self.diagnostics = diagnostics
+    }
 
-    func sync(account: SchoolAccountModel) async {
+    func sync(account: SchoolAccountModel, diagnostics: DiagnosticSettingsModel? = nil) async {
         guard !busy else { return }
+        if let diagnostics { self.diagnostics = diagnostics }
         clear()
-        guard account.hasSavedAccount, let t = account.authorizationToken(), t.isValid() else { issue = .authRequired; return }
+        guard account.hasSavedAccount, let t = account.authorizationToken(), t.isValid() else {
+            issue = .authRequired
+            self.diagnostics?.record(module: .jwxt, action: .authComplete, result: .fail, reason: .account)
+            return
+        }
         let revision = account.revision
         let credential: SchoolAccountCredential
         do {
             guard let saved = try account.credentialForLogin(), account.revision == revision,
                   account.authorizationToken() === t, t.isValid() else { issue = .superseded; return }
             credential = saved
-        } catch { issue = .storage; return }
+        } catch {
+            issue = .storage
+            self.diagnostics?.record(module: .jwxt, action: .authComplete, result: .fail, reason: .storage)
+            return
+        }
         token = t
         busy = true
         let current = generation
+        let startedAt = Date()
+        self.diagnostics?.record(module: .jwxt, action: .authStart, result: .ok)
         let result = await service.begin()
         guard current == generation, t.isValid() else {
             if case .success(let attempt) = result { attempt.cancel(); await attempt.end() }
             return
         }
         switch result {
-        case .failure(let error): busy = false; issue = error
+        case .failure(let error):
+            busy = false
+            issue = error
+            self.diagnostics?.record(
+                module: .jwxt,
+                action: .authComplete,
+                result: diagnosticResult(for: error),
+                reason: DiagnosticReason(issue: error),
+                durationMs: elapsedMs(since: startedAt)
+            )
         case .success(let attempt):
             active = attempt
             let outcome = await attempt.authenticate(credential, t)
             guard current == generation, t.isValid() else { return }
             busy = false
+            let durationMs = elapsedMs(since: startedAt)
             switch outcome {
-            case .failure(let error): issue = error; close()
+            case .failure(.authRequired) where attempt.canContinueOfficial() && attempt.webURL() != nil:
+                web = JwxtWebAttempt(id: UUID(), generation: current)
+                self.diagnostics?.record(
+                    module: .jwxt,
+                    action: .authComplete,
+                    result: .blocked,
+                    reason: .auth,
+                    durationMs: durationMs
+                )
+            case .failure(let error):
+                issue = error
+                close()
+                self.diagnostics?.record(
+                    module: .jwxt,
+                    action: .authComplete,
+                    result: diagnosticResult(for: error),
+                    reason: DiagnosticReason(issue: error),
+                    durationMs: durationMs
+                )
             case .success(let value):
+                self.diagnostics?.record(
+                    module: .jwxt,
+                    action: .authComplete,
+                    result: .ok,
+                    durationMs: durationMs
+                )
                 sections[.arrangements, default: SectionData()].setOptions(value)
                 await prepareArea()
             }
         }
+    }
+
+    func callback(_ raw: String, webAttempt: JwxtWebAttempt) async {
+        guard web == webAttempt, webAttempt.generation == generation, !busy,
+              let t = token, t.isValid(), let attempt = active else { return }
+        web = nil
+        busy = true
+        issue = nil
+        let current = generation
+        let startedAt = Date()
+        let outcome = await attempt.callback(raw, t)
+        guard current == generation, t.isValid() else { return }
+        busy = false
+        let durationMs = elapsedMs(since: startedAt)
+        switch outcome {
+        case .success(let value):
+            diagnostics?.record(
+                module: .jwxt,
+                action: .authComplete,
+                result: .ok,
+                durationMs: durationMs
+            )
+            sections[.arrangements, default: SectionData()].setOptions(value)
+            await prepareArea()
+        case .failure(let error):
+            issue = error
+            close()
+            diagnostics?.record(
+                module: .jwxt,
+                action: .authComplete,
+                result: diagnosticResult(for: error),
+                reason: DiagnosticReason(issue: error),
+                durationMs: durationMs
+            )
+        }
+    }
+
+    func cancelWebVerification() {
+        if web != nil {
+            diagnostics?.record(module: .jwxt, action: .authComplete, result: .cancelled, reason: .auth)
+        }
+        clear()
+    }
+
+    func webURL(for candidate: JwxtWebAttempt) -> URL? {
+        guard web == candidate, candidate.generation == generation, token?.isValid() == true else { return nil }
+        return active?.webURL()
+    }
+
+    func allowsWeb(_ url: String, attempt: JwxtWebAttempt) -> Bool {
+        guard web == attempt, attempt.generation == generation, token?.isValid() == true else { return false }
+        return active?.allowsWeb(url) == true
+    }
+
+    func isWebCallback(_ url: String, attempt: JwxtWebAttempt) -> Bool {
+        guard web == attempt, attempt.generation == generation, token?.isValid() == true else { return false }
+        return active?.isWebCallback(url) == true
     }
 
     func open(_ section: ExamSection) async {
@@ -287,14 +413,20 @@ struct ExamAttempt {
         case .inClass, .deferred:
             guard visibleOptions == nil else { return }
             let current = generation
+            let startedAt = Date()
             busy = true
             issue = nil
             let result = await attempt.loadOptions(selected)
             guard current == generation, t.isValid() else { return }
             busy = false
+            let durationMs = elapsedMs(since: startedAt)
             switch result {
-            case .success(let options): sections[selected, default: SectionData()].setOptions(options)
-            case .failure(let error): handle(error)
+            case .success(let options):
+                sections[selected, default: SectionData()].setOptions(options)
+                diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs, itemCount: options.terms.count)
+            case .failure(let error):
+                diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
+                handle(error)
             }
         }
     }
@@ -313,30 +445,42 @@ struct ExamAttempt {
         guard canQuery, let t = token, let attempt = active else { return }
         let current = generation
         let selected = section
+        let startedAt = Date()
         busy = true
         issue = nil
         sections[selected]?.rows = nil
         let result = await attempt.query(selected, term, category)
         guard current == generation, t.isValid() else { return }
         busy = false
+        let durationMs = elapsedMs(since: startedAt)
         switch result {
-        case .success(let rows): sections[selected, default: SectionData()].rows = rows
-        case .failure(let error): handle(error)
+        case .success(let rows):
+            sections[selected, default: SectionData()].rows = rows
+            diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs, itemCount: rows.count)
+        case .failure(let error):
+            diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
+            handle(error)
         }
     }
 
     func queryMakeupStatus() async {
         guard !busy, isAuthorized, section == .deferred, let t = token, let attempt = active else { return }
         let current = generation
+        let startedAt = Date()
         busy = true
         issue = nil
         makeupStatus = nil
         let result = await attempt.makeupStatus()
         guard current == generation, t.isValid() else { return }
         busy = false
+        let durationMs = elapsedMs(since: startedAt)
         switch result {
-        case .success(let status): makeupStatus = status
-        case .failure(let error): handle(error)
+        case .success(let status):
+            makeupStatus = status
+            diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs)
+        case .failure(let error):
+            diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
+            handle(error)
         }
     }
 
@@ -380,15 +524,22 @@ struct ExamAttempt {
         let current = generation
         let selected = academicSection
         let filters = academicSections[selected]
+        let startedAt = Date()
         busy = true
         issue = nil
         let page = requestedPage ?? max(1, filters?.page?.pageNumber ?? 1)
         let result = await attempt.academic(selected, filters?.term, filters?.secondary, page)
         guard current == generation, t.isValid() else { return }
         busy = false
+        let durationMs = elapsedMs(since: startedAt)
         switch result {
-        case .success(let page): academicSections[selected, default: AcademicSectionData()].update(page)
-        case .failure(let error): handle(error)
+        case .success(let page):
+            academicSections[selected, default: AcademicSectionData()].update(page)
+            let count = page.groups.reduce(0) { $0 + $1.rows.count }
+            diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs, itemCount: count)
+        case .failure(let error):
+            diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
+            handle(error)
         }
     }
 
@@ -396,15 +547,21 @@ struct ExamAttempt {
         guard !busy, isAuthorized, area == .grades, row.hasDetail, let t = token, let attempt = active else { return }
         let current = generation
         let detail = AcademicDetail(title: row.title)
+        let startedAt = Date()
         academicDetail = detail
         busy = true
         let result = await attempt.gradeDetail(row)
         guard generation == current, t.isValid() else { return }
         busy = false
         guard academicDetail?.id == detail.id else { return }
+        let durationMs = elapsedMs(since: startedAt)
         switch result {
-        case .success(let page): academicDetail?.page = page
+        case .success(let page):
+            academicDetail?.page = page
+            let count = page.groups.reduce(0) { $0 + $1.rows.count }
+            diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs, itemCount: count)
         case .failure(let error):
+            diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
             if error == .authRequired || error == .superseded { handle(error) }
             else { academicDetail?.issue = error }
         }
@@ -413,30 +570,43 @@ struct ExamAttempt {
     func loadClassroom(campus: String? = nil, term: String? = nil, mode: String? = nil) async {
         guard !busy, isAuthorized, area == .classrooms, let t = token, let attempt = active else { return }
         let current = generation
+        let startedAt = Date()
         busy = true
         issue = nil
         classroomGrid = nil
         let result = await attempt.classroomOptions(campus, term, mode)
         guard generation == current, t.isValid() else { return }
         busy = false
+        let durationMs = elapsedMs(since: startedAt)
         switch result {
-        case .success(let options): classroomOptions = options
-        case .failure(let error): handle(error)
+        case .success(let options):
+            classroomOptions = options
+            diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs, itemCount: options.buildings.count)
+        case .failure(let error):
+            diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
+            handle(error)
         }
     }
 
     func queryClassroom(_ selection: JwxtClassroomSelection) async {
         guard !busy, isAuthorized, area == .classrooms, let t = token, let attempt = active else { return }
         let current = generation
+        let startedAt = Date()
         busy = true
         issue = nil
         classroomGrid = nil
         let result = await attempt.classroomGrid(selection)
         guard generation == current, t.isValid() else { return }
         busy = false
+        let durationMs = elapsedMs(since: startedAt)
         switch result {
-        case .success(let page): classroomGrid = page
-        case .failure(let error): handle(error)
+        case .success(let page):
+            classroomGrid = page
+            let count = page.groups.reduce(0) { $0 + $1.rows.count }
+            diagnostics?.record(module: .jwxt, action: .queryComplete, result: .ok, durationMs: durationMs, itemCount: count)
+        case .failure(let error):
+            diagnostics?.record(module: .jwxt, action: .queryFail, result: diagnosticResult(for: error), reason: DiagnosticReason(issue: error), durationMs: durationMs)
+            handle(error)
         }
     }
 
@@ -448,6 +618,7 @@ struct ExamAttempt {
         generation = UUID()
         close()
         token = nil
+        web = nil
         sections.removeAll()
         academicSections.removeAll()
         academicDetail = nil
@@ -461,6 +632,18 @@ struct ExamAttempt {
     private func handle(_ error: PocketIssue) {
         if error == .authRequired || error == .superseded { clear() }
         issue = error
+    }
+
+    private func diagnosticResult(for issue: PocketIssue) -> DiagnosticResult {
+        switch issue {
+        case .timeout: .timeout
+        case .superseded: .cancelled
+        default: .fail
+        }
+    }
+
+    private func elapsedMs(since start: Date) -> Int {
+        max(0, min(DiagnosticEvent.maxDurationMs, Int((Date().timeIntervalSince(start) * 1000).rounded())))
     }
 
     private func close() {
