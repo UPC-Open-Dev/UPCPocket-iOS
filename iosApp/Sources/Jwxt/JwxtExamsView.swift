@@ -2,6 +2,7 @@ import SwiftUI
 
 struct JwxtExamsView: View {
     @Environment(SchoolAccountModel.self) private var account
+    @Environment(\.diagnostics) private var diagnostics
     let openOfficial: () -> Void
     @State private var model = JwxtExamsModel()
 
@@ -10,9 +11,9 @@ struct JwxtExamsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 PocketCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Button("同步教务") { Task { await model.sync(account: account) } }
+                        Button("同步教务") { Task { await model.sync(account: account, diagnostics: diagnostics) } }
                             .pocketPrimaryButton()
-                            .disabled(model.busy || account.isChanging)
+                            .disabled(model.busy || account.isChanging || model.web != nil)
                         Button("打开教务官网", action: openOfficial)
                             .pocketSecondaryButton()
                     }
@@ -39,6 +40,18 @@ struct JwxtExamsView: View {
         .onChange(of: account.revision) { _, _ in model.clear() }
         .onChange(of: account.isChanging) { _, changing in if changing { model.clear() } }
         .onDisappear { model.clear() }
+        .sheet(item: Binding(get: { model.web }, set: { _ in })) { attempt in
+            if let url = model.webURL(for: attempt) {
+                JwxtVerificationSheet(
+                    url: url,
+                    allows: { model.allowsWeb($0, attempt: attempt) },
+                    isCallback: { model.isWebCallback($0, attempt: attempt) },
+                    onCancel: { model.cancelWebVerification() },
+                    onCallback: { raw in Task { await model.callback(raw, webAttempt: attempt) } }
+                )
+                .interactiveDismissDisabled()
+            }
+        }
         .sheet(isPresented: Binding(get: { model.visibleGradeDetail != nil },
                                     set: { if !$0 { model.dismissGradeDetail() } })) {
             NavigationStack {
@@ -93,7 +106,7 @@ struct JwxtExamsView: View {
             .accessibilityLabel("教务模块")
             .accessibilityValue(model.area.rawValue)
             .accessibilityIdentifier("academic-module-menu")
-            .disabled(model.busy)
+            .disabled(model.busy || model.web != nil)
         }
     }
 

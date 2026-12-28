@@ -98,7 +98,7 @@ Xcode 在 App 资源复制后将培养方案、通讯录和校历 JSON 无损压
 
 ## 本科教务考试安排
 
-考试及教务只读查询保留共享结果模型和 Swift 可链接的仓库签名。线上查询及认证返回闭源错误。
+考试及教务只读查询保留共享结果模型和 Swift 可链接的仓库签名，包含受限网页验证查询（`JwxtLogin.loginUrl`、`canContinueOfficial()`、`isWebCallback(...)`、`allowsWebNavigation(...)`）及 `JwxtExamsRepository.completeWebCallback(...)`。线上查询、直连认证及网页回调在公开版均返回闭源错误或 `false` / 空字符串。`JwxtExamsModel` 接入 `DiagnosticModule.jwxt` 记录脱敏枚举事件（默认关闭）。
 
 ## 石光活动
 

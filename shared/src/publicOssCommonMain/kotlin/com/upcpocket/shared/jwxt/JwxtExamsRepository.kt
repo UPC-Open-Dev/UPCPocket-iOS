@@ -11,6 +11,12 @@ class JwxtExamsRepository internal constructor() {
 
     suspend fun completeSavedLogin(login: JwxtLogin, username: String, password: String, authorization: TimetableAuthorization): PocketResult<JwxtExamOptionsResult> = closedSourceResult()
 
+    suspend fun completeWebCallback(
+        login: JwxtLogin,
+        rawCallback: String,
+        authorization: TimetableAuthorization,
+    ): PocketResult<JwxtExamOptionsResult> = closedSourceResult()
+
     suspend fun query(login: JwxtLogin, termId: String, categoryId: String): PocketResult<JwxtExamResult> = closedSourceResult()
 
     suspend fun loadInClassOptions(login: JwxtLogin): PocketResult<JwxtExamOptionsResult> = closedSourceResult()
