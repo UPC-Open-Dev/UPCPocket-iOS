@@ -506,6 +506,8 @@ struct PocketCard<Content: View>: View {
     var usesGlass = true
     var fillHeight = false
     var contentAlignment: Alignment = .leading
+    var horizontalPadding: CGFloat = 16
+    var verticalPadding: CGFloat = 16
     @ViewBuilder var content: () -> Content
     @Environment(\.appearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -517,7 +519,8 @@ struct PocketCard<Content: View>: View {
         let transparent = appearance.surface.usesTransparency(reduceTransparency: reduceTransparency) && usesGlass
         content()
             .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: contentAlignment)
-            .padding(16)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
             .modifier(PocketSurface(shape: shape, role: .card, fallback: .card, usesGlass: usesGlass))
             .shadow(
                 color: .black.opacity(transparent ? (scheme == .dark ? 0.22 : 0.08) : (scheme == .dark ? 0.14 : 0.04)),

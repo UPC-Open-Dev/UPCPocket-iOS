@@ -203,6 +203,40 @@ final class ClassroomParityTests: XCTestCase {
         XCTAssertFalse(AppearanceSurface.glass.usesTransparency(reduceTransparency: true))
         XCTAssertFalse(AppearanceSurface.solid.usesTransparency(reduceTransparency: false))
     }
+
+    func testSplitRoomTitleExtractsCodeAndOptionalNote() {
+        let cases: [(name: String, building: String, code: String, note: String?)] = [
+            ("卓越A101", "卓越教学楼", "A101", nil),
+            ("卓越A106 研究生专用", "卓越教学楼", "A106", "研究生专用"),
+            ("卓越A106研究生专用", "卓越教学楼", "A106", "研究生专用"),
+            ("卓越A122 自习室", "卓越教学楼", "A122", "自习室"),
+            ("卓越A234 (空闲时段为有声自习室)", "卓越教学楼", "A234", "空闲时段为有声自习室"),
+            ("卓越A234（空闲时段为有声自习室）", "卓越教学楼", "A234", "空闲时段为有声自习室"),
+            ("卓越 B 203", "卓越教学楼", "B 203", nil),
+            ("工程实训室", "卓越教学楼", "工程实训室", nil),
+            ("东环 101", "东环", "东环 101", nil),
+            ("东环101 阶梯教室", "东环", "东环101", "阶梯教室"),
+            ("1号楼101", "1号楼", "1号楼101", nil),
+            ("1号楼101 机房", "1号楼", "1号楼101", "机房"),
+        ]
+        for testCase in cases {
+            let actual = ClassroomPresentation.splitRoomTitle(name: testCase.name, building: testCase.building)
+            XCTAssertEqual(actual.code, testCase.code, "code mismatch for \(testCase.name)")
+            XCTAssertEqual(actual.note, testCase.note, "note mismatch for \(testCase.name)")
+        }
+    }
+
+    func testCompactDateAndTimetableGridMetrics() {
+        XCTAssertEqual(CampusClock.compactDate("2026-01-10"), "1/10")
+        XCTAssertEqual(CampusClock.compactDate("2026-12-28"), "12/28")
+
+        let metrics = TimetableGridMetrics.resolve(availableWidth: 357, dayCount: 7)
+        XCTAssertTrue(metrics.compact)
+        XCTAssertEqual(metrics.rowHeight, 48, accuracy: 0.01)
+        XCTAssertGreaterThanOrEqual(metrics.columnWidth, 44)
+        let twoPeriodRatio = metrics.tileHeight(span: 2) / metrics.tileWidth
+        XCTAssertLessThanOrEqual(twoPeriodRatio, 2.25)
+    }
 }
 
 @MainActor

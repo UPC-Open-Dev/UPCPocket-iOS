@@ -81,6 +81,60 @@ struct BuildingRoomGroup: Identifiable, Equatable {
 }
 
 enum ClassroomPresentation {
+    struct RoomDisplayTitle: Equatable {
+        let code: String
+        let note: String?
+    }
+
+    static func splitRoomTitle(name: String, building: String) -> RoomDisplayTitle {
+        var cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if building == "卓越教学楼", cleaned.hasPrefix("卓越") {
+            cleaned = String(cleaned.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !cleaned.isEmpty else { return RoomDisplayTitle(code: name, note: nil) }
+
+        // Rule A: parenthetical trailing note, e.g. "A234 (空闲时段为有声自习室)" or "A234（...）".
+        if let groups = captureGroups(in: cleaned, pattern: #"^(.*?)\s*[(（]([^)）]+)[)）]\s*$"#) {
+            let prefix = groups[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let inner = groups[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !prefix.isEmpty, !inner.isEmpty {
+                return RoomDisplayTitle(code: prefix, note: inner)
+            }
+        }
+
+        // Rule B: whitespace-separated trailing non-numeric note after a code containing digits.
+        if let groups = captureGroups(in: cleaned, pattern: #"^(.+?\d[A-Za-z0-9-]*)\s+([^\d\s][^\d]*)$"#) {
+            let head = groups[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = groups[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !head.isEmpty, !tail.isEmpty {
+                return RoomDisplayTitle(code: head, note: tail)
+            }
+        }
+
+        // Rule C: wing+digits code directly followed by CJK note with no whitespace.
+        if let groups = captureGroups(in: cleaned, pattern: #"^([A-Za-z]+\d+[A-Za-z0-9-]*)([\u4E00-\u9FFF][^\d]*)$"#) {
+            let head = groups[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = groups[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !head.isEmpty, !tail.isEmpty {
+                return RoomDisplayTitle(code: head, note: tail)
+            }
+        }
+
+        return RoomDisplayTitle(code: cleaned, note: nil)
+    }
+
+    private static func captureGroups(in text: String, pattern: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, range: range), match.numberOfRanges >= 3 else { return nil }
+        var result: [String] = []
+        for idx in 1..<match.numberOfRanges {
+            guard let swiftRange = Range(match.range(at: idx), in: text) else { return nil }
+            result.append(String(text[swiftRange]))
+        }
+        return result
+    }
+
     static func dragPeriods(from base: Set<Int>, anchor: Int, end: Int) -> Set<Int> {
         guard (1...13).contains(anchor), (1...13).contains(end) else { return base }
         let range = min(anchor, end)...max(anchor, end)
